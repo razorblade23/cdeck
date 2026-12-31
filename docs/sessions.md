@@ -208,7 +208,7 @@ Codex has no subagents or background work to count. A Session has no state until
 
 **Continue fresh** ([ADR-0072](adr/0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md)) has the Agent of a live Session write a handoff, clears its conversation and goes on with the Task from that handoff, in the same Session. You start it; from a percentage of Context use you set, [the bars offer it](#the-offer-in-the-bars).
 
-The [Task panel](board.md#the-task-panel) has the button for any live Claude Code Session, with the Session's **Context** after it, as **Ctx 42%** at every width; assistive technology hears **Context 42%**. The figure turns amber when [the bars'](#the-offer-in-the-bars) does, with **Context is getting full** for assistive technology, and the button stays as it is. It follows Context as it changes, without being announced, and is left out while Context is unknown. A Codex Session has the figure there with no button, never amber.
+The [Task panel](board.md#the-task-panel) has the button for any live Claude Code Session, with the Session's **Context** after it, as **Ctx 42%** at every width; assistive technology hears **Context 42%**. The figure is amber exactly when the one in [the bars](#the-offer-in-the-bars) is, with **Context is getting full** for assistive technology, and the button stays as it is. It follows Context as it changes, without being announced, and is left out while Context is unknown. A Codex Session has the figure there with no button, never amber.
 
 ### When it can be pressed
 
@@ -349,9 +349,9 @@ While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-
 
 The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) shows how much is used, in whole percent, such as **Context 42% · 5h 12% · Week 30%**:
 
-The Task panel shows the **Context** of the Task's live Session too, [beside Continue fresh](#continue-fresh), but no plan limits.
-
 The Terminal page's bar leaves some of them out in a [narrower window](terminal.md#terminal).
+
+The Task panel shows the **Context** of the Task's live Session too, [beside Continue fresh](#continue-fresh), but no plan limits.
 
 | Figure | Meaning |
 | --- | --- |
