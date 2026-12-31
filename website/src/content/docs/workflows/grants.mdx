@@ -7,7 +7,7 @@ import StepFields from '../../../components/StepFields.astro'
 
 A Grant is a named block at the top of a [Workflow file](/cdeck/workflows/file/). It widens what the Steps that name it can reach.
 
-Every Agent in a Run works in a Sandbox. Without a Grant, it can't reach the network apart from its own service, search the web or read your home folder. [What it can reach](/cdeck/steps/agent/#what-it-can-reach) has the full list.
+Every Agent in a Run works in a Sandbox, which closes much of your machine to it. Without a Grant, it can't reach the network apart from its own service, search the web or read your home folder. [What it can reach](/cdeck/steps/agent/#what-it-can-reach) has the full list.
 
 ## Define it, then name it on the Step
 
@@ -91,9 +91,9 @@ A refused path makes the whole file invalid, even if no Step uses that Grant. Th
 
 An Agent can send what it reads to any domain you grant. cdeck refuses only the places it knows, so other secrets in a folder you grant, such as a `.env` file, are yours to watch.
 
-Don't grant `localhost`, `127.0.0.1` or your machine's Tailscale name. The Agent may then reach cdeck itself, which has no login, and [act outside its Sandbox](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/using.md#editing-a-workflow-file).
+Don't grant `localhost`, `127.0.0.1` or your machine's own Tailscale address. The Agent may then reach cdeck itself, which has no login, and [act outside its Sandbox](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/using.md#errors-in-the-tree).
 
-## Codex
+## What a Codex step can't have
 
 A Codex step can't have `unix_sockets` or `command_minutes`. A file that gives it one is invalid.
 
