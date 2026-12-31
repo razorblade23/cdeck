@@ -325,6 +325,38 @@ for (const { where, View, PRESS, CANCEL } of [inBar, inPanel]) {
     })
   }
 
+  for (const [how, earlier] of [
+    ['was cancelled', cancelled],
+    ['is done', { state: 'done' }],
+  ] as const) {
+    test(`${where}, a refused press stays where an earlier one ${how}`, async (t) => {
+      const shown = await shownAt(View, earlier)
+      t.after(shown.leave)
+      await shown.press(PRESS)
+
+      // Something else of the Session changes, so that the page draws it anew.
+      await shown.moveOn(earlier, { context: 90 })
+
+      assert.equal(shown.alert(), PRESS_REFUSED)
+    })
+  }
+
+  test(`${where}, a refused press goes once one ended while Sessions couldn't be read`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    await shown.moveOn(writing)
+
+    await shown.list(false)
+    await shown.list(true)
+    assert.equal(shown.alert(), PRESS_REFUSED)
+
+    await shown.list(false)
+    await shown.moveOn(cancelled)
+    await shown.list(true)
+    assert.equal(shown.alert(), undefined)
+  })
+
   test(`${where}, a refused Cancel stays once Continue fresh can't be cancelled`, async (t) => {
     const shown = await shownAt(View, writing)
     t.after(shown.leave)
@@ -366,3 +398,16 @@ for (const [what, start, label, message] of [
     assert.notEqual(bar.alert(), message)
   })
 }
+
+test('a refused press whose other one ended while the bar showed another Task is gone', async (t) => {
+  const bar = await shownAt(Bar, null)
+  t.after(bar.leave)
+  await bar.press(inBar.PRESS)
+  await bar.show(8)
+
+  await bar.moveOn(writing)
+  await bar.moveOn(cancelled)
+  await bar.show(7)
+
+  assert.notEqual(bar.alert(), PRESS_REFUSED)
+})
