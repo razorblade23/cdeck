@@ -31,6 +31,8 @@ A blocker in Done adds no base: its work is taken to be in the default branch.
 
 A Child Task in Done is only listed, and never counts as left out for [Merge](#merging-when-all-children-are-done), so the rest of a set can be run and merged. Its work is in the Pull request only if its branch was merged into the default branch before, or is on the Parent Task's branch: a Child Task you moved to Done whose branch was never merged is not in the Pull request, and nothing here merges it.
 
+A Child Task [in Intake](../board.md#intake) is listed as left out until you take it on. It doesn't count as an open Child Task, so it doesn't keep you from Merging, and a Parent Task with no other Child Tasks offers no Run children.
+
 The order is by blockers, and otherwise the order the Child Tasks were made. A Child Run waits for the Child Runs of all its blockers to Complete and builds on all of them (see [Delegating](spec.md#delegating-adr-0024)).
 
 ## The Workflow

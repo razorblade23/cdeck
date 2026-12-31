@@ -1,5 +1,6 @@
 import type { components } from '../api/schema'
 import type { Task } from '../tasks/api'
+import { isOpenChild } from '../tasks/childTasks.ts'
 import { namedTask, taskNumber } from '../tasks/taskNumber.ts'
 
 export type RunChildrenPlan = components['schemas']['RunChildrenPlanRead']
@@ -8,13 +9,13 @@ export type LeftOutChild = components['schemas']['LeftOutRead']
 
 /**
  * Whether a Task offers **Run children**: it is not in Done, has no unfinished Run, and has a Child
- * Task that is not in Done. Whether any of them can be carried out is what the dialog tells.
+ * Task that is not in Done or Intake. Whether any of them can be carried out is what the dialog tells.
  */
 export function canRunChildren(task: Pick<Task, 'column' | 'has_unfinished_run' | 'children'>) {
   return (
     task.column !== 'done' &&
     !task.has_unfinished_run &&
-    task.children.some((child) => child.column !== 'done')
+    task.children.some(isOpenChild)
   )
 }
 

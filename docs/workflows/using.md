@@ -656,7 +656,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
-- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done).
+- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done or in Intake).
   One confirmation then carries the children through to the merge.
   A Child Task cancelled or left out makes the Merge step Skipped, and the set stays one Pull request for you to Merge.
   See [Run children](run-children.md#merging-when-all-children-are-done).

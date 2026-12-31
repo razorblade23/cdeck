@@ -72,5 +72,5 @@ def _is_ready(tree: TaskTree, waits: Blockers, task: Task) -> bool:
         return False
     if tree.intake_holder(task.id) is not None:
         return False  # you have not taken it on (ADR-0082)
-    below = (tree.node(i) for i in tree.descendants(task.id))
+    below = (tree.node(i) for i in tree.counted_descendants(task.id))
     return not any(n and n.column != "done" for n in below)

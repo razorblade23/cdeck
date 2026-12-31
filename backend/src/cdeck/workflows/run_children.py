@@ -114,7 +114,9 @@ def candidates(
     """
     assert parent.id is not None
     tree = TaskTree.load(db, [parent.project_id])
-    children = tree.children(parent.id)
+    # A Parent Task whose Child Tasks all wait in Intake has none to speak of. Beside others
+    # they are named as left out, so that you see why they are not carried out.
+    children = tree.children(parent.id) if tree.counted_children(parent.id) else []
     ids = [n.id for n in children]
     tasks = {t.id: t for t in db.exec(select(Task).where(col(Task.id).in_(ids)))}
     held = labels.read_labels(db, ids)
@@ -137,7 +139,7 @@ def candidates(
             reason = ("claimed", "A Session has a Claim on it.")
         elif node.id in running:
             reason = ("unfinished_run", "It has an unfinished Run.")
-        elif any(c.column != "done" for c in tree.children(node.id)):
+        elif any(c.column != "done" for c in tree.counted_children(node.id)):
             reason = ("has_open_children", "It is a Parent Task with open Child Tasks of its own.")
         if reason is None:
             kept.append(task)
@@ -268,7 +270,8 @@ def _merge_unavailable(
 ) -> tuple[str, str] | None:
     """Why the Run can't Merge when all children are done, if it can't: a Project with no GitHub
     repo, one that doesn't let Runs merge without you, or a Child Task left out for another reason
-    than being in Done (a Merge would leave it out of what is merged).
+    than being in Done or in Intake, which does not count (a Merge would leave it out of what is
+    merged).
     """
     if project.github_repo is None:
         return (
@@ -283,7 +286,7 @@ def _merge_unavailable(
             "you in Edit project.",
         )
     for out in left_out:
-        if out.reason != "in_done":
+        if out.reason not in ("in_done", intake.REASON):
             return (
                 "child_left_out",
                 f"{task_numbers.name_of(db, out.task_id)} {out.title} is left out, and a Merge "

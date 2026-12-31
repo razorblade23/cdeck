@@ -109,6 +109,30 @@ class TaskTree:
                     waiting.append(child.id)
         return found
 
+    def counted_children(self, task_id: int) -> list[Node]:
+        """The Child Tasks that count as the Task's own: to whether it has open ones, or any, and
+        to how many are done. One in Intake counts only for a Parent Task that is in Intake
+        itself, as until it is taken on it is not on the board (ADR-0082). Whatever asks that
+        asks here; `children` is for the tree itself and for what lists them.
+        """
+        children = self.children(task_id)
+        if self.intake_holder(task_id) is not None:
+            return children
+        return [child for child in children if child.column != "intake"]
+
+    def counted_descendants(self, task_id: int) -> list[int]:
+        """The ids of the Tasks below the Task that count, as `counted_children` says, at any
+        depth: what is below one that does not count does not either.
+        """
+        found: list[int] = []
+        waiting = [task_id]
+        while waiting:
+            for child in self.counted_children(waiting.pop()):
+                if child.id not in found:
+                    found.append(child.id)
+                    waiting.append(child.id)
+        return found
+
     def inside(
         self,
         task_id: int,
@@ -119,7 +143,7 @@ class TaskTree:
         """How many Tasks below a Task, at any depth, are in each of the three sets of Task ids
         given; None for a Task with none below it.
         """
-        below = set(self.descendants(task_id))
+        below = set(self.counted_descendants(task_id))
         if not below:
             return None
         return Inside(
@@ -138,20 +162,23 @@ class TaskTree:
                 return node
         return None
 
-    def keeps_on_board(self, task_id: int) -> bool:
-        """Whether the Task, or one below it at any depth, is open and taken on: it is on the
-        board, or will be once shown, and must not end up in Intake.
+    def holds_taken_on(self, task_id: int, *, open_only: bool = False) -> bool:
+        """Whether the Task, or one below it at any depth, is taken on, in Done or not (or, with
+        `open_only`, not in Done): it is not to end up in Intake.
         """
         found = (self._nodes.get(one) for one in [task_id, *self.descendants(task_id)])
-        return any(node is not None and node.column != "done" and node.taken_on for node in found)
+        return any(
+            node is not None and node.taken_on and not (open_only and node.column == "done")
+            for node in found
+        )
 
     def would_loop(self, task_id: int, parent_id: int) -> bool:
         """Whether making `parent_id` the parent of `task_id` would put a Task under itself."""
         return parent_id == task_id or task_id in self.ancestors(parent_id)
 
     def progress(self, task_id: int) -> Progress | None:
-        """The Child Tasks in Done out of all of them; None for a Task with none."""
-        children = self._children.get(task_id)
+        """The Child Tasks in Done out of those that count; None for a Task with none."""
+        children = self.counted_children(task_id)
         if not children:
             return None
         return Progress(done=sum(1 for c in children if c.column == "done"), total=len(children))
@@ -168,8 +195,9 @@ def check_parent(
 ) -> None:
     """Refuse a parent that is no Task, is in another Project than the Task's, would form a loop,
     or is in Done while the Task is `open_task`, not in Done: it would have no Card. A Task that is
-    open and taken on, or has such a Task below it, is also refused a parent in Intake, under
-    which that Task would leave the board, unless the Task is not `moving`, being under it already.
+    taken on, or has such a Task below it, in Done or not, is also refused a parent in Intake,
+    under which that Task is off the board once open, unless the Task is not `moving`, being under
+    it already.
     A Task not yet made has no `task_id`, can form no loop and is not asked about Intake.
     """
     parent = session.get(Task, parent_id)
@@ -197,7 +225,7 @@ def check_parent(
         )
     if task_id is None or not moving:
         return
-    if tree.keeps_on_board(task_id) and tree.intake_holder(parent_id) is not None:
+    if tree.holds_taken_on(task_id) and tree.intake_holder(parent_id) is not None:
         from cdeck.board import intake  # here: `intake` imports this module
 
         raise intake.parent_refusal(parent.number)

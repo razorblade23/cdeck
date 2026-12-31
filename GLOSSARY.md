@@ -37,7 +37,7 @@ A message on a Task, kept in cdeck, by you, an Agent, or cdeck for what a Run's 
 _Avoid_: Comment (which is on an Issue), Handoff note (a Task has only one)
 
 **Parent Task**:
-A Task that holds Child Tasks and shows how many of them are in Done. It may itself be a Child Task.
+A Task that holds Child Tasks and shows how many of them are in Done. It may itself be a Child Task. A Child Task in Intake under a Parent Task that is not does not count, as open or at all, until taken on.
 _Avoid_: Epic, group
 
 **Child Task**:

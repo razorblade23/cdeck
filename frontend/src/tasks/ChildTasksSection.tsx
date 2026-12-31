@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Icon, type IconName } from '../icons'
 import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { useCreateTask, useParentChoices, useSetParent, type Task } from './api'
-import { progressShare, progressText } from './childTasks'
+import { progressShare, progressWords } from './childTasks'
 import { FoldContent, FoldHeading, FoldRow } from './Fold'
 import { childTasksOpenAtFirst, parentSummary, splitChildren } from './panelParts'
 import { childPlace, parentNotes } from './parentCard'
@@ -96,10 +96,12 @@ export function ChildTasksSection({
           name="Child Tasks"
           summary={
             <>
-              <span className="state-bar" aria-hidden="true">
-                <span style={{ width: `${progressShare(task) * 100}%` }} />
-              </span>
-              {progressText(task)} done
+              {task.child_progress && (
+                <span className="state-bar" aria-hidden="true">
+                  <span style={{ width: `${progressShare(task) * 100}%` }} />
+                </span>
+              )}
+              {progressWords(task)}
             </>
           }
           open={open}

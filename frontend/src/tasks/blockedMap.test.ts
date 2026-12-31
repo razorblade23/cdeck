@@ -355,6 +355,15 @@ test('a Run that waits on you is not said to be startable before the Desk lists 
 
 test('Begin here is on a free Task whose next step is yours', () => {
   const says = (about: MapTask, work = IDLE) => beginHere(about, nextStep(about, work))
+  // A Child Task in Intake is not an open one, so Blocked ones are all that are open here.
+  const waiting = task(1, {
+    children: [
+      { id: 2, number: 2, title: '', column: 'later', latest_run_state: null },
+      { id: 3, number: 3, title: '', column: 'intake', latest_run_state: null },
+    ],
+    blocked_child_ids: [2],
+  })
+  assert.equal(says(waiting), false)
   assert.equal(says(task(1)), true)
   assert.equal(says(task(1), runNeedsYou('at_gate')), true)
   assert.equal(says(task(1), inRun('running')), false)

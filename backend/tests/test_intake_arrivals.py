@@ -137,6 +137,40 @@ def test_a_parent_in_intake_is_copied_onto_a_taken_on_task_once_the_parent_is_ta
     assert [t["issue_number"] for t in board(client, project["id"])["later"]] == [1]
 
 
+def test_a_sub_issue_waiting_in_intake_does_not_keep_its_parent_from_closing(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    github.open_issue(REPO, 1, "parent")
+    sync_and_take_on(client, project["id"])
+    github.open_issue(REPO, 2, "child")
+    github.link_sub_issue(REPO, 1, 2)
+    sync(client, project["id"])
+
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])
+
+    assert read(client, 1)["column"] == "done"
+    assert placed(read(client, 2)) == ("intake", False)
+
+
+def test_the_link_of_a_taken_on_task_in_done_waits_for_its_parent_to_be_taken_on(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    github.link_sub_issue(REPO, 1, 2)
+    github.open_issue(REPO, 2, "child")
+    sync_and_take_on(client, project["id"])
+    moved(client, task_id(client, 2), "done")
+    github.open_issue(REPO, 1, "parent")
+
+    sync(client, project["id"])
+
+    assert parent_number(client, 2) is None
+    assert [(kind, number) for _, kind, number in pending(client)] == [("parent", 1)]
+    take_on(client, 1)
+    sync(client, project["id"])
+    assert parent_number(client, 2) == 1
+
+
 def test_a_waiting_parent_link_is_dropped_once_you_set_the_parent_yourself(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
@@ -226,6 +260,28 @@ def test_a_merged_pull_request_moves_a_task_in_intake_to_done(
     sync(client, project["id"])
 
     assert placed(read(client, 1)) == ("done", False)
+
+
+def test_a_merged_pull_request_finishes_a_parent_whose_only_open_child_is_in_intake(
+    client: TestClient, github: FakeGitHub, git: FakeGit, tmp_path: Path
+) -> None:
+    project = updated(client, switched_on(client, git, tmp_path)["id"], github_repo=REPO)
+    top = make_task(client, project["id"], "parent")
+    github.open_issue(REPO, 1, "child")
+    sync(client, project["id"])
+    set_parent(client, task_id(client, 1), top["id"])
+    with Session(client.app.state.engine) as db:
+        task = db.get(Task, top["id"])
+        assert task is not None
+        task.worktree_branch = "work"
+        db.add(task)
+        db.commit()
+    github.merge_pull_request(REPO, "work", 9)
+
+    sync(client, project["id"])
+
+    assert board(client, project["id"])["done"][0]["id"] == top["id"]
+    assert placed(read(client, 1)) == ("intake", False)
 
 
 # --- An Agent's Tasks ----------------------------------------------------------------------

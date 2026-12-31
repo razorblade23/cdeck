@@ -15,6 +15,7 @@ import { queuedShort, type HeldTask } from '../workflows/runSummary.ts'
 import { isUnfinished, runListLabel, type RunState } from '../workflows/runStates.ts'
 import type { CardTask, BoardColumnName } from './api'
 import { blockedByNumbers, openBlockers } from './blockers.ts'
+import { isOpenChild } from './childTasks.ts'
 import { COLUMN_NAMES } from './columns.ts'
 import { intakeHolder } from './intake.ts'
 import { matchesLabels } from './labelFilter.ts'
@@ -507,7 +508,7 @@ export function beginHere(
   step: NextStep | null,
 ): boolean {
   if (task.blocked || step === null || step.form === 'note') return false
-  const open = task.children.filter((child) => child.column !== 'done')
+  const open = task.children.filter(isOpenChild)
   return open.length === 0 || open.some((child) => !task.blocked_child_ids.includes(child.id))
 }
 

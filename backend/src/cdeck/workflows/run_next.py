@@ -113,7 +113,7 @@ def preview(
                 LeftOut(task.id, task.title, UNFINISHED_RUN, "It has an unfinished Run.")
             )
             continue
-        if tree.children(task.id):
+        if tree.counted_children(task.id):
             left_out.append(
                 LeftOut(
                     task.id,

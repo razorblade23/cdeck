@@ -10,7 +10,7 @@ Work lives in cdeck as Tasks, on this machine. Run every command from the Projec
 
 A Task you create lands in **Intake**, not on the board, until the user takes it on in cdeck: only they can. So do the Issues that Sync brings in and the findings a review deferred. One exception: a Task you create under a Parent Task that is taken on (`--parent`) is taken on too. A Task is in Intake if it, or any Parent Task above it, is there.
 
-In Intake you may read a Task, add Notes and Labels, edit a Local Task's text, set parents and blockers, create Child Tasks under it and finish it. You may not Claim or move it, `list --ready` leaves it out, and no Session or Run begins on it. A Task that is taken on, or has such a Task below it, can't be put under one in Intake.
+In Intake you may read a Task, add Notes and Labels, edit a Local Task's text, set parents and blockers, create Child Tasks under it and finish it. You may not Claim or move it, `list --ready` leaves it out, and no Session or Run begins on it. A Task that is taken on, or has such a Task below it, can't be put under one in Intake. A Child Task in Intake under a Parent Task that is not doesn't count as its open Child Task: it holds up neither a finish nor `--ready`.
 
 **Asked to make a Task and then work on it:** make it, name it by its `T-` number and ask the user to take it on in cdeck before you work on it. Don't work around the refusal.
 
@@ -21,7 +21,7 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
 - putting a Task in Now, or in Done by a plain move or by creating it there (`finish` it instead)
 - moving a Task that is in Now or in Done: `move` is for a Task in Later or Next
 - taking a Task on or turning it down, and moving or Claiming a Task in Intake (`task_in_intake`)
-- putting a Task that is taken on, or has such a Task below it, under a Parent Task in Intake (`parent_in_intake`; only open Tasks count)
+- putting a Task that is taken on, or has such a Task below it, under a Parent Task in Intake (`parent_in_intake`), in Done or not
 - taking a Task an Agent made out of its Parent Task (`parent --remove`), unless it is in Intake or Done: that would put it on the board. You may move it under another Parent Task
 - starting, resuming or stopping a Session
 - deleting a Task

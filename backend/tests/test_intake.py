@@ -401,10 +401,112 @@ def test_a_task_with_an_open_taken_on_task_below_is_not_put_under_a_parent_in_in
     assert read(client, top["id"])["parent_id"] is None
     choices = client.get(f"/api/tasks/{top['id']}/parent-choices").json()
     assert held["id"] not in [c["id"] for c in choices]
-    # With nothing open below, it may go there.
+    # Nor with all of them in Done: taken on is enough.
     moved(client, bottom["id"], "done")
-    response = set_parent(client, top["id"], held["id"], headers=headers)
-    assert response.status_code == 200, response.text
+    refused(set_parent(client, top["id"], held["id"], headers=headers), "parent_in_intake")
+
+
+@pytest.mark.parametrize("headers", [{}, AGENT], ids=["you", "an-agent"])
+def test_a_taken_on_task_in_done_is_not_put_under_a_parent_in_intake(
+    client: TestClient, project: dict, headers: dict
+) -> None:
+    held = waiting(client, project, "held")
+    task = make_task(client, project["id"], "mine")
+    moved(client, task["id"], "done")
+
+    refused(set_parent(client, task["id"], held["id"], headers=headers), "parent_in_intake")
+
+    assert read(client, task["id"])["parent_id"] is None
+    choices = client.get(f"/api/tasks/{task['id']}/parent-choices").json()
+    assert held["id"] not in [c["id"] for c in choices]
+
+
+# --- A Child Task in Intake under a Parent Task that is not --------------------------------
+
+
+def with_a_child_in_intake(client: TestClient, project: dict, **parent) -> tuple[dict, dict]:
+    """A Parent Task on the board whose only Child Task is in Intake."""
+    top = make_task(client, project["id"], "parent", **parent)
+    child = make_task(client, project["id"], "child", parent_id=top["id"])
+    into_intake(client, child["id"])
+    return read(client, top["id"]), read(client, child["id"])
+
+
+def test_a_child_in_intake_is_listed_under_its_parent_but_not_counted(
+    client: TestClient, project: dict, cdeck_cli
+) -> None:
+    top, child = with_a_child_in_intake(client, project)
+
+    assert [(c["id"], c["column"]) for c in top["children"]] == [(child["id"], "intake")]
+    assert (top["child_progress"], top["inside"]) == (None, None)
+    done = make_task(client, project["id"], "done one", parent_id=top["id"])
+    moved(client, done["id"], "done")
+    assert read(client, top["id"])["child_progress"] == {"done": 1, "total": 1}
+    client.delete(f"/api/tasks/{done['id']}")
+    shown = cdeck_cli("show", f"T-{top['number']}", "--project", project["name"])
+    assert shown.code == 0, shown.err
+    assert f"T-{child['number']}  intake" in shown.out
+
+
+@pytest.mark.parametrize("headers", [{}, AGENT], ids=["you", "an-agent"])
+def test_a_child_in_intake_does_not_hold_up_its_parents_finish(
+    client: TestClient, project: dict, headers: dict
+) -> None:
+    top, child = with_a_child_in_intake(client, project)
+    ready = client.get(f"/api/projects/{project['id']}/tasks?ready=true").json()
+    assert top["id"] in [t["id"] for t in ready]
+
+    finished = client.post(f"/api/tasks/{top['id']}/finish", json={}, headers=headers)
+
+    assert finished.status_code == 200, finished.text
+    child = read(client, child["id"])
+    assert (child["column"], child["taken_on_at"]) == ("intake", None)
+    assert child["id"] in [t["id"] for t in board(client, project["id"])["intake"]]
+    taken = client.post(
+        f"/api/tasks/{child['id']}/take-on",
+        json={"approved": {"title": "child", "body": ""}, "triage": False},
+    )
+    assert taken.status_code == 200, taken.text
+    assert child["id"] in [t["id"] for t in board(client, project["id"])["later"]]
+
+
+def test_a_parent_with_only_children_in_intake_is_an_ordinary_task_to_run(
+    client: TestClient, project: dict
+) -> None:
+    top, child = with_a_child_in_intake(client, project, column="next")
+
+    run_next = client.get(f"/api/projects/{project['id']}/run-next").json()
+    assert "parent_task" not in [o["reason"] for o in run_next["left_out"]]
+    plan = client.get(f"/api/tasks/{top['id']}/run-children").json()
+    assert (plan["refusal"]["reason"], plan["left_out"]) == ("nothing_to_run", [])
+
+
+def test_run_children_names_a_child_in_intake_without_holding_a_merge_for_it(
+    client: TestClient, project: dict
+) -> None:
+    updated(client, project["id"], github_repo=REPO, merge_without_you=True)
+    top, child = with_a_child_in_intake(client, project)
+    make_task(client, project["id"], "other", parent_id=top["id"])
+    client.post(f"/api/tasks/{top['id']}/labels", json={"name": "ready-for-agent"})
+    other = read(client, top["id"])["children"][1]["id"]
+    client.post(f"/api/tasks/{other}/labels", json={"name": "ready-for-agent"})
+
+    plan = client.get(f"/api/tasks/{top['id']}/run-children").json()
+
+    assert [(o["task_id"], o["reason"]) for o in plan["left_out"]] == [
+        (child["id"], "task_in_intake")
+    ]
+    assert plan["merge_unavailable"] is None
+
+
+def test_a_parent_in_intake_still_counts_and_asks_about_its_children(
+    client: TestClient, project: dict
+) -> None:
+    held = waiting(client, project, "held")
+    create(client, project, parent_id=held["id"], headers=AGENT)
+
+    assert read(client, held["id"])["child_progress"] == {"done": 0, "total": 1}
+    refused(client.post(f"/api/tasks/{held['id']}/finish", json={}), "children_open")
 
 
 # --- What an Agent keeps, and leaving Done -------------------------------------------------

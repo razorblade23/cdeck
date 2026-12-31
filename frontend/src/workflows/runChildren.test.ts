@@ -40,7 +40,7 @@ const aPlan = (overrides: Partial<RunChildrenPlan> = {}): RunChildrenPlan => ({
   ...overrides,
 })
 
-const child = (column: 'now' | 'next' | 'later' | 'done') => ({
+const child = (column: 'intake' | 'now' | 'next' | 'later' | 'done') => ({
   id: 1,
   number: 1,
   title: 'x',
@@ -53,6 +53,7 @@ test('a Parent Task with an open Child Task offers Run children', () => {
   assert.equal(canRunChildren({ ...base, children: [child('later'), child('done')] }), true)
   assert.equal(canRunChildren({ ...base, children: [child('done')] }), false)
   assert.equal(canRunChildren({ ...base, children: [] }), false)
+  assert.equal(canRunChildren({ ...base, children: [child('intake'), child('done')] }), false)
 })
 
 test('it is not offered in Done or while the Task has an unfinished Run', () => {

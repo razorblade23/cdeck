@@ -453,7 +453,7 @@ def _see_open(session: Session, task: Task) -> None:
     take_back_wontfix(session, task)
     if task.column == "done":
         tree = TaskTree.load(session, [task.project_id])
-        stays = task.taken_on_at is not None or tree.keeps_on_board(task.id)
+        stays = task.taken_on_at is not None or tree.holds_taken_on(task.id, open_only=True)
         # `place_task` takes on what arrives in Later, so the others are sent to Intake.
         place_task(session, task, "later" if stays else "intake")
 
