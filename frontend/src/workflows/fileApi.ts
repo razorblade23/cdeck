@@ -35,6 +35,7 @@ export function useWorkflowFile(id: string, enabled = true) {
     refetchInterval: false,
     gcTime: 0,
     retry: false,
+    networkMode: 'always', // as for a save: a **Reload** offline fails and says so
   })
 }
 
@@ -116,6 +117,8 @@ export function useSaveWorkflowFile(
 ) {
   const queryClient = useQueryClient()
   return useMutation({
+    // Offline it fails and says so, rather than wait: the question it answers can't be closed.
+    networkMode: 'always',
     mutationFn: (
       vars: { text: string; version: string } & SaveConsent,
     ): Promise<DraftSaved<WorkflowFile>> => {

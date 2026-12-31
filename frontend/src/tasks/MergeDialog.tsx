@@ -1,5 +1,6 @@
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useDialogProps } from '../dialogProps'
+import { keepFocusIn } from '../keepFocusIn'
 import { openRun, useBackToClose } from '../navigation'
 import { useMergeAssessment, useMergeTask, useOpenPullRequest, useResolveConflict } from './api'
 import {
@@ -28,24 +29,6 @@ import { ApiError } from '../api/client'
 import { methodWords } from '../projects/merging'
 import { mergesAnyway } from '../workflows/readiness'
 import { ReadinessList } from '../workflows/ReadinessList'
-
-/** Tab and Shift+Tab go round the dialog's own controls instead of out to the page behind it. */
-function keepFocusIn(event: KeyboardEvent<HTMLElement>, dialog: HTMLElement) {
-  const controls = [
-    ...dialog.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea'),
-  ].filter((e) => !(e as HTMLButtonElement).disabled)
-  if (controls.length === 0) return
-  const first = controls[0]
-  const last = controls[controls.length - 1]
-  const at = document.activeElement
-  if (event.shiftKey && (at === first || !dialog.contains(at))) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && (at === last || !dialog.contains(at))) {
-    event.preventDefault()
-    first.focus()
-  }
-}
 
 type Props = {
   taskId: number

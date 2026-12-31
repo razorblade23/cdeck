@@ -819,11 +819,18 @@ Both change when you save, not as you type.
   They neither stop a save nor ask about it.
 - **Save** writes the file.
   It stays at the foot of the window while the Steps scroll, with **Unsaved changes** beside it, in amber, until you save.
-  A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same.
+  A text with an error is not saved: cdeck shows the error and asks, and **Save anyway** saves it all the same.
   An invalid file can't be Dispatched.
 - A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
 - If the file has changed on disk since you opened it, the save is refused.
-  **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it.
+  **Overwrite** writes yours over it; **Reload** reads it again, dropping your changes after asking.
+- These three questions are asked in one dialog over the editor, at the top of the window on a phone, wherever you had scrolled to.
+  Its buttons stay in view while a long text scrolls above them.
+  **Cancel**, which has the focus, Escape and Android's back write nothing and keep your text, and an opened Draft; **Save** asks again.
+  While your answer is carried out the dialog stays open and can't be closed.
+  If that save is refused for another reason, the same dialog asks the next question.
+  Changing the text withdraws the question.
+- A save that fails for any other reason, as when cdeck can't be reached, says why above **Save**.
   A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
 - With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, anything in the header or the bottom tabs that opens another page, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
@@ -1115,6 +1122,8 @@ cdeck compares the file on disk with what you save, and asks you to confirm a sa
   A change of case only is not another label.
 
 Other narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
+
+The [dialog](#editing-a-workflow-file) lists every change, however many there are, with **Confirm and save** and **Cancel** under the list.
 
 Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question.
 With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual.

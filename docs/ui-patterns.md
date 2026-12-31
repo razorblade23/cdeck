@@ -104,7 +104,7 @@ In a dialog:
 - Each button says what it does, in a verb: **Stop**, **Keep it running**. Never Yes or OK.
 - The action comes first and **Cancel** last. Cancel, and Android's back, change nothing.
 - Where pressing Enter by mistake would lose work, **Cancel** has the focus. Otherwise the likely answer has it.
-- It fits the window and scrolls what doesn't fit, in both layouts. `useDialogProps` sees to that, so a dialog sets no height of its own.
+- It fits the window and scrolls what doesn't fit, in both layouts. `useDialogProps` sees to that, so a dialog sets no height of its own. Where the text can be long, as what a Workflow save widens, the text scrolls and the buttons stay at the dialog's foot (`SaveQuestionDialog`).
 - One dialog at a time. If the answer leads to another question, ask both in one.
 - An act refused with `queued_runs`, as it would start or Cancel Queued Runs, asks in the one Runs dialog (`RunsDialog`, through `useRunsConfirmation` and `askingAboutRuns`, or for a move to Done or a Session that Swaps, after the other questions, through `useSessionOpening`), whichever act it is: the act with what it does to the Runs, then **Keep the blocker**. Don't make another.
 
@@ -166,7 +166,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **Behaviour:**
 
-- Dialogs don't close on Escape, apart from quick capture and the Merge dialog, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the Merge dialog, which keeps Tab inside it and returns the focus to its button.
+- Dialogs don't close on Escape, apart from quick capture, the Merge dialog and the question a refused Workflow save asks, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the last two, which keep Tab inside them (`keepFocusIn`) and return the focus to their button.
 - Some places say "Reading…" for loading.
 
 **Consistency:**
