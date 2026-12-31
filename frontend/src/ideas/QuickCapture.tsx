@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
-import { useBackToClose } from '../navigation'
+import { STAY, useBackToClose } from '../navigation'
 import type { Project } from '../projects/api'
 import { useTouchInput } from '../touch'
 import { useCaptureIdea } from './api'
@@ -26,15 +26,17 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
   if (next !== settled) setSettled(next)
   const projectId = next ?? null
   const narrow = useNarrowScreen()
-  useBackToClose(onClose)
+  // Nothing closes it while the Idea is saved, as a failure would then have nowhere to show.
+  const saving = capture.isPending
+  useBackToClose(() => (saving ? STAY : onClose()))
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !saving) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, saving])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -121,7 +123,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           <button type="submit" data-variant="primary" disabled={capture.isPending}>
             {capture.isPending ? 'Capturing…' : 'Capture'}
           </button>
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={onClose} disabled={saving}>
             Cancel
           </button>
         </div>

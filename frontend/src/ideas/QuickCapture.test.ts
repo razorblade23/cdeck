@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  MutationCache,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query'
 import { act, createElement, useState, type ComponentType } from 'react'
 import { runnerImport } from 'vite'
 
@@ -169,7 +174,11 @@ after(() => {
 /** Quick capture as the pages have it, with an Idea in it whose save cdeck hasn't answered yet. */
 async function savingAnIdea() {
   let answer: (response: Response) => void = () => {}
-  globalThis.fetch = () => new Promise<Response>((resolve) => (answer = resolve))
+  globalThis.fetch = (_url, init) =>
+    new Promise<Response>((resolve, reject) => {
+      answer = resolve
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+    })
 
   function Host() {
     const [capturing, setCapturing] = useState(true)
@@ -199,6 +208,7 @@ async function savingAnIdea() {
   assert.ok(button('Capturing…'), 'the Idea is being saved')
 
   return {
+    client,
     box,
     button,
     alert: () => container.find((node) => node.attributes.role === 'alert')?.textContent,
@@ -259,5 +269,39 @@ test('quick capture closes by itself once the Idea is saved', async (t) => {
   const capture = await savingAnIdea()
   t.after(capture.leave)
   await capture.accept()
+  assert.equal(capture.box(), undefined)
+})
+
+test('quick capture can be closed once the save has taken too long', async (t) => {
+  const limit = new AbortController()
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => limit.signal)
+  const capture = await savingAnIdea()
+  t.after(capture.leave)
+  assert.deepEqual(timeout.mock.calls[0]?.arguments, [15_000])
+
+  await act(async () => limit.abort(new DOMException('Too slow', 'TimeoutError')))
+  await settle()
+  assert.equal(capture.box()?.value, 'Water the plants')
+  assert.match(capture.alert() ?? '', /didn't answer in time/)
+
+  await act(async () => fire(capture.button('Cancel')!, 'click'))
+  assert.equal(capture.box(), undefined)
+})
+
+test('a saved Idea closes quick capture though the reloads after it get no answer', async (t) => {
+  const capture = await savingAnIdea()
+  t.after(capture.leave)
+  // A board on screen, whose reload never answers.
+  let loads = 0
+  const board = new QueryObserver(capture.client, {
+    queryKey: ['board'],
+    queryFn: () => (loads++ === 0 ? Promise.resolve([]) : new Promise<never[]>(() => {})),
+  })
+  t.after(board.subscribe(() => {}))
+  await settle()
+
+  await capture.accept()
+
+  assert.equal(loads, 2)
   assert.equal(capture.box(), undefined)
 })

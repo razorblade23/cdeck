@@ -101,7 +101,7 @@ The pictures are never remade there.
 | MCP servers in a Sandbox (`tests/test_mcp_server_sandbox.py`) | The same: all are skipped. |
 | `test_the_real_srt_sandbox_refuses_what_is_not_granted` in `tests/test_verify_steps.py`, a Verify step in a real Sandbox | No `srt`: skipped. |
 | The real Claude Code, Codex, Ollama and GitHub, outside the tests above | The tests use stand-ins and fakes, on a runner and locally alike. |
-| The frontend's components (`.tsx`) at work | No test loads them. They get only the lint, the type check and the build. |
+| The frontend's components (`.tsx`) at work | Only quick capture is rendered by a test (`frontend/src/ideas/QuickCapture.test.ts`), on a stand-in for the browser. The others get only the lint, the type check and the build. |
 | Anything at all, in a Pull request that changes only Markdown files or `docs/images/` | CI doesn't run for it (one that changes `website/` or `README.md` gets the [check of the public docs](#the-public-docs)), though tests read some Markdown files, such as `backend/src/cdeck/cli/guide.md` and `docs/workflows/spec.md`. |
 
 Real Sandbox tests are kept out of GitHub by decision: CI gets no Sandbox setup (no `srt`, `bwrap` or AppArmor installation) and no credentials. Only the full suite run locally runs them, on a machine that has what they need; the skip reasons at the end of the run say what didn't.
@@ -144,7 +144,7 @@ Read the result on the run's page:
 
 - The summary has three lines:
   - Backend: the total percentage (lines and branches together), and how many of all branches are covered.
-  - `.ts` modules and `.tsx` components: the percentage of lines covered. The frontend has a line for each, so that the components, which no test loads, neither hide in the modules' figure nor drag it down.
+  - `.ts` modules and `.tsx` components: the percentage of lines covered. The frontend has a line for each, so that the components, few of which a test loads, neither hide in the modules' figure nor drag it down.
 - The artifact `coverage-html` holds the HTML reports, in `backend/`, `modules/` and `components/`.
 
 The fast and the heavy tests run on runners of their own, selected as in CI, and the report job combines their data. If a group's tests fail or its data is missing, the line says **Partial figure** (or **no figure**) and names the group, and the run fails. The frontend's tests are one group, run by the report job.

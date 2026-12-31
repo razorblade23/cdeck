@@ -30,14 +30,21 @@ function useRefreshIdeas() {
     ])
 }
 
+/** A save unanswered this long counts as failed, as quick capture can't be closed before. */
+const CAPTURE_TIMEOUT_SECONDS = 15
+
 export function useCaptureIdea() {
   const refresh = useRefreshIdeas()
   return useMutation({
-    mutationFn: (body: IdeaCreate) => apiPost<Idea>('/ideas', body),
+    mutationFn: (body: IdeaCreate) =>
+      apiPost<Idea>('/ideas', body, AbortSignal.timeout(CAPTURE_TIMEOUT_SECONDS * 1000)),
     // Sent while the browser reports itself offline too: cdeck may well be reachable, and a
     // paused save would show neither an answer nor a reason.
     networkMode: 'always',
-    onSuccess: refresh,
+    // Not waited for: the time limit covers the save alone, not the reloads after it.
+    onSuccess: () => {
+      void refresh()
+    },
   })
 }
 
