@@ -65,7 +65,9 @@ The POST is for you only: a request marked as an Agent's is refused, and `cdeck 
 
 ### On the Card
 
-A Card shows its Task's latest Run in one line under its title, and pressing the line opens the Run's page.
+A Card shows its Task's latest Run in one line, and pressing the line opens the Run's page.
+While the Run is unfinished (Queued, Running, At a Gate, At a Join or Asking), the line is first in the Card's [row of controls](../board.md#card-controls), in the place of **Start** or **Resume**, which the Card leaves out.
+Once the Run has ended, and also while the Task has a live Session or is in Done, the line is under the title.
 The line begins with the Run's state; only a Run that needs you is tinted:
 
 | Run | The Card shows |
@@ -78,7 +80,7 @@ The line begins with the Run's state; only a Run that needs you is tinted:
 | Failed | **Failed**, tinted rose |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
 
-A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's page, where they are listed.
+A Card whose latest Run is a [Child Run](#child-runs) also has a line under the title that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's page, where they are listed.
 
 ### In the header
 
@@ -1255,7 +1257,7 @@ trigger:
 - Several Labels added each get a Run, which [queue](#queued-runs) in the order added.
   A restart between adding a Label and its Run beginning loses nothing and begins one Run.
 - A Label on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued.
-  The Task's Card then shows a quiet note under its Run line, naming the Label and why no Run began; press its **×** to dismiss it.
+  The Task's Card then shows a quiet note under its title, naming the Label and why no Run began; press its **×** to dismiss it.
   Add the Label again to try again.
 
 The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**.
