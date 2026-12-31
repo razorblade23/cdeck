@@ -3901,6 +3901,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue Author */
+            issue_author: string | null;
             /** Issue State */
             issue_state?: ("open" | "closed") | null;
             /** Merged Pull Request Url */
@@ -5364,6 +5366,8 @@ export interface components {
             issue_number: number | null;
             /** Issue Url */
             issue_url: string | null;
+            /** Issue Author */
+            issue_author: string | null;
             /** Issue State */
             issue_state?: ("open" | "closed") | null;
             /** Merged Pull Request Url */

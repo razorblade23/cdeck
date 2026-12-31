@@ -255,7 +255,7 @@ export function TaskPanel({
             <a href={task.issue_url ?? undefined} target="_blank" rel="noreferrer">
               issue #{task.issue_number}
             </a>
-            . Edit them on GitHub.
+            {task.issue_author && ` by ${task.issue_author}`}. Edit them on GitHub.
           </p>
         )}
         <StateMarkers task={task} hideProgress />

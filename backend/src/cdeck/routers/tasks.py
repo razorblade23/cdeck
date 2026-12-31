@@ -143,6 +143,7 @@ class TaskRead(BaseModel):
     source_idea_id: int | None
     issue_number: int | None  # None for a Local Task
     issue_url: str | None
+    issue_author: str | None  # who filed the Issue; None for a Local Task or a deleted account
     issue_state: IssueState | None = None  # as Sync last saw it; "closed" here and not in Done
     #   means a Parent Task's Issue closed with Child Tasks still open
     merged_pull_request_url: str | None = None  # the Pull request Sync saw merged for its branch

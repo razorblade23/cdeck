@@ -243,6 +243,8 @@ class Task(SQLModel, table=True):
     # Issue was last seen closed, and is empty there for a close recorded before it was kept.
     issue_closed_at: datetime | None = None
     issue_url: str | None = None
+    # The login of who filed the Issue, as of the last Sync; None for a deleted account.
+    issue_author: str | None = None
     # Whether the Issue's labels were copied onto the Task as Labels; cleared when it is unlinked.
     labels_copied: bool = False
     # Whether the Issue's parent and blockers were read, to be copied (`board.link_copy`); cleared
