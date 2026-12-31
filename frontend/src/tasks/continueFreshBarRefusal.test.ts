@@ -365,6 +365,38 @@ for (const { where, View, PRESS, CANCEL } of [inBar, inPanel]) {
   })
 }
 
+for (const { where, View, PRESS } of [inBar, inPanel]) {
+  test(`${where}, a refused press outlasts a list of Sessions that can't be read`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    // Its own, still listed as the refusal arrives.
+    await shown.moveOn(writing)
+    await answer()
+
+    await shown.list(false)
+    await shown.list(true)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+
+  test(`${where}, a second refused press stays though it was listed as under way`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    // Past the double tap, which the bar takes for nothing.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    await shown.moveOn(writing)
+
+    await answer()
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+}
+
 // Only the bar is switched from Task to Task: the panel is keyed by its Task.
 for (const [what, start, label, message] of [
   ['Cancel', writing, inBar.CANCEL, CANCEL_REFUSED],
