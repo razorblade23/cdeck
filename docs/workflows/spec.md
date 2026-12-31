@@ -1442,7 +1442,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   An Asking Run waits as long as you leave it, survives a restart, and can be Cancelled.
   A failed Step fails the Run, with no "continue on error".
   Retry carries on a Failed or Cancelled Run from the Step where it ended, whoever cancelled it: an Agent step gets a new Attempt (after `verify_failed` only its [Verify commands run again](#retry-and-accept)), a Gate waits again and sends its Notification, and an Issue step is carried out again; a Cancelled Run that has begun Child Runs (other than a Parent Cancelled At its Join, which brings its Child Runs back: see Delegate), a Cancelled Child Run and a Run Cancelled at the Track change Gate can't be retried, and a Failed or Cancelled Run can be retried only while it is its Task's latest Run.
-  Accept is offered only where a Step failed solely because branches or tags changed.
+  Accept is offered only where a Step failed solely because branches or tags changed, and only while the Run is its Task's latest Run: after a later Run it is refused with `accept_not_offered`.
   Both are by hand and count as Approval.
   Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
 - cdeck notifies you when a Run reaches a Gate, each time it starts Asking, when it fails or is Cancelled by something other than you, when a Notify step runs, and once per Attempt when an Agent step comes near its Time limit ([Extending a running step's time](using.md#extending-a-running-steps-time)).
