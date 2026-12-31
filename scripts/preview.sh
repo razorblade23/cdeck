@@ -694,7 +694,9 @@ def write_workflow(run_id):
     steps = []
     for key, kind in db.execute("select key, type from step where run_id = ? order by position", (run_id,)):
         more = {"gate": GATES.get(run_id, {"message": "Build it?", "answers": ["go", "no"]}),
-                "agent": {"prompt": "Build it."}, "merge": {"resolve": {}}}
+                "agent": {"prompt": "Build it."}, "merge": {"resolve": {}},
+                "delegate": {"workflow": "sample", "tasks": "create", "approved_by": "ok", "at_a_time": 1},
+                "join": {"delegate": "delegate"}}
         steps.append({"id": key, "type": kind} | more.get(kind, {}))
     workflow = json.loads(db.execute("select workflow from run where id = ?", (run_id,)).fetchone()[0])
     change("run", run_id, workflow=workflow | {"steps": steps})
@@ -709,6 +711,7 @@ children = [run(f"Child Task {n} with a title long enough to wrap on a phone") f
 running, completed = run("Task whose Run is being steered"), run("Task whose Run completed")
 queued = run("Task whose Run is Queued, with a title long enough to wrap on its Card")
 joining = run("Task whose Run waits At a Join")
+joined = run("Child Task the At a Join Run waits for")
 moved, retested = run("Task whose branch moved after its tests"), run("Task whose Merge step was retried")
 resolving = {name: run(f"Task whose Merge step {what}") for name, what in (
     ("running", "is resolving a Conflict"), ("merged", "merged a Resolution"),
@@ -823,7 +826,13 @@ for name, of in resolving.items():
 
 change("run", queued, state="queued")
 change("step", step_of(queued), type="agent", key="fix", state="waiting", waiting_for="cap")
+# The Child Run stays at its Gate, so the Join holds: cdeck ends one with no Child Run left to wait for.
+change("run", joined, parent_run_id=joining, parent_step_key="delegate")
 change("run", joining, state="at_join")
+change("step", step_of(joining), type="delegate", key="delegate", state="succeeded",
+       output={"runs": [{"index": 0, "run_id": joined}]}, started_at=ago(4), finished_at=ago(3))
+db.execute("insert into step (run_id, key, position, type, state, took_otherwise, accepted, finish_owed, checks_seen, started_at) "
+           "values (?, 'join', 1, 'join', 'running', 0, 0, 0, 0, ?)", (joining, ago(3)))
 
 for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed, queued, joining, *resolving.values()):
     write_workflow(of)
