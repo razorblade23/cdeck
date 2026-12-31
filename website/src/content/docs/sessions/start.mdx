@@ -58,7 +58,7 @@ An Agent whose context is nearly full works better from a fresh conversation, bu
 You don't have to wait for 70%. The Task has **Continue fresh** whenever a Claude Code Session is live. Codex Sessions don't have it.
 
 - **It waits for the Agent's turn to end.** Until then the button is dimmed and says why. Subagents may still be running.
-- **Background work goes on.** Subagents and shells keep running, and their results reach the fresh conversation. If one finishes while the handoff is being written, the Agent answers it first. cdeck then says **Waiting for the turn to end…**, and cdeck passes the result on after the Note.
+- **Background work goes on.** Subagents and shells keep running, and their results reach the fresh conversation. If one finishes while the handoff is being written, the Agent answers it first. cdeck then says **Waiting for the turn to end…**. It passes the result on after the Note.
 - **A half-typed prompt is kept.** It is back in the prompt at the end. If you stashed a draft with `Ctrl+S`, send it or bring it back first.
 - **You can change your mind.** **Cancel**, or a prompt of your own, stops it until cdeck clears the conversation, which then stays as it is. After Escape, press **Cancel** too. Above the Terminal, **Cancel** is the cross that takes the note icon's place, and a line under the bar says how far it is.
 
