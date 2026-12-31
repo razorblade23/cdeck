@@ -391,6 +391,28 @@ def test_a_note_without_room_for_the_path_is_refused(
     assert notes_of(client, task_id)[0]["text"] == text
 
 
+def edit_note(client: TestClient, note_id: int, **fields: str | None) -> str:
+    response = client.patch(f"/api/notes/{note_id}", json=fields)
+    assert response.status_code == 200, response.text
+    return response.json()["text"]
+
+
+@pytest.mark.parametrize("names", [["one.log"], ["one.log", "two.log"]], ids=["one", "several"])
+def test_files_added_since_an_edit_began_are_kept_when_the_note_is_saved(
+    client: TestClient, session_host: FakeSessionHost, task_id: int, names: list[str]
+) -> None:
+    note_id = add_note(client, task_id, "Old.")
+    for name in names:
+        attach(client, task_id, name=name, note_id=note_id)
+
+    text = edit_note(client, note_id, text="New.", text_from="Old.")
+
+    lines = [f"Attached file: `{file.path}`" for file in session_host.files]
+    assert len(lines) == len(names)
+    assert text == "\n\n".join(["New.", *lines])
+    assert notes_of(client, task_id)[0]["text"] == text
+
+
 @pytest.mark.parametrize("change", ["done", "deleted"])
 def test_a_file_is_removed_again_if_the_note_stops_taking_files_while_it_is_saved(
     client: TestClient, session_host: FakeSessionHost, task_id: int, change: str
