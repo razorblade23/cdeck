@@ -158,6 +158,7 @@ async function shownAt(
 ) {
   let live: Live = { progress: start }
   let listed = true
+  let answered: Promise<void> = Promise.resolve()
   const sessionOf = (task_id: number, { progress, context = 80 }: Live) => ({
     task_id,
     usage: { context_percentage: context },
@@ -169,6 +170,7 @@ async function shownAt(
   })
   globalThis.fetch = async (url, init) => {
     if ((init?.method ?? 'GET') !== 'GET') {
+      await answered
       const goesWell = accepted && String(url).startsWith('/api/tasks/8/')
       return new Response(null, { status: goesWell ? 204 : 409 })
     }
@@ -223,6 +225,15 @@ async function shownAt(
     async moveOn(to: Progress, rest: Omit<Live, 'progress'> = {}) {
       live = { progress: to, ...rest }
       await refetch()
+    },
+    /** Has the next press wait for its refusal until the returned function is called. */
+    holdAnswer() {
+      let answer = () => {}
+      answered = new Promise((resolve) => (answer = resolve))
+      return async () => {
+        answer()
+        await settle()
+      }
     },
     /** Has the list of Sessions fail to be read, or be read again. */
     async list(readable: boolean) {
@@ -375,3 +386,19 @@ for (const [how, accepted, message] of [
     assert.equal(bar.alert(), message)
   })
 }
+
+test('a Cancel keeps what the press before it on the same Task was refused for', async (t) => {
+  const bar = await shownAt(Bar, null)
+  t.after(bar.leave)
+  const answer = bar.holdAnswer()
+  // cdeck lists a press as under way while it types the prompt, and can still refuse it then.
+  await bar.press(inBar.PRESS)
+  await bar.moveOn(writing)
+  await answer()
+  assert.equal(bar.alert(), PRESS_REFUSED)
+  await new Promise((resolve) => setTimeout(resolve, 600))
+
+  await bar.press(inBar.CANCEL)
+
+  assert.equal(bar.alert(), PRESS_REFUSED)
+})
