@@ -29,12 +29,12 @@ import {
   type CardTask,
   type ColumnName,
 } from './api'
-import { CardRunLine } from '../workflows/CardRunLine'
+import { CardRunLine, CardRunLinks } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { RunNextButton } from '../workflows/RunNextButton'
 import { WorkflowMenu } from '../workflows/WorkflowMenu'
-import { offersWorkflow } from '../workflows/workflowButton'
+import { offersWorkflow, runLineTakesOffer } from '../workflows/workflowButton'
 import { BlockedMap } from './BlockedMap'
 import { blockedByNumbers } from './blockers'
 import { doneRange } from './doneRange'
@@ -803,6 +803,8 @@ function SortableCard({
   })
   const touch = useTouchInput()
   const projectStyle = useProjectColourStyle(task.project_id)
+  const runInRow = runLineTakesOffer(task)
+  const runLine = <CardRunLine taskId={task.id} projectId={task.project_id} />
   return (
     <li
       ref={setNodeRef}
@@ -849,12 +851,13 @@ function SortableCard({
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
       <div {...noDrag} className="card-part card-runs">
-        <CardRunLine taskId={task.id} projectId={task.project_id} />
+        {!runInRow && runLine}
+        <CardRunLinks taskId={task.id} projectId={task.project_id} />
         <CardTriggerNotes taskId={task.id} projectId={task.project_id} />
       </div>
       {/* One row of icons, each naming itself in a tooltip; what one opens goes under the row. */}
       <div {...noDrag} className="card-part card-actions">
-        <SessionControls task={task} opening={opening} onCard />
+        {runInRow ? runLine : <SessionControls task={task} opening={opening} onCard />}
         {offersWorkflow(task) && <WorkflowMenu task={task} />}
         <RunChildrenButton task={task} icon />
         <TrackControl task={task} />
