@@ -128,6 +128,8 @@ def test_the_steps_their_models_limits_and_keys(folder: Path, name: str) -> None
     }
     assert steps["tidy"]["limits"]["usd"] == 5
     assert "skill" not in steps["review"] and "skill" not in steps["page-check"]
+    # `tests` lets one command run as long as a test suite: a script that hangs would use up the step.
+    assert steps["page-check"]["grants"] == ["python", "node"]
     assert steps["page-check"]["changes_files"] is False
     assert steps["page-check"]["when"] == {"value": "review.page_check", "in": ["needed"]}
     assert steps["review"]["changes_files"] is False

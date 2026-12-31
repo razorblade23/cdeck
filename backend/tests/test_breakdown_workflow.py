@@ -376,6 +376,8 @@ def test_the_passes_their_models_limits_and_keys(folder: Path) -> None:
     assert steps["merge"]["tested"] == "suite.outcome"
     assert steps["merge"]["fix_checks"] == {"grants": ["python", "node", "tests"]}
     assert steps["fix"]["grants"] == ["python", "node", "tests"]
+    # `tests` lets one command run as long as a test suite: a script that hangs would use up the step.
+    assert steps["page-check"]["grants"] == ["python", "node"]
     assert "verify" not in steps["fix"]
     assert "  # browser:\n  #   read: " in text
     assert "your repository's own way of showing its pages reads or reaches" in text

@@ -308,8 +308,9 @@ steps:
         model: sonnet
         thinking: high
         keep_model: true
-        # Add `browser` here once its Grant above is filled in.
-        grants: [python, node, tests]
+        # Add `browser` here once its Grant above is filled in. Not `tests`: it lets one command run for
+        # as long as a test suite, so a script that hangs would use up this step's time.
+        grants: [python, node]
         limits: { minutes: 60, usd: 5 }
         findings: findings
         prompt: |
