@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- A refused Cancel or Send stays under the bar after the state has moved on ([#719](https://github.com/razorblade23/cdeck/pull/719))
 - Add Grants section to public docs ([#718](https://github.com/razorblade23/cdeck/pull/718))
 - Make header more compact when Start Fresh is activated and polish it ([#717](https://github.com/razorblade23/cdeck/pull/717))
 - The guide and shipped Workflows no longer mislead an update, and a hung command can't use up the Page check (T-1181, T-1188) ([#709](https://github.com/razorblade23/cdeck/pull/709))
