@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-31
+
 - Turn down a narrower rule for the Page check ([#721](https://github.com/razorblade23/cdeck/pull/721))
 - Keyboard focus drops to the page body after pressing Continue fresh ([#720](https://github.com/razorblade23/cdeck/pull/720))
 - A refused Cancel or Send stays under the bar after the state has moved on ([#719](https://github.com/razorblade23/cdeck/pull/719))
