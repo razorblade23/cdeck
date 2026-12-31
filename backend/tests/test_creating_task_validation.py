@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_projects import make_project
+from test_repeat_steps import flow
 from test_tasks import make_task
 from workflow_helpers import listed, write_workflow
 
@@ -123,3 +124,129 @@ def test_a_creating_step_with_a_wrong_field_is_refused_with_the_reason(
 
     assert entry["usable"] is False
     assert complaint in entry["unusable_reason"]
+
+
+# A list made or approved inside a Repeat: a version 2 file, with `make` after the Steps.
+ENUM = {"type": "string", "enum": ["go", "again"]}
+PLAN_STEP = {
+    "id": "plan",
+    "type": "agent",
+    "changes_files": False,
+    "output": {
+        "type": "object",
+        "required": ["items", "kind"],
+        "properties": {"items": {"type": "array"}, "kind": ENUM},
+    },
+}
+CHECK_STEP = {
+    "id": "check",
+    "type": "agent",
+    "changes_files": False,
+    "output": {"type": "object", "required": ["kind"], "properties": {"kind": ENUM}},
+}
+MAKE_STEP = {"id": "make", "type": "task", "create": {"from": "plan.items"}}
+ON_PLAN = {"value": "plan.kind", "in": ["go"]}
+ON_CHECK = {"value": "check.kind", "in": ["go"]}
+ON_GATE = {"value": "ok.answer", "in": ["go"]}
+
+
+def gate_step(step_id: str = "ok") -> dict:
+    return {"id": step_id, "type": "gate", "message": "Create them", "answers": ["go", "no"]}
+
+
+def loop(steps: list[dict], until: dict | list, **more) -> dict:
+    return {"id": "loop", "type": "repeat", "max": 2, "until": until, "steps": steps, **more}
+
+
+def guard(*met: bool | str) -> dict:
+    return {"when": {"met": list(met)}, "otherwise": "Not clean."}
+
+
+MAYBE_PLAN = {**PLAN_STEP, "when": {"value": "check.kind", "in": ["again"]}}
+PLAN_AFTER_NO = {**PLAN_STEP, "when": {"value": "ok.answer", "in": ["no"]}}
+AFTER_THE_GATE = [gate_step(), PLAN_AFTER_NO]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param([loop([PLAN_STEP], ON_PLAN)], id="no Gate"),
+        pytest.param([gate_step(), loop([PLAN_STEP], ON_PLAN)], id="Gate before the Repeat"),
+        pytest.param([loop([PLAN_STEP, gate_step()], ON_PLAN)], id="a match skips the Gate"),
+        pytest.param([loop([gate_step(), PLAN_STEP], ON_PLAN)], id="Gate before the list"),
+        pytest.param(
+            [loop([CHECK_STEP, MAYBE_PLAN], ON_CHECK)], id="Pass 2 ends with the list of Pass 1"
+        ),
+        pytest.param(
+            [loop(AFTER_THE_GATE, ON_GATE, guard=guard(True, False))],
+            id="a Guard lets the last Pass end after the list",
+        ),
+        pytest.param(
+            [loop(AFTER_THE_GATE, ON_GATE, guard=guard("true", "false"))],
+            id="a Guard written with text",
+        ),
+    ],
+)
+def test_a_list_a_repeat_can_leave_unseen_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path, steps: list[dict]
+) -> None:
+    entry = entry_of(client, tmp_path, workflows, flow([*steps, MAKE_STEP]))
+
+    assert entry["usable"] is False
+    assert "no Gate in between" in entry["unusable_reason"]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param([loop([PLAN_STEP], ON_PLAN), gate_step()], id="Gate after the Repeat"),
+        pytest.param([loop([PLAN_STEP, gate_step()], ON_GATE)], id="until reads the Gate"),
+        pytest.param(
+            [loop([PLAN_STEP, gate_step(), CHECK_STEP], ON_CHECK)], id="Gate before the check"
+        ),
+        pytest.param(
+            [loop([PLAN_STEP, gate_step()], [ON_GATE, ON_PLAN])],
+            id="the last Step until names, in the body's order",
+        ),
+        pytest.param(
+            [loop(AFTER_THE_GATE, ON_GATE)], id="the next Pass's Gate comes after the list"
+        ),
+        pytest.param(
+            [loop(AFTER_THE_GATE, ON_GATE, guard=guard(True))],
+            id="a Guard that stops an unmet Repeat",
+        ),
+        pytest.param(
+            [loop(AFTER_THE_GATE, ON_GATE, guard=guard(True, False), last_pass="check_only")],
+            id="the last Pass ends at its check",
+        ),
+        pytest.param(
+            [loop([CHECK_STEP, MAYBE_PLAN], ON_CHECK, max=1)], id="only one Pass, so no list yet"
+        ),
+        pytest.param([PLAN_STEP, loop([gate_step()], ON_GATE)], id="Gate inside the Repeat"),
+        pytest.param(
+            [
+                PLAN_STEP,
+                CHECK_STEP,
+                {
+                    "id": "which",
+                    "type": "condition",
+                    "value": "check.kind",
+                    "cases": {"go": [loop([gate_step()], ON_GATE)]},
+                    "otherwise": [
+                        {
+                            **loop([gate_step("ok2")], {"value": "ok2.answer", "in": ["go"]}),
+                            "id": "other_loop",
+                        }
+                    ],
+                },
+            ],
+            id="a Repeat in each branch of a Condition",
+        ),
+    ],
+)
+def test_a_list_a_gate_shows_on_every_way_out_of_a_repeat_is_valid(
+    client: TestClient, tmp_path: Path, workflows: Path, steps: list[dict]
+) -> None:
+    entry = entry_of(client, tmp_path, workflows, flow([*steps, MAKE_STEP]))
+
+    assert entry["usable"] is True, entry

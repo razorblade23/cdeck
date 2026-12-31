@@ -1302,7 +1302,8 @@ def _follow(
     `before` the `source` Step, `open` after it with no Gate since, or `gated`. The states in which
     the `target` Step is reached are added to `arrivals`. Returns the states after the Steps. Any
     Gate closes a path, or only the one with the id `gate` where that is given. A Gate with
-    `when` may be skipped, so it closes none.
+    `when` may be skipped, so it closes none. A Condition may take any branch; a Repeat runs
+    its body in Passes (`_follow_repeat`).
     """
     for step in steps:
         if step["id"] == target:
@@ -1316,7 +1317,39 @@ def _follow(
             for branch in (*step["cases"].values(), step["otherwise"]):
                 after |= _follow(branch, set(states), source, target, arrivals, gate)
             states = after
+        elif step["type"] == "repeat":
+            states = _follow_repeat(step, states, source, target, arrivals, gate)
     return states
+
+
+def _follow_repeat(
+    step: dict,
+    states: set[str],
+    source: str,
+    target: str,
+    arrivals: set[str],
+    gate: str | None,
+) -> set[str]:
+    """`_follow` for a Repeat step, which a Run leaves as `repeating.settle` says: in any Pass at
+    the check of `until`, which skips the rest of the Pass; and at the end of the last Pass only
+    where a Guard lets an unmet Repeat carry on and `last_pass` doesn't end it at the check.
+    Returns the states of all the places where it can be left.
+    """
+    from cdeck.workflows import repeating  # here: it imports this module
+
+    body = step["steps"]
+    last = repeating.last_named(step)
+    check = next(index for index, inner in enumerate(body) if inner["id"] == last) + 1
+    left: set[str] = set()
+    for _ in range(step["max"]):
+        states = _follow(body[:check], states, source, target, arrivals, gate)
+        left |= states
+        states = _follow(body[check:], states, source, target, arrivals, gate)
+    met = step.get("guard", {}).get("when", {}).get("met", [])
+    carries_on_unmet = "false" in map(_enum_text, met)
+    if carries_on_unmet and step.get("last_pass") != "check_only":
+        left |= states
+    return left
 
 
 def _output_fields(step: dict) -> dict[str, Any]:
