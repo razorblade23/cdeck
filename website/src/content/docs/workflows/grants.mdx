@@ -91,7 +91,7 @@ A refused path makes the whole file invalid, even if no Step uses that Grant. Th
 
 An Agent can send what it reads to any domain you grant. cdeck refuses only the places it knows, so other secrets in a folder you grant, such as a `.env` file, are yours to watch.
 
-Don't grant `localhost`, `127.0.0.1` or your machine's own Tailscale address. The Agent may then reach cdeck itself, which has no login, and [act outside its Sandbox](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/using.md#errors-in-the-tree).
+Don't grant `localhost`, `127.0.0.1` or your machine's own Tailscale address. The Agent may then reach cdeck itself, which has no login, and [act outside its Sandbox](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/using.md#a-grant-that-opens-cdeck-itself).
 
 ## What a Codex step can't have
 
