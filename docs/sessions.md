@@ -103,7 +103,7 @@ The Default model is what a Task or a Workflow of that Agent runs with when its 
 
 The **Continue fresh** section sets [the offer in the bars](#the-offer-in-the-bars), one setting for every Project and every Agent that supports it:
 
-- **Offer it in the bars**, on until you switch it off. With it off, no figure turns amber and no button appears beside it; the Task panel keeps the action.
+- **Offer it in the bars**, on until you switch it off. With it off, no figure turns amber and the bars show no offer; the Task panel keeps the action.
 - **Context use, in percent**, a whole number from 1 to 100, 70 until you change it. It is saved as you leave the field or press Enter, and anything else is refused under it. The percentage is of the auto-compact window, or of the model's whole window with auto-compact off, so the same figure can mean quite different amounts.
 
 Both reach open pages without a reload. `GET /api/continue-fresh-offer` gives `shown` and `percentage`; `PUT /api/continue-fresh-offer/shown` and `PUT /api/continue-fresh-offer/percentage` set each, for you only: an Agent is refused with `agent_forbidden`, and anything but a whole number from 1 to 100 with `percentage_invalid`.
@@ -337,11 +337,16 @@ If the Session ends at any point, nothing more is typed, and a page that was sho
 
 ### The offer in the bars
 
-The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) offers Continue fresh once the shown Task's **Context** is at or above the percentage in [Settings](#continue-fresh-offer), 70 until you change it: the figure turns amber, assistive technology hears **Context is getting full** after it, and **Continue fresh** stands beside it, as the icon of a note that names itself in a tooltip. It comes and goes by itself as Context changes, and goes while Context is unknown. It has no dismiss, shows on no Card and not on the Desk, and sends no [Notification](notifications.md). A Codex Session has neither.
+The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) offers Continue fresh once the shown Task's **Context** is at or above the percentage in [Settings](#continue-fresh-offer), 70 until you change it: the figure turns amber, assistive technology hears **Context is getting full** after it, and **Continue fresh** appears as the icon of a note that names itself in a tooltip: beside the figure, or in the [phone layout](phone.md#the-focus-view-and-the-terminal-page) at the end of the figures' row. It comes and goes by itself as Context changes, and goes while Context is unknown. It has no dismiss, shows on no Card and not on the Desk, and sends no [Notification](notifications.md). A Codex Session has neither.
 
 The tooltip shows on hover, on keyboard focus and by holding the icon, which doesn't press it. It says **Continue fresh** and, while the figure is amber, **Context is getting full**. While the button can't be pressed it stays, dimmed, and the tooltip says why instead. Either is read out with it.
 
-Whatever the percentage and with the offer switched off, the bar shows one that is under way, with its words and **Cancel**, and one that failed, with the reason in a line under the bar, until the next press or the Session's end. If the Note [didn't get through](#sending-the-note-again), **Send the Continuation Note** stands there, in words, instead of the icon. A refused press shows its reason there too. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. When **Cancel** goes while it has the keyboard focus, pressed or too late to press, the focus moves to the button beside it. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
+Whatever the percentage and with the offer switched off, the bar shows one that is under way, and one that failed, until the next press or the Session's end. While one is under way, a line under the bar says what is going on, and the icon changes:
+
+- While it can be cancelled, it is a cross, **Cancel Continue fresh**, dimmed and named **Cancelling…** while the Cancel is sent.
+- Once it is too late, it is the note again, dimmed, with what is going on in its tooltip.
+
+The second tap of a double tap on the icon does nothing, so that it can't cancel what the first one started. The reason one failed, or a press was refused, is in the line under the bar too. If the Note [didn't get through](#sending-the-note-again), the icon goes and **Send the Continuation Note** is in that line, below the reason. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. The keyboard focus stays on the icon as it changes. It moves to the icon from **Send the Continuation Note** once that is pressed, and to that button if the Note fails to get through again. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
 
 While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), none of this shows.
 

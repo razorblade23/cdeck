@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { continueFreshBar, type BarSession } from './continueFreshBar.ts'
+import { continueFreshView, type ContinueFreshView } from './continueFresh.ts'
+import { continueFreshBar, continueFreshIcon, isSecondTap, type BarSession } from './continueFreshBar.ts'
 
 const AT_70 = { shown: true, percentage: 70 }
 
@@ -77,4 +78,82 @@ test('one you cancelled, or that ended well, needs nothing from you', () => {
   ]) {
     assert.equal(continueFreshBar(session(3, progress), AT_70).shown, false)
   }
+})
+
+const view = (progress: unknown, refusal: string | null = null) =>
+  continueFreshView(session(80, progress, refusal), false) as ContinueFreshView
+
+const idle = { full: false, pressing: false, cancelling: false }
+
+const underWay = (state: string, can_cancel: boolean) =>
+  view({ state, reason: null, can_cancel }, 'under_way')
+
+test('offered, the icon is Continue fresh, and says that Context is getting full', () => {
+  const offered = {
+    icon: 'note',
+    label: 'Continue fresh',
+    detail: null,
+    disabled: false,
+    press: 'continue',
+  }
+  assert.deepEqual(continueFreshIcon(view(null), idle), offered)
+  assert.deepEqual(continueFreshIcon(view(null), { ...idle, full: true }), {
+    ...offered,
+    detail: 'Context is getting full',
+  })
+})
+
+test('offered but not to be pressed, it is dimmed with the reason, or while the press is sent', () => {
+  const refused = continueFreshIcon(view(null, 'mid_turn'), { ...idle, full: true })
+  assert.equal(refused?.disabled, true)
+  assert.equal(refused?.detail, 'No.')
+  assert.equal(continueFreshIcon(view(null), { ...idle, pressing: true })?.disabled, true)
+})
+
+test('under way, while it can be cancelled, the icon cancels', () => {
+  for (const state of ['writing_handoff', 'ending_turn']) {
+    assert.deepEqual(continueFreshIcon(underWay(state, true), { ...idle, full: true }), {
+      icon: 'close',
+      label: 'Cancel Continue fresh',
+      detail: null,
+      disabled: false,
+      press: 'cancel',
+    })
+  }
+})
+
+test('while the cancel is sent, the icon is dimmed and says so', () => {
+  const icon = continueFreshIcon(underWay('writing_handoff', true), { ...idle, cancelling: true })
+  assert.equal(icon?.icon, 'close')
+  assert.equal(icon?.label, 'Cancelling…')
+  assert.equal(icon?.disabled, true)
+})
+
+test('too late to cancel, the icon is a dimmed note whose tooltip says what goes on', () => {
+  for (const [state, words] of [
+    ['writing_handoff', 'Writing the handoff…'],
+    ['ending_turn', 'Waiting for the turn to end…'],
+    ['clearing', 'Clearing the conversation…'],
+    ['sending_note', 'Sending the Note…'],
+  ]) {
+    assert.deepEqual(continueFreshIcon(underWay(state, false), idle), {
+      icon: 'note',
+      label: 'Continue fresh',
+      detail: words,
+      disabled: true,
+      press: null,
+    })
+  }
+})
+
+test('with a Note that was not sent, there is no icon', () => {
+  const notSent = view({ state: 'note_not_sent', reason: { code: 'no_prompt', message: 'x' } })
+  assert.equal(continueFreshIcon(notSent, idle), null)
+})
+
+test('the second tap of a double tap is one, a later press is not', () => {
+  assert.equal(isSecondTap(undefined, 100), false)
+  assert.equal(isSecondTap(1000, 1050), true)
+  assert.equal(isSecondTap(1000, 1400), true)
+  assert.equal(isSecondTap(1000, 1600), false)
 })

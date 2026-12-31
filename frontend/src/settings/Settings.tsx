@@ -190,7 +190,7 @@ function ContinueFreshOffer() {
       id="continue-fresh"
       icon="note"
       title="Continue fresh"
-      description="Offer Continue fresh beside the Context figure once a Session’s context is this full, in any Project. The Task panel has it at any time."
+      description="Offer Continue fresh in the bar over a Terminal once a Session’s context is this full, in any Project. The Task panel has it at any time."
     >
       {offer.error && <p role="alert">Could not load the setting: {offer.error.message}</p>}
       {saved && (
