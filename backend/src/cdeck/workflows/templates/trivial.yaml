@@ -540,9 +540,10 @@ steps:
       Return passed only if everything the repository documents as its tests ran and none failed twice. If
       a part could not run, return not_run and name it. A test that skips itself and gives its reason, as
       one that needs a login or a program this machine lacks may do, is not a part that could not run: name
-      it in `summary` with its reason. Return failed if any test failed twice, and not_run too if the
-      repository documents no tests. In `summary`, name each failed and each flaky test with the line that
-      says why, or say what did not run and why. not_run fails this step, so that it can be retried.
+      it in `summary` with its reason. A part in which every test skipped itself did not run. Return failed
+      if any test failed twice, and not_run too if the repository documents no tests. In `summary`, name
+      each failed and each flaky test with the line that says why, or say what did not run and why. not_run
+      fails this step, so that it can be retried.
       Run one `cd` per command. Nobody can answer you.
     output:
       type: object

@@ -338,7 +338,8 @@ def test_the_suite_the_description_and_the_browser_grant(folder: Path, name: str
         "Return passed only if everything the repository documents as its tests ran and none"
         " failed twice. If a part could not run, return not_run and name it. A test that skips itself"
         " and gives its reason, as one that needs a login or a program this machine lacks may do, is"
-        " not a part that could not run: name it in `summary` with its reason."
+        " not a part that could not run: name it in `summary` with its reason. A part in which every"
+        " test skipped itself did not run."
     ) in spaced(steps["suite"]["prompt"])
     assert (
         "going by the list of findings in History (the last list of each review and Page check):"

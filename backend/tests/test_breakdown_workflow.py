@@ -379,7 +379,11 @@ def test_the_passes_their_models_limits_and_keys(folder: Path) -> None:
     assert "verify" not in steps["fix"]
     assert "  # browser:\n  #   read: " in text
     assert "your repository's own way of showing its pages reads or reaches" in text
-    assert "A test that skips itself and gives its reason" in spaced(steps["suite"]["prompt"])
+    assert (
+        "A test that skips itself and gives its reason, as one that needs a login or a program this"
+        " machine lacks may do, is not a part that could not run: name it in `summary` with its"
+        " reason. A part in which every test skipped itself did not run."
+    ) in spaced(steps["suite"]["prompt"])
     assert "browser" not in yaml.safe_load(text)["grants"]
 
 

@@ -88,7 +88,7 @@ Without group 3, take the Page check out as the comment at the head of the shipp
 Then carry over from the user's file: `projects`, names and descriptions, Grants (the shipped `python` and `node` are examples), the Project's Verify commands (below), the command the test step runs, the Project's own Gates and steps, Triggers, MCP servers, the models and limits the user chose, and what they added to a prompt that the shipped text doesn't say. Where one of theirs and the new loop can't both stand, ask.
 
 - **A model or a limit** is carried over only where the user chose it. One that was only the default of the file they copied gives way to the new one, such as Opus on an old `review`. Where you can't tell, ask.
-- **Verify commands** go in the `verify` block of every step that changes files: `implement`, `fix` and `tidy` in `small` and `trivial`, `fix` and `tidy` in `breakdown`, and `build` in `implement`. `tidy` is new, so the user's file has none for it.
+- **Verify commands** go in the `verify` block of every step that changes files: `implement`, `fix` and `tidy` in `small` and `trivial`; `fix` and `tidy` in `breakdown`; `build` in `implement`. `tidy` is new, so the user's file has none for it.
 
 **Rules of the Project that sit in a review prompt** move into that repository's own documents: `CLAUDE.md` or `AGENTS.md`, at the root or in the directory the rule is about, or a document they point to. Every code review and the author read those. A rule blocks a merge only where its document says that breaking it does, in the rule itself or for its section, so ask the user which of them do. This changes the repository: show them the change and commit it the way the Project does.
 

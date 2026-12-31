@@ -120,6 +120,7 @@ def test_what_the_pasted_steps_are(tmp_path: Path, name: str) -> None:
     assert [s["id"] for s in steps["polish"]["steps"]] == ["find", "review", "page-check", "fix"]
     find, review = steps["find"], steps["review"]
     assert "run no review skill" in find["prompt"]
+    assert "run no review skill" in review["prompt"].lower()
     assert {k: v for k, v in find.items() if k not in ("prompt", "output")} == {
         "id": "find",
         "type": "agent",
