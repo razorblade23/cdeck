@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Make header more compact when Start Fresh is activated and polish it ([#717](https://github.com/razorblade23/cdeck/pull/717))
 - The guide and shipped Workflows no longer mislead an update, and a hung command can't use up the Page check (T-1181, T-1188) ([#709](https://github.com/razorblade23/cdeck/pull/709))
 - Add Ctx (context) mark in Task details, next to Continue Fresh button ([#716](https://github.com/razorblade23/cdeck/pull/716))
 - Accept on an older Failed Run leaves the Card showing the later Run's line ([#715](https://github.com/razorblade23/cdeck/pull/715))
