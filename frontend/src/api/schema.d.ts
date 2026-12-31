@@ -3837,6 +3837,13 @@ export interface components {
             /** Agent */
             agent?: string | null;
         };
+        /** NoteEdit */
+        NoteEdit: {
+            /** Text */
+            text: string;
+            /** Text From */
+            text_from?: string | null;
+        };
         /** NoteRead */
         NoteRead: {
             /** Id */
@@ -6836,7 +6843,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NoteWrite"];
+                "application/json": components["schemas"]["NoteEdit"];
             };
         };
         responses: {

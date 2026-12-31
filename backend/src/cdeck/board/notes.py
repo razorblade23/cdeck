@@ -8,6 +8,7 @@ from typing import Literal
 
 from sqlmodel import Session, col, delete, select
 
+from cdeck.board.attached_paths import with_files_added_since
 from cdeck.board.authors import Author
 from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.models import Note, utcnow
@@ -29,10 +30,11 @@ def _clean(text: str) -> str:
     return text
 
 
-def ensure_length(text: str) -> None:
-    """Refuse a Note's text if it is too long."""
+def ensure_length(text: str, message_suffix: str = "") -> None:
+    """Refuse a Note's text if it is too long. `message_suffix` ends the sentence that says so."""
     if len(text) > NOTE_MAX_LENGTH:
-        raise InvalidInput("note_too_long", f"A Note takes at most {NOTE_MAX_LENGTH:,} characters.")
+        limit = f"A Note takes at most {NOTE_MAX_LENGTH:,} characters"
+        raise InvalidInput("note_too_long", f"{limit}{message_suffix}.")
 
 
 def _get_note(session: Session, note_id: int) -> Note:
@@ -68,11 +70,18 @@ def add_note(session: Session, task_id: int, text: str, author: Author) -> Note:
     return note
 
 
-def edit_note(session: Session, note_id: int, text: str) -> Note:
-    """Replace the text, keeping the author and the place in the timeline."""
+def edit_note(session: Session, note_id: int, text: str, text_from: str | None = None) -> Note:
+    """Replace the text, keeping the author and the place in the timeline. With `text_from`, the
+    text the edit began with, the paths of files added to the Note since are kept, at its end.
+    """
     text = _clean(text)
     lock_out_other_changes(session)
     note = _get_note(session, note_id)
+    if text_from is not None:
+        text = with_files_added_since(note.text, text_from, text)
+        ensure_length(
+            text, message_suffix=", and the paths of files added to it meanwhile count too"
+        )
     note.text = text
     note.edited_at = utcnow()
     session.add(note)
