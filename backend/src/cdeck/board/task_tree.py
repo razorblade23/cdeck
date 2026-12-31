@@ -162,15 +162,12 @@ class TaskTree:
                 return node
         return None
 
-    def holds_taken_on(self, task_id: int, *, open_only: bool = False) -> bool:
-        """Whether the Task, or one below it at any depth, is taken on, in Done or not (or, with
-        `open_only`, not in Done): it is not to end up in Intake.
+    def holds_taken_on(self, task_id: int) -> bool:
+        """Whether the Task, or one below it at any depth, is taken on, in Done or not: it
+        is not to end up in Intake.
         """
         found = (self._nodes.get(one) for one in [task_id, *self.descendants(task_id)])
-        return any(
-            node is not None and node.taken_on and not (open_only and node.column == "done")
-            for node in found
-        )
+        return any(node is not None and node.taken_on for node in found)
 
     def would_loop(self, task_id: int, parent_id: int) -> bool:
         """Whether making `parent_id` the parent of `task_id` would put a Task under itself."""

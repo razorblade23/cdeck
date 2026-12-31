@@ -26,7 +26,7 @@ Later is for Tasks you intend to do, but Sync put every new Issue there, a Run p
 - **An Issue that is a sub-issue** of a Task you have taken on still waits in Intake, showing its Parent Task, and becomes its Open Child Task when you take it on.
 - **A Child Task in Intake under a Parent Task that is not** does not count as its open Child Task until taken on: it holds up no finish, `--ready` or Run, and isn't in the Parent's count.
 - **A Task that already has an Assessment** when you take it on skips Triage and goes by its Track and the switch.
-- **An Issue reopened on GitHub** goes to Later if you had taken its Task on, and otherwise to Intake.
+- **An Issue reopened on GitHub** goes to Later if you had taken its Task on, or a Task below it, and otherwise to Intake.
 - **Tasks in Later when this ships** stay there.
 
 ## Considered Options

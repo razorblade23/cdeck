@@ -443,8 +443,8 @@ def _copy_once(session: Session, task: Task, labels: Sequence[str]) -> None:
 def _see_open(session: Session, task: Task) -> None:
     """React to an Issue seen open. Only the change from closed to open moves anything: a Task in
     Done goes back to Later, or to Intake if it was never taken on (ADR-0082). One never taken on
-    goes to Later too, and is taken on, over an open Task that is: in Intake it would take that
-    Task off the board.
+    goes to Later too, and is taken on, over a Task that is, in Done or not: in Intake it would
+    take that Task off the board, now or once it is reopened.
     """
     if task.issue_state != "closed":
         return
@@ -453,7 +453,7 @@ def _see_open(session: Session, task: Task) -> None:
     take_back_wontfix(session, task)
     if task.column == "done":
         tree = TaskTree.load(session, [task.project_id])
-        stays = task.taken_on_at is not None or tree.holds_taken_on(task.id, open_only=True)
+        stays = task.taken_on_at is not None or tree.holds_taken_on(task.id)
         # `place_task` takes on what arrives in Later, so the others are sent to Intake.
         place_task(session, task, "later" if stays else "intake")
 

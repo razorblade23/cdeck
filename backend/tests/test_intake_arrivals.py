@@ -242,6 +242,26 @@ def test_a_reopened_issue_never_taken_on_goes_to_later_over_an_open_taken_on_tas
     assert board(client, project["id"])["intake"] == []
 
 
+def test_a_reopened_issue_never_taken_on_goes_to_later_over_a_taken_on_task_in_done(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    for number in (1, 2):
+        github.open_issue(REPO, number, f"level {number}")
+    github.link_sub_issue(REPO, 1, 2)
+    sync(client, project["id"])
+    turned_down(client, 1)
+    moved(client, task_id(client, 2), "later")
+    moved(client, task_id(client, 2), "done")
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])
+
+    github.reopen_issue(REPO, 1)
+    sync(client, project["id"])
+
+    assert placed(read(client, 1)) == ("later", True)
+    assert placed(read(client, 2)) == ("done", True)
+
+
 def test_a_merged_pull_request_moves_a_task_in_intake_to_done(
     client: TestClient, github: FakeGitHub, git: FakeGit, tmp_path: Path
 ) -> None:
