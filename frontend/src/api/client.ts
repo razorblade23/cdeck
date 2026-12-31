@@ -53,7 +53,8 @@ async function request<T>(
 }
 
 export const apiGet = <T>(path: string) => request<T>('GET', path)
-export const apiPost = <T>(path: string, body: unknown) => request<T>('POST', path, body)
+export const apiPost = <T>(path: string, body: unknown, signal?: AbortSignal) =>
+  request<T>('POST', path, body, signal)
 export const apiPut = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
 export const apiPatch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
 export const apiUpload = (path: string, file: Blob, signal: AbortSignal) =>

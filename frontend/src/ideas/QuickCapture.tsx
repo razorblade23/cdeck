@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
-import { useBackToClose } from '../navigation'
+import { STAY, useBackToClose } from '../navigation'
 import type { Project } from '../projects/api'
 import { useTouchInput } from '../touch'
 import { useCaptureIdea } from './api'
@@ -19,26 +19,28 @@ type Props = {
  */
 export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
   const capture = useCaptureIdea()
+  const saving = capture.isPending
   const touch = useTouchInput()
   const [text, setText] = useState('')
   const [settled, setSettled] = useState<number | null | undefined>(undefined)
-  const next = captureProject(settled, defaultProjectId, capture.isPending)
+  const next = captureProject(settled, defaultProjectId, saving)
   if (next !== settled) setSettled(next)
   const projectId = next ?? null
   const narrow = useNarrowScreen()
-  useBackToClose(onClose)
+  // Nothing closes it while the Idea is saved, as a failure would then have nowhere to show.
+  useBackToClose(() => (saving ? STAY : onClose()))
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape' && !saving) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, saving])
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (text.trim() === '' || capture.isPending) return
+    if (text.trim() === '' || saving) return
     capture.mutate({ text, project_id: projectId }, { onSuccess: onClose })
   }
 
@@ -93,7 +95,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
-          readOnly={capture.isPending}
+          readOnly={saving}
           rows={4}
           autoFocus
         />
@@ -101,7 +103,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           Project{' '}
           <select
             value={projectId ?? ''}
-            disabled={capture.isPending}
+            disabled={saving}
             onChange={(e) => setSettled(e.target.value === '' ? null : Number(e.target.value))}
           >
             <option value="">No project</option>
@@ -118,10 +120,10 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           </p>
         )}
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="submit" data-variant="primary" disabled={capture.isPending}>
-            {capture.isPending ? 'Capturing…' : 'Capture'}
+          <button type="submit" data-variant="primary" disabled={saving}>
+            {saving ? 'Capturing…' : 'Capture'}
           </button>
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={onClose} disabled={saving}>
             Cancel
           </button>
         </div>
