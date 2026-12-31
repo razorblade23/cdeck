@@ -12,6 +12,7 @@ import re
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from cdeck.board.attached_paths import with_file
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.models import Note, Task, utcnow
 from cdeck.board.notes import ensure_length, get_note_of
@@ -23,7 +24,6 @@ MAX_FILE_BYTES = 30 * 1024 * 1024
 MAX_STEM_CHARACTERS = 100  # of a file's name, its extension apart
 MAX_EXTENSION_CHARACTERS = 20  # its dot included; a longer one is part of the stem
 _UNSAFE_CHARACTER = re.compile(r"[^A-Za-z0-9._-]")
-_FILE_LINE = re.compile(r"Attached file: `([^`]+)`")  # as `_with_file` writes it
 # For each type of image, the extensions that match it, the one cdeck gives first.
 _PNG = (".png",)
 _JPEG = (".jpg", ".jpeg")
@@ -92,11 +92,11 @@ def attach_to_task(
             # It may have been linked or finished meanwhile, or the Note deleted.
             note = _ensure_takes_files(db, task, note_id)
             if note is None:
-                task.body = _with_file(task.body, path)
+                task.body = with_file(task.body, path)
                 task.updated_at = utcnow()
                 db.add(task)
             else:
-                text = _with_file(note.text, path)
+                text = with_file(note.text, path)
                 ensure_length(text)
                 note.text = text  # not an edit of yours, so `edited_at` stays
                 db.add(note)
@@ -123,26 +123,6 @@ def _ensure_takes_files(db: Session, task: Task, note_id: int | None) -> Note | 
             "task_done", "This Task is in Done, where files aren't kept. Move it out of Done first."
         )
     return note
-
-
-def _with_file(body: str | None, path: str) -> str:
-    """The body, or a Note's text, with a paragraph of its own at the end for the file."""
-    line = f"Attached file: `{path}`"
-    if body is None or not body.strip():
-        return line
-    return body.rstrip("\r\n") + "\n\n" + line
-
-
-def with_files_added_since(current: str | None, begun_from: str, new: str | None) -> str | None:
-    """The new body of an edit that began from `begun_from`, with each line naming a file that was
-    added to the `current` body since. One that the edit began with, and `new` no longer has, was
-    removed by it and stays removed.
-    """
-    known = {*begun_from.splitlines(), *(new or "").splitlines()}
-    for line in (current or "").splitlines():
-        if line not in known and (added := _FILE_LINE.fullmatch(line)):
-            new = _with_file(new, added[1])
-    return new
 
 
 def ensure_size(size: int) -> None:

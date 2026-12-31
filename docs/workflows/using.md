@@ -65,7 +65,9 @@ The POST is for you only: a request marked as an Agent's is refused, and `cdeck 
 
 ### On the Card
 
-A Card shows its Task's latest Run in one line under its title, and pressing the line opens the Run's page.
+A Card shows its Task's latest Run in one line, and pressing the line opens the Run's page.
+While the Run is unfinished (Queued, Running, At a Gate, At a Join or Asking), the line is first in the Card's [row of controls](../board.md#card-controls), in the place of **Start** or **Resume**, which the Card leaves out.
+Once the Run has ended, and also while the Task has a live Session or is in Done, the line is under the title.
 The line begins with the Run's state; only a Run that needs you is tinted:
 
 | Run | The Card shows |
@@ -78,7 +80,7 @@ The line begins with the Run's state; only a Run that needs you is tinted:
 | Failed | **Failed**, tinted rose |
 | Completed or Cancelled | A quiet line, such as **Last Run: Completed** |
 
-A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's page, where they are listed.
+A Card whose latest Run is a [Child Run](#child-runs) also has a line under the title that opens its Parent Run, and a Card whose latest Run began Child Runs a line, such as **3 Child Runs**, that opens that Run's page, where they are listed.
 
 ### In the header
 
@@ -716,7 +718,7 @@ If any text or the set of returning children changed since the form was read, no
 A Parent cancelled before this existed has no child to bring back and isn't offered a Retry: it shows no Retry button, and its note says to Dispatch the Workflow again.
 A Failed Child Run can't be retried while its Parent Run is Cancelled; once the Parent is back At its Join, it can.
 A Cancelled Run that has begun Child Runs at any other Step, a Cancelled Child Run on its own and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried either: Dispatch the Workflow again.
-A Failed or Cancelled Run can be retried only while it is its Task's latest Run: after a later Run, the older one shows no Retry.
+A Failed or Cancelled Run can be retried or accepted only while it is its Task's latest Run: after a later Run, the older one shows no Retry and takes no Accept.
 What **Retry from** does depends on where the Run was:
 
 - **An Agent step that was Queued or Running** gets a new Attempt, with a new conversation.
@@ -819,11 +821,18 @@ Both change when you save, not as you type.
   They neither stop a save nor ask about it.
 - **Save** writes the file.
   It stays at the foot of the window while the Steps scroll, with **Unsaved changes** beside it, in amber, until you save.
-  A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same.
+  A text with an error is not saved: cdeck shows the error and asks, and **Save anyway** saves it all the same.
   An invalid file can't be Dispatched.
 - A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
 - If the file has changed on disk since you opened it, the save is refused.
-  **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it.
+  **Overwrite** writes yours over it; **Reload** reads it again, dropping your changes after asking.
+- These three questions are asked in one dialog over the editor, at the top of the window on a phone, wherever you had scrolled to.
+  Its buttons stay in view while a long text scrolls above them.
+  **Cancel**, which has the focus, Escape and Android's back write nothing and keep your text, and an opened Draft; **Save** asks again.
+  While your answer is carried out the dialog stays open and can't be closed.
+  If that save is refused for another reason, the same dialog asks the next question.
+  Changing the text withdraws the question.
+- A save that fails for any other reason, as when cdeck can't be reached, says why above **Save**.
   A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
 - With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, anything in the header or the bottom tabs that opens another page, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
@@ -1116,6 +1125,8 @@ cdeck compares the file on disk with what you save, and asks you to confirm a sa
 
 Other narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
 
+The [dialog](#editing-a-workflow-file) lists every change, however many there are, with **Confirm and save** and **Cancel** under the list.
+
 Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question.
 With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual.
 A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
@@ -1255,7 +1266,7 @@ trigger:
 - Several Labels added each get a Run, which [queue](#queued-runs) in the order added.
   A restart between adding a Label and its Run beginning loses nothing and begins one Run.
 - A Label on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued.
-  The Task's Card then shows a quiet note under its Run line, naming the Label and why no Run began; press its **×** to dismiss it.
+  The Task's Card then shows a quiet note under its title, naming the Label and why no Run began; press its **×** to dismiss it.
   Add the Label again to try again.
 
 The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**.

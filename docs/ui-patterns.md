@@ -21,7 +21,7 @@ Rules for choosing:
 
 1. **If it waits on you, it goes on the Desk**, under Needs you, and opens in one press the place where you answer it. Never only a badge, a menu entry or a colour on a Card.
 2. **If it is about one Task, it goes in the Task panel** first. It earns a place on the Card only if it helps you choose among Cards without opening them.
-3. **A Card keeps to its title, its Run's line, one row of controls, a line for its Assessment and its Labels.** A new control there must matter often enough to push another into the panel.
+3. **A Card keeps to its title, its Run's line, one row of controls, a line for its Assessment and its Labels.** While the Run is unfinished, its line is in that row, in the place of **Start**. A new control there must matter often enough to push another into the panel.
 4. **If you choose it once, it is a setting.** If you choose it each time, it is an option where you start the work, with the last or default choice already made.
 5. **Extend a place before adding one.** A new page needs a question that no place in the table answers.
 
@@ -104,7 +104,7 @@ In a dialog:
 - Each button says what it does, in a verb: **Stop**, **Keep it running**. Never Yes or OK.
 - The action comes first and **Cancel** last. Cancel, and Android's back, change nothing.
 - Where pressing Enter by mistake would lose work, **Cancel** has the focus. Otherwise the likely answer has it.
-- It fits the window and scrolls what doesn't fit, in both layouts. `useDialogProps` sees to that, so a dialog sets no height of its own.
+- It fits the window and scrolls what doesn't fit, in both layouts. `useDialogProps` sees to that, so a dialog sets no height of its own. Where the text can be long, as what a Workflow save widens, the text scrolls and the buttons stay at the dialog's foot (`SaveQuestionDialog`).
 - One dialog at a time. If the answer leads to another question, ask both in one.
 - An act refused with `queued_runs`, as it would start or Cancel Queued Runs, asks in the one Runs dialog (`RunsDialog`, through `useRunsConfirmation` and `askingAboutRuns`, or for a move to Done or a Session that Swaps, after the other questions, through `useSessionOpening`), whichever act it is: the act with what it does to the Runs, then **Keep the blocker**. Don't make another.
 
@@ -166,7 +166,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **Behaviour:**
 
-- Dialogs don't close on Escape, apart from quick capture and the Merge dialog, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the Merge dialog, which keeps Tab inside it and returns the focus to its button.
+- Dialogs don't close on Escape, apart from quick capture, the Merge dialog and the question a refused Workflow save asks, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the last two, which keep Tab inside them (`keepFocusIn`) and return the focus to their button.
 - Some places say "Reading…" for loading.
 
 **Consistency:**

@@ -4,6 +4,12 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Accept on an older Failed Run leaves the Card showing the later Run's line ([#715](https://github.com/razorblade23/cdeck/pull/715))
+- When Task is running in Track run, hide Session run button and a selector for agent. ([#714](https://github.com/razorblade23/cdeck/pull/714))
+- Saving workflows when extending grants force you to scroll to the botom to confirm. ([#713](https://github.com/razorblade23/cdeck/pull/713))
+- A list made inside a Repeat can become Tasks without a Gate ([#712](https://github.com/razorblade23/cdeck/pull/712))
+- Closing quick capture while it saves loses the Idea if the save fails ([#711](https://github.com/razorblade23/cdeck/pull/711))
+- Editing a Note can overwrite the path of a file that arrives meanwhile ([#710](https://github.com/razorblade23/cdeck/pull/710))
 - Dispatch can't be reached on desktop when the Run window is taller than the screen ([#708](https://github.com/razorblade23/cdeck/pull/708))
 - A review that ends, and Runs that say whether they are ready to merge ([#706](https://github.com/razorblade23/cdeck/pull/706))
 - ADR-0079: an Agent updates your Workflow copies by a guide, and old files keep working ([#705](https://github.com/razorblade23/cdeck/pull/705))

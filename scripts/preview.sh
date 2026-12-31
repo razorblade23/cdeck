@@ -39,6 +39,7 @@
 #            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
 #            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
+#            $QUEUED (waits for a free place) $AT_JOIN
 #            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED, and of a branch that moved since the tests:
 #            $MERGE_MOVED (Failed, its Retry goes back to them) $MERGE_RETESTED (after such a Retry)
@@ -693,7 +694,9 @@ def write_workflow(run_id):
     steps = []
     for key, kind in db.execute("select key, type from step where run_id = ? order by position", (run_id,)):
         more = {"gate": GATES.get(run_id, {"message": "Build it?", "answers": ["go", "no"]}),
-                "agent": {"prompt": "Build it."}, "merge": {"resolve": {}}}
+                "agent": {"prompt": "Build it."}, "merge": {"resolve": {}},
+                "delegate": {"workflow": "sample", "tasks": "create", "approved_by": "ok", "at_a_time": 1},
+                "join": {"delegate": "delegate"}}
         steps.append({"id": key, "type": kind} | more.get(kind, {}))
     workflow = json.loads(db.execute("select workflow from run where id = ?", (run_id,)).fetchone()[0])
     change("run", run_id, workflow=workflow | {"steps": steps})
@@ -706,6 +709,9 @@ accept, cancelled = run("Task whose Run changed a branch"), run("Task whose Run 
 parent = run("Parent Task whose Child Runs were cancelled with it")
 children = [run(f"Child Task {n} with a title long enough to wrap on a phone") for n in range(1, 13)]
 running, completed = run("Task whose Run is being steered"), run("Task whose Run completed")
+queued = run("Task whose Run is Queued, with a title long enough to wrap on its Card")
+joining = run("Task whose Run waits At a Join")
+joined = run("Child Task the At a Join Run waits for")
 moved, retested = run("Task whose branch moved after its tests"), run("Task whose Merge step was retried")
 resolving = {name: run(f"Task whose Merge step {what}") for name, what in (
     ("running", "is resolving a Conflict"), ("merged", "merged a Resolution"),
@@ -818,7 +824,17 @@ for name, of in resolving.items():
                + ", ".join(FILES) + ". The Agent could not resolve it: the two sides contradict each other on the default value.")
         attempt(step, state="failed", reason="merge_conflict", merging=json.dumps(merging(None)), cost_usd=0.6, turns=14)
 
-for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed, *resolving.values()):
+change("run", queued, state="queued")
+change("step", step_of(queued), type="agent", key="fix", state="waiting", waiting_for="cap")
+# The Child Run stays at its Gate, so the Join holds: cdeck ends one with no Child Run left to wait for.
+change("run", joined, parent_run_id=joining, parent_step_key="delegate")
+change("run", joining, state="at_join")
+change("step", step_of(joining), type="delegate", key="delegate", state="succeeded",
+       output={"runs": [{"index": 0, "run_id": joined}]}, started_at=ago(4), finished_at=ago(3))
+db.execute("insert into step (run_id, key, position, type, state, took_otherwise, accepted, finish_owed, checks_seen, started_at) "
+           "values (?, 'join', 1, 'join', 'running', 0, 0, 0, 0, ?)", (joining, ago(3)))
+
+for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed, queued, joining, *resolving.values()):
     write_workflow(of)
 
 def tested_then_merge(run_id, *records):
@@ -860,7 +876,7 @@ change("step", step_of(gate), definition=GATES[gate] | {"id": "ok", "type": "gat
 db.commit()
 for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE", combine), ("GATE_MANY", gate),
                  ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
-                 ("RUNNING", running), ("COMPLETED", completed),
+                 ("RUNNING", running), ("COMPLETED", completed), ("QUEUED", queued), ("AT_JOIN", joining),
                  ("MERGE_MOVED", moved), ("MERGE_RETESTED", retested),
                  *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")

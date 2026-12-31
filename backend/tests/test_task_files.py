@@ -391,6 +391,77 @@ def test_a_note_without_room_for_the_path_is_refused(
     assert notes_of(client, task_id)[0]["text"] == text
 
 
+def edit_note(client: TestClient, note_id: int, **fields: str | None) -> str:
+    response = client.patch(f"/api/notes/{note_id}", json=fields)
+    assert response.status_code == 200, response.text
+    return response.json()["text"]
+
+
+@pytest.mark.parametrize("names", [["one.log"], ["one.log", "two.log"]], ids=["one", "several"])
+def test_files_added_since_an_edit_began_are_kept_when_the_note_is_saved(
+    client: TestClient, session_host: FakeSessionHost, task_id: int, names: list[str]
+) -> None:
+    note_id = add_note(client, task_id, "Old.")
+    for name in names:
+        attach(client, task_id, name=name, note_id=note_id)
+
+    text = edit_note(client, note_id, text="New.", text_from="Old.")
+
+    lines = [f"Attached file: `{file.path}`" for file in session_host.files]
+    assert len(lines) == len(names)
+    assert text == "\n\n".join(["New.", *lines])
+    assert notes_of(client, task_id)[0]["text"] == text
+
+
+def test_a_path_you_removed_from_the_note_stays_removed_and_a_newer_one_is_kept(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    note_id = add_note(client, task_id, "Old.")
+    attach(client, task_id, name="one.log", note_id=note_id)
+    begun_from = notes_of(client, task_id)[0]["text"]
+    attach(client, task_id, name="two.log", note_id=note_id)
+
+    text = edit_note(client, note_id, text="New.", text_from=begun_from)
+
+    assert text == f"New.\n\nAttached file: `{session_host.files[1].path}`"
+
+
+def test_a_path_the_new_note_already_has_is_not_added_again(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    note_id = add_note(client, task_id, "Old.")
+    attach(client, task_id, note_id=note_id)
+    typed = f"Attached file: `{session_host.files[0].path}`\n\nNew."
+
+    assert edit_note(client, note_id, text=typed, text_from="Old.") == typed
+
+
+@pytest.mark.parametrize("fields", [{}, {"text_from": None}], ids=["absent", "null"])
+def test_without_what_the_edit_began_from_the_note_is_replaced_as_is(
+    client: TestClient, task_id: int, fields: dict
+) -> None:
+    note_id = add_note(client, task_id, "Old.")
+    attach(client, task_id, note_id=note_id)
+
+    assert edit_note(client, note_id, text="New.", **fields) == "New."
+
+
+def test_a_note_the_kept_paths_would_make_too_long_is_left_as_it_was(
+    client: TestClient, task_id: int
+) -> None:
+    note_id = add_note(client, task_id, "Old.")
+    attach(client, task_id, note_id=note_id)
+    before = notes_of(client, task_id)[0]
+
+    body = {"text": "x" * NOTE_MAX_LENGTH, "text_from": "Old."}
+    response = client.patch(f"/api/notes/{note_id}", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "note_too_long"
+    assert "added to it meanwhile" in response.json()["message"]
+    assert notes_of(client, task_id)[0] == before
+
+
 @pytest.mark.parametrize("change", ["done", "deleted"])
 def test_a_file_is_removed_again_if_the_note_stops_taking_files_while_it_is_saved(
     client: TestClient, session_host: FakeSessionHost, task_id: int, change: str

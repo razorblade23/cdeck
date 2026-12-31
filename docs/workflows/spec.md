@@ -359,6 +359,7 @@ It does nothing else: it may not also add or remove Labels or add a Note.
 - `from:` is `<step>.<field>`, which must be a required `array` field of the `output` of an earlier Agent step.
   `add:` are Labels put on every Child Task, literal like all Labels, from the file and never from the list; `max:` is optional and sets how many items the list may hold; without it there is no limit.
   **A Gate must lie on every path** from that Agent step to the creating step, so that a list nobody saw is never made into Tasks; a file where some path has none, such as a Gate before the Agent step, or a Gate in only one branch of a Condition, is refused.
+  A list made in a [Repeat](#repeat-steps-and-passes-adr-0063) needs a Gate after the Repeat, or one in its body at or before the last Step `until` names that no path avoids: a match ends the Repeat there, so a Gate that follows in the body may never ask.
   Each item is an object with a text `title`, a text `body` (it may be empty) and optionally `blocked_by`: the index (from 0) of one earlier item, or a list of such indexes.
   Several blockers are created fine.
 - Before anything is created the step fails (`list_invalid`, `list_too_long`) if the list is longer than a `max` that is set, if an item has no title or no text body, or if a `blocked_by` is not the index of an earlier item.
@@ -1442,7 +1443,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   An Asking Run waits as long as you leave it, survives a restart, and can be Cancelled.
   A failed Step fails the Run, with no "continue on error".
   Retry carries on a Failed or Cancelled Run from the Step where it ended, whoever cancelled it: an Agent step gets a new Attempt (after `verify_failed` only its [Verify commands run again](#retry-and-accept)), a Gate waits again and sends its Notification, and an Issue step is carried out again; a Cancelled Run that has begun Child Runs (other than a Parent Cancelled At its Join, which brings its Child Runs back: see Delegate), a Cancelled Child Run and a Run Cancelled at the Track change Gate can't be retried, and a Failed or Cancelled Run can be retried only while it is its Task's latest Run.
-  Accept is offered only where a Step failed solely because branches or tags changed.
+  Accept is offered only where a Step failed solely because branches or tags changed, and only while the Run is its Task's latest Run: after a later Run it is refused with `accept_not_offered`.
   Both are by hand and count as Approval.
   Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).
 - cdeck notifies you when a Run reaches a Gate, each time it starts Asking, when it fails or is Cancelled by something other than you, when a Notify step runs, and once per Attempt when an Agent step comes near its Time limit ([Extending a running step's time](using.md#extending-a-running-steps-time)).

@@ -12,9 +12,15 @@ export function captureProject(
   return defaultId
 }
 
-/** Why the Idea was not saved. `fetch` throws a TypeError where cdeck can't be reached at all. */
+/**
+ * Why the Idea was not saved. `fetch` throws a TypeError where cdeck can't be reached at all, and a
+ * TimeoutError where the time limit passed, when cdeck may have saved the Idea all the same.
+ */
 export function captureFailure(error: Error): string {
-  const reason =
-    error instanceof TypeError ? "cdeck can't be reached. Try again." : error.message
+  let reason = error.message
+  if (error instanceof TypeError) reason = "cdeck can't be reached. Try again."
+  if (error.name === 'TimeoutError') {
+    reason = "cdeck didn't answer in time. It may still have saved it: check the Inbox first."
+  }
   return `Could not save the Idea: ${reason}`
 }

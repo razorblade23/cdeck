@@ -27,3 +27,10 @@ test('a failed save says whether cdeck was reached', () => {
     'Could not save the Idea: Project not found',
   )
 })
+
+test('a save that timed out says that the Idea may be saved all the same', () => {
+  assert.equal(
+    captureFailure(new DOMException('The operation timed out', 'TimeoutError')),
+    "Could not save the Idea: cdeck didn't answer in time. It may still have saved it: check the Inbox first.",
+  )
+})

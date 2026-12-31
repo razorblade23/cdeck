@@ -6,13 +6,16 @@ import {
   useLiveSessions,
   useSendContinuationNote,
 } from './api'
+import { contextMark } from './contextMark'
 import { continueFreshView, isUnderWay } from './continueFresh'
+import { useContinueFreshOffer } from './continueFreshOfferApi'
 
 /**
  * Continue fresh for a Task with a live Session, in its panel: the button, with why it can't be
  * pressed or how the last one ended under it. While one is under way the button says what cdeck is
  * doing, with **Cancel** until the conversation is being cleared, and after a Note that didn't get through
- * it sends it again. Nothing for an Agent that doesn't support it. Key it by the Task.
+ * it sends it again. The Session's Context use stands after the buttons, while it is known. An Agent
+ * that doesn't support Continue fresh has that figure alone. Key it by the Task.
  */
 export function ContinueFresh({ taskId }: { taskId: number }) {
   const sessions = useLiveSessions().data?.list
@@ -21,10 +24,29 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   const press = useContinueFresh(taskId)
   const cancel = useCancelContinueFresh(taskId)
   const send = useSendContinuationNote(taskId)
+  const offer = useContinueFreshOffer().data
   if (session && wasUnderWay !== isUnderWay(session)) setWasUnderWay(isUnderWay(session))
   // Sessions that can't be listed say nothing of whether this one has ended.
   const view = sessions ? continueFreshView(session, wasUnderWay) : null
-  if (view === null) return null
+  const mark = contextMark(session, offer)
+  const figure = mark && (
+    <span className="continue-fresh-context" data-full={mark.full || undefined}>
+      <span aria-hidden="true">{mark.text}</span>
+      <span className="sr-only">
+        {mark.spoken}
+        {mark.full && ', Context is getting full'}
+      </span>
+    </span>
+  )
+  if (view === null) {
+    return (
+      figure && (
+        <div className="continue-fresh">
+          <div className="continue-fresh-row">{figure}</div>
+        </div>
+      )
+    )
+  }
   const { button, outcome } = view
   const action = button ?? view.send
   const error = action && (press.error ?? cancel.error ?? send.error)
@@ -53,6 +75,7 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
               {cancel.isPending ? 'Cancelling…' : 'Cancel'}
             </button>
           )}
+          {figure}
         </div>
       )}
       {error && <p role="alert">{error.message}</p>}

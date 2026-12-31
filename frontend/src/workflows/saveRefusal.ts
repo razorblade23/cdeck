@@ -46,3 +46,59 @@ export function saveRefusal(error: unknown, consent: SaveConsent): SaveRefusal {
   }
   return { kind: 'failed', message, retry: null }
 }
+
+/** What a refused save asks you before it is made all the same, in the words of its dialog. */
+export type SaveQuestion = {
+  heading: string
+  reason: string
+  /** The reason is something wrong with the text. */
+  isError: boolean
+  /** What the save widens, every entry. */
+  changes: string[]
+  /** The button that saves all the same. */
+  agree: string
+  /** **Reload** is another answer. */
+  offersReload: boolean
+}
+
+/** The question a refusal comes to, or null for a failure, which has nothing to answer. */
+export function saveQuestion(refusal: SaveRefusal): SaveQuestion | null {
+  const changes = refusal.changes ?? []
+  switch (refusal.kind) {
+    case 'widening':
+      return {
+        heading:
+          changes.length === 0
+            ? 'Allow what this save widens?'
+            : changes.length === 1
+              ? 'Allow this change?'
+              : `Allow these ${changes.length} changes?`,
+        reason: `Not saved yet: ${refusal.message}`,
+        isError: false,
+        changes,
+        agree: 'Confirm and save',
+        offersReload: false,
+      }
+    case 'invalid':
+      return {
+        heading: 'The Workflow is not valid. Save it anyway?',
+        reason: `Not saved yet: ${refusal.message}`,
+        isError: true,
+        changes,
+        agree: 'Save anyway',
+        offersReload: false,
+      }
+    case 'changed':
+      return {
+        heading: 'The file has changed on disk. Overwrite it?',
+        reason:
+          'Overwrite replaces what is there now with your text. Reload drops your changes.',
+        isError: false,
+        changes,
+        agree: 'Overwrite',
+        offersReload: true,
+      }
+    case 'failed':
+      return null
+  }
+}

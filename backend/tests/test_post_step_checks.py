@@ -11,6 +11,7 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from helpers import moved
 from httpx2 import Response
 from run_helpers import GOOD_OUTPUT, approved_text, dispatched, finished, get_run, run_approval
 from sqlmodel import Session, col, select
@@ -22,6 +23,7 @@ from test_tasks import make_task
 from workflow_helpers import write_workflow
 from worktree_helpers import switched_on, updated
 
+from cdeck.workflows import approval
 from cdeck.workflows.models import Attempt
 
 
@@ -364,6 +366,112 @@ def test_accept_is_an_approval_that_checks_the_issue_as_retry_does(
     ok = accept(client, run["id"], approved=shown)
     assert ok.status_code == 200, ok.text
     assert finished(client, run["id"])["state"] == "completed"
+
+
+def passing_agent(claude: Path) -> None:
+    """The next steps succeed and change nothing."""
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+
+
+def test_accept_is_refused_once_the_task_has_a_later_run(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    older = moved_run(client, git, parallel, workflows, claude, tmp_path, BUILD_THEN_BUILD)
+    assert failed_step(get_run(client, older["id"]))["can_accept"] is True
+    passing_agent(claude)
+    newer = finished(client, dispatched(client, older["task_id"], "build")["id"])
+    assert newer["state"] == "completed"
+    before = get_run(client, older["id"])
+    assert failed_step(before)["can_accept"] is False
+    calls = len(stand_in_claude.calls(claude))
+
+    refused = accept(client, older["id"])
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert "later Run" in refused.json()["message"]
+    after = get_run(client, older["id"])
+    assert after["state"] == "failed"
+    assert after["steps"] == before["steps"]
+    assert len(stand_in_claude.calls(claude)) == calls
+    summaries = client.get(f"/api/projects/{parallel['id']}/run-summaries").json()
+    assert [s["run_id"] for s in summaries if s["task_id"] == older["task_id"]] == [newer["id"]]
+
+
+def test_accept_of_an_older_run_waits_for_the_later_one_first(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    older = moved_run(client, git, parallel, workflows, claude, tmp_path)
+    (tmp_path / "gate").unlink()
+    gate = held_step(claude, tmp_path)
+    newer = dispatched(client, older["task_id"], "build")
+
+    refused = accept(client, older["id"])
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "run_unfinished")
+    gate.touch()
+    finished(client, newer["id"])
+    moved(client, older["task_id"], "done")
+    assert accept(client, older["id"]).json()["reason"] == "task_done"
+
+
+def test_the_latest_of_two_failed_runs_is_the_one_that_is_accepted(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    older = moved_run(client, git, parallel, workflows, claude, tmp_path)
+    task = client.get(f"/api/tasks/{older['task_id']}").json()
+    (tmp_path / "gate").unlink()
+    repository = tmp_path / "repository"
+    newer = run_with_change(
+        client, "build", task, claude, tmp_path, lambda: git.make_tag(repository, "v2")
+    )
+    assert failed_step(newer)["failure_reason"] == "refs_changed"
+
+    refused = accept(client, older["id"])
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert failed_step(get_run(client, newer["id"]))["can_accept"] is True
+    taken = accept(client, newer["id"])
+    assert taken.status_code == 200, taken.text
+    assert finished(client, newer["id"])["state"] == "completed"
+
+
+def test_a_run_begun_while_the_issue_is_read_refuses_the_accept(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = linked_task(client, github, tmp_path)
+    project = client.get("/api/projects").json()[0]
+    working_dir = Path(project["working_dir"])
+    git.make_repository(working_dir)
+    updated(client, project["id"], parallel_sessions=True)
+    write_workflow(workflows, "build", BUILD, projects=project["name"])
+    text = approved_text("issue 1", "")
+    gate = held_step(claude, tmp_path)
+    older = dispatched(client, task["id"], "build", text)
+    wait_until_called(claude)
+    git.make_tag(working_dir, "v1")
+    gate.touch()
+    assert finished(client, older["id"])["state"] == "failed"
+    read_issue = approval.read_issue
+
+    def read_while_another_run_begins_and_ends(*args):
+        monkeypatch.setattr(approval, "read_issue", read_issue)
+        passing_agent(claude)
+        finished(client, dispatched(client, task["id"], "build", text)["id"])
+        return read_issue(*args)
+
+    monkeypatch.setattr(approval, "read_issue", read_while_another_run_begins_and_ends)
+    refused = accept(client, older["id"], approved=text)
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert get_run(client, older["id"])["state"] == "failed"
 
 
 # --- the notice ------------------------------------------------------------------------------

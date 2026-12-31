@@ -8,12 +8,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import get_run, retry_run
+from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run, retry_run
 from test_combine_asking import QUESTION, answered, asks, holds
 from test_combine_resolutions import (  # noqa: F401  (`parent` is a fixture)
     CANNOT,
@@ -27,10 +28,12 @@ from test_combine_resolutions import (  # noqa: F401  (`parent` is a fixture)
 )
 from test_combine_steps import go, step_of
 from test_delegate_steps import children_commit  # noqa: F401  (an autouse fixture)
+from test_file_changing_steps import LOOK
 from test_gate_steps import answer
 from test_join_steps import settle
 from test_post_step_checks import accept
 from test_run_restarts import restarted
+from workflow_helpers import write_workflow
 
 from cdeck.workflows.branch_merging.resolving import commit_message
 
@@ -255,6 +258,29 @@ def test_accept_rebuilds_the_merge_goes_on_to_the_next_and_ends_at_the_gate(
         (["c.txt"], []),
     ]
     assert parent.run["state"] == "completed"
+
+
+def test_accept_of_a_superseded_combine_step_leaves_the_branch_alone(
+    client: TestClient, parent: Parent
+) -> None:
+    parent.begin(lingering(parent, "a.txt"))
+    parent.conflict(1, "a.txt")
+    offered = fail_on_refs(parent, "a.txt")
+    assert offered["accept_note"] is not None
+    write_workflow(parent.workflows, "look", LOOK, projects=parent.project["name"])
+    stand_in_claude.script(
+        parent.claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+    later = finished(client, dispatched(client, parent.task_id, "look")["id"])
+    assert later["state"] == "completed"
+
+    combine = step_of(get_run(client, parent.id), "combine")
+    assert (combine["can_accept"], combine["accept_note"]) == (False, None)
+    refused = accept(client, parent.id)
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert "later Run" in refused.json()["message"]
+    assert is_back(parent)
 
 
 def test_accept_rebuilds_the_earlier_resolutions_with_every_kind_of_file(

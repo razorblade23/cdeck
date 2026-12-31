@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError } from '../api/client.ts'
-import { saveRefusal } from './saveRefusal.ts'
+import { saveQuestion, saveRefusal } from './saveRefusal.ts'
 
 test('a file changed on disk offers to overwrite', () => {
   const error = new ApiError(409, 'The file has changed on disk.', 'file_changed')
@@ -65,4 +65,48 @@ test('any other failure only says why', () => {
     message: 'Failed to fetch',
     retry: null,
   })
+})
+
+const widening = (changes: string[]) =>
+  saveQuestion({ kind: 'widening', message: 'The save widens a Grant.', changes, retry: {} })
+
+test('the question of a widening save counts its changes and lists every one', () => {
+  assert.equal(widening(["Grant 'net' is added."])?.heading, 'Allow this change?')
+  const many = Array.from({ length: 24 }, (_, i) => `Change ${i}`)
+  assert.deepEqual(widening(many), {
+    heading: 'Allow these 24 changes?',
+    reason: 'Not saved yet: The save widens a Grant.',
+    isError: false,
+    changes: many,
+    agree: 'Confirm and save',
+    offersReload: false,
+  })
+})
+
+test('a widening save with no list still asks', () => {
+  assert.equal(widening([])?.heading, 'Allow what this save widens?')
+})
+
+test('the question of an invalid Workflow gives its error', () => {
+  const asked = saveQuestion({ kind: 'invalid', message: 'No steps.', retry: {} })
+  assert.equal(asked?.heading, 'The Workflow is not valid. Save it anyway?')
+  assert.equal(asked?.reason, 'Not saved yet: No steps.')
+  assert.equal(asked?.isError, true)
+  assert.equal(asked?.agree, 'Save anyway')
+  assert.equal(asked?.offersReload, false)
+})
+
+test('the question of a file changed on disk says what each answer loses', () => {
+  const asked = saveQuestion({ kind: 'changed', message: 'Changed.', retry: {} })
+  assert.equal(asked?.heading, 'The file has changed on disk. Overwrite it?')
+  assert.equal(
+    asked?.reason,
+    'Overwrite replaces what is there now with your text. Reload drops your changes.',
+  )
+  assert.equal(asked?.agree, 'Overwrite')
+  assert.equal(asked?.offersReload, true)
+})
+
+test('a plain failure asks nothing', () => {
+  assert.equal(saveQuestion({ kind: 'failed', message: 'No space left.', retry: null }), null)
 })

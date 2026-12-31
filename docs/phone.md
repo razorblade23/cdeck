@@ -96,7 +96,9 @@ Then the Project it starts from is chosen, unless you chose one yourself.
 That is the Project shown, in the [Focus view](focus-view.md#focus-view) the current Task's, and on the [Terminal](terminal.md#terminal) page its Task's.
 Once chosen this way, it stays while capture is open.
 While the Idea is saved, the text and the Project can't be changed and the button says **Capturing…**.
+Until the answer comes, neither **Cancel**, Escape nor Back closes quick capture.
 If saving fails, the text stays, with the reason under it.
+A save that gets no answer within 15 seconds counts as failed. cdeck may have saved the Idea all the same, so the reason says to check the Inbox first.
 
 ## Ideas, Projects and Sessions
 

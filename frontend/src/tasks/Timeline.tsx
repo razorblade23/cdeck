@@ -262,8 +262,8 @@ function NoteItem({
           error={edit.error?.message}
           savedNote="The Note was saved, but"
           reportUnsaved={reportUnsaved}
-          onSubmit={(text, then) =>
-            edit.mutate({ id: note.id, text }, { onSuccess: () => then(note) })
+          onSubmit={(text, then, from) =>
+            edit.mutate({ id: note.id, text, from }, { onSuccess: () => then(note) })
           }
           onDone={() => {
             edit.reset()
@@ -364,17 +364,19 @@ function NoteEditor({
   /** Says that the Note is saved, before the files that were not added to it. */
   savedNote: string
   reportUnsaved?: UnsavedText['report']
-  /** Saves the text, and calls `then` with the Note it is in. */
-  onSubmit: (text: string, then: (note: Note) => void) => void
+  /** Saves the text, and calls `then` with the Note it is in. `from` is what the edit began with. */
+  onSubmit: (text: string, then: (note: Note) => void, from: string) => void
   onDone: () => void
 }) {
   const [text, setText] = useState(initial)
+  // `initial` follows live updates; this stays as it was when the editor opened.
+  const [from] = useState(initial)
   const files = useTaskFiles(pending, onDone, 'Note')
   const { chosen, phase, sending } = files
   const writing = phase.at === 'writing'
   const listed = chosen.length > 0
   // Listed files count in every phase: once the Note is saved, they are what is left to lose.
-  useReportUnsaved(noteUnsaved({ text, initial, writing, listed }), reportUnsaved)
+  useReportUnsaved(noteUnsaved({ text, initial: from, writing, listed }), reportUnsaved)
   // Where nothing asks about unsaved text, as in the Focus view, chosen files are still asked about.
   useLeaveGuard(
     !reportUnsaved && writing && !sending && listed,
@@ -385,7 +387,8 @@ function NoteEditor({
     event.preventDefault()
     if (!writing || pending || !text.trim()) return // never a second Note
     files.clearRefusals()
-    onSubmit(text, (note) => files.uploadTo({ taskId: note.task_id, noteId: note.id }))
+    const uploadTo = (note: Note) => files.uploadTo({ taskId: note.task_id, noteId: note.id })
+    onSubmit(text, uploadTo, from)
   }
 
   return (
