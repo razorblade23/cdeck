@@ -243,6 +243,7 @@ for (const [way, close] of waysToClose) {
 
     await act(async () => close(capture))
     await settle()
+    assert.deepEqual(browser.history.state, { depth: 1 }, 'Back still has an entry to leave')
     await capture.refuse()
 
     assert.deepEqual(
