@@ -360,6 +360,8 @@ In a bar over a Terminal, once Context use reaches the percentage you set, the C
 
 Two states keep words, in a chip 2rem tall, 2.75rem in the phone layout. While under way it reads what is going on, muted and with no edge, with a plain **Cancel** button, as status must be readable without holding anything. **Send the Continuation Note**, a rare repair that needs you, has `text` words and a 45% amber edge. A failure is a centred line in `danger` under the bar. No divider stands after the button in any state. The Focus view's bar takes a second row for it in the phone layout.
 
+In the Task panel the Context figure stands in the row of the **Continue fresh** button, after its buttons (`continue-fresh-context`): plain text, not a button, in Secondary size, `muted` with tabular figures, reading `Ctx 42%` at every width, with `Context 42%` for assistive technology. It is amber in 600, with the same words for assistive technology, exactly when the bar's figure is; the panel's button doesn't change. A Codex Session has the figure alone there. Unknown Context leaves nothing in its place.
+
 ### Run timeline (signature)
 
 Steps down a 2px line, each a dot in its state's colour: a ring if it was skipped or not reached, a soft halo while it runs. One vertical list at every width.
