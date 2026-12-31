@@ -189,8 +189,10 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   await settle()
 
   const focusIsOn: Record<string, string> = {}
+  const markedDisabled: Record<string, string | undefined> = {}
   const look = (when: string) => {
     focusIsOn[when] = page.activeElement.nodeName
+    markedDisabled[when] = button.attributes['aria-disabled']
   }
   const goesOnTo = async (next: ContinueFreshRead) => {
     continueFresh = next
@@ -235,6 +237,13 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
     'while the handoff is written': 'BUTTON',
     'while the conversation is cleared': 'BUTTON',
     'once it is done': 'BUTTON',
+  })
+  assert.deepEqual(markedDisabled, {
+    'before the press': undefined,
+    'while cdeck has not answered': 'true',
+    'while the handoff is written': 'true',
+    'while the conversation is cleared': 'true',
+    'once it is done': 'true',
   })
   assert.equal(presses.length, 1, 'Enter does nothing while it can’t be pressed')
 })
