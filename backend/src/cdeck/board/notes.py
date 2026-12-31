@@ -30,11 +30,11 @@ def _clean(text: str) -> str:
     return text
 
 
-def ensure_length(text: str, counted: str = "") -> None:
-    """Refuse a Note's text if it is too long. `counted` adds what else makes up its length."""
+def ensure_length(text: str, message_suffix: str = "") -> None:
+    """Refuse a Note's text if it is too long. `message_suffix` ends the sentence that says so."""
     if len(text) > NOTE_MAX_LENGTH:
         limit = f"A Note takes at most {NOTE_MAX_LENGTH:,} characters"
-        raise InvalidInput("note_too_long", f"{limit}{counted}.")
+        raise InvalidInput("note_too_long", f"{limit}{message_suffix}.")
 
 
 def _get_note(session: Session, note_id: int) -> Note:
@@ -79,7 +79,9 @@ def edit_note(session: Session, note_id: int, text: str, text_from: str | None =
     note = _get_note(session, note_id)
     if text_from is not None:
         text = with_files_added_since(note.text, text_from, text)
-        ensure_length(text, ", and the paths of files added to it meanwhile count too")
+        ensure_length(
+            text, message_suffix=", and the paths of files added to it meanwhile count too"
+        )
     note.text = text
     note.edited_at = utcnow()
     session.add(note)
