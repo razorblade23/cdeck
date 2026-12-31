@@ -378,6 +378,8 @@ def test_the_passes_their_models_limits_and_keys(folder: Path) -> None:
     assert steps["fix"]["grants"] == ["python", "node", "tests"]
     assert "verify" not in steps["fix"]
     assert "  # browser:\n  #   read: " in text
+    assert "your repository's own way of showing its pages reads or reaches" in text
+    assert "A test that skips itself and gives its reason" in spaced(steps["suite"]["prompt"])
     assert "browser" not in yaml.safe_load(text)["grants"]
 
 
@@ -404,6 +406,9 @@ def test_the_prompts_hold_the_tested_wording_and_what_each_step_is_given(folder:
     assert spaced(FIX) in prompts["fix"]
     assert spaced(TIDY) in prompts["tidy"]
     assert "Another review judges it after you. You can ask nothing" in prompts["plain"]
+    # Only `review` runs a review skill, and only in Pass 1.
+    assert "run no review skill, even where these documents ask for one." in prompts["plain"]
+    assert "run no review skill" not in prompts["review"]
     for key in ("plain", "review", "page-check", "fix"):
         assert "{{ spec.spec }}" in prompts[key]
         assert "{{ your_words }}" in prompts[key]

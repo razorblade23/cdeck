@@ -43,7 +43,8 @@ Paste this step inside `polish`, above the comment of `- id: review`:
           Run one `cd` per command.
 
           Read `CLAUDE.md` and `AGENTS.md`, at the root and in each directory the change touches, and the
-          documents they point to.
+          documents they point to. Do this review yourself: run no review skill, even where these documents
+          ask for one.
 
           # What to look at
           Look at all of these, and read the code around the diff, its callers and what else reads or writes

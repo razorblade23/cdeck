@@ -52,7 +52,9 @@ grants:
     unix_sockets: true
     command_minutes: 45
   # The Page check, and whoever looks at a changed page, needs a browser. Fill this in with what yours
-  # needs, uncomment it, and add `browser` to the `grants:` of `implement`, `page-check` and `fix`.
+  # needs, and with what your repository's own way of showing its pages reads or reaches, such as a
+  # screenshot tool. Then uncomment it, and add `browser` to the `grants:` of `implement`, `page-check`
+  # and `fix`.
   # browser:
   #   read: [~/.cache/ms-playwright]
   #   unix_sockets: true    # Chromium can't start without them
@@ -242,7 +244,8 @@ steps:
           Run one `cd` per command.
 
           Read `CLAUDE.md` and `AGENTS.md`, at the root and in each directory the change touches, and the
-          documents they point to.
+          documents they point to. Do this review yourself: run no review skill, even where these documents
+          ask for one.
 
           # In Pass 1
           Look at all of these, and read the code around the diff, its callers and what else reads or writes
@@ -606,10 +609,11 @@ steps:
       If tests fail, run only those once more, each alone, and never the whole suite again: one that then
       passes is flaky, one that fails again has failed.
       Return passed only if everything the repository documents as its tests ran and none failed twice. If
-      a part could not run, return not_run and name it. Return failed if any test failed twice, and
-      not_run too if the repository documents no tests. In `summary`, name each failed and each flaky test
-      with the line that says why, or say what did not run and why. not_run fails this step, so that it
-      can be retried.
+      a part could not run, return not_run and name it. A test that skips itself and gives its reason, as
+      one that needs a login or a program this machine lacks may do, is not a part that could not run: name
+      it in `summary` with its reason. Return failed if any test failed twice, and not_run too if the
+      repository documents no tests. In `summary`, name each failed and each flaky test with the line that
+      says why, or say what did not run and why. not_run fails this step, so that it can be retried.
       Run one `cd` per command. Nobody can answer you.
     output:
       type: object

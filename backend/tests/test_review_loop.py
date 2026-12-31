@@ -312,6 +312,7 @@ def test_the_prompts_hold_the_tested_wording_and_what_each_step_is_given(
     for words in (PASS_1, LATER_PASSES, BAR):
         assert spaced(words) in prompts["review"]
     assert "`CLAUDE.md` and `AGENTS.md`, at the root and in each directory" in prompts["review"]
+    assert "run no review skill, even where these documents ask for one." in prompts["review"]
     assert spaced(PAGE_CHECK) in prompts["page-check"]
     assert spaced(FIX) in prompts["fix"]
     assert spaced(TIDY) in prompts["tidy"]
@@ -335,13 +336,16 @@ def test_the_suite_the_description_and_the_browser_grant(folder: Path, name: str
 
     assert (
         "Return passed only if everything the repository documents as its tests ran and none"
-        " failed twice. If a part could not run, return not_run and name it."
+        " failed twice. If a part could not run, return not_run and name it. A test that skips itself"
+        " and gives its reason, as one that needs a login or a program this machine lacks may do, is"
+        " not a part that could not run: name it in `summary` with its reason."
     ) in spaced(steps["suite"]["prompt"])
     assert (
         "going by the list of findings in History (the last list of each review and Page check):"
         " what blocked and was fixed, what was deferred, and what the user overruled."
     ) in spaced(steps["describe"]["prompt"])
     assert "  # browser:\n  #   read: " in text
+    assert "your repository's own way of showing its pages reads or reaches" in text
     assert "browser" not in yaml.safe_load(text)["grants"]
 
 
