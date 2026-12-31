@@ -645,6 +645,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/take-on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Take On
+         * @description Refused for a Task that can't be taken on by itself, and for a Linked Task whose Issue is
+         *     not open or can't be read.
+         */
+        get: operations["read_take_on_api_tasks__task_id__take_on_get"];
+        put?: never;
+        /**
+         * Take On
+         * @description Move a Task in Intake to Later, or to Open under its Parent Task, and begin what
+         *     `GET .../take-on` says, approved by this press. Text that changed since you were shown it
+         *     (`issue_changed`) or an Issue that is not open (`issue_not_open`) moves nothing.
+         */
+        post: operations["take_on_api_tasks__task_id__take_on_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/turn-down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn Down
+         * @description Finish a Task in Intake as `wontfix`. Nothing is written to GitHub.
+         */
+        post: operations["turn_down_api_tasks__task_id__turn_down_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ideas": {
         parameters: {
             query?: never;
@@ -3022,6 +3069,8 @@ export interface components {
             efforts?: string[] | null;
             /** Areas */
             areas?: string[] | null;
+            /** Start When Taken On */
+            start_when_taken_on?: boolean | null;
         };
         /**
          * EmptyField
@@ -4201,7 +4250,7 @@ export interface components {
             /** Areas */
             areas: components["schemas"]["AreaBody"][];
             /** Tracks */
-            tracks: components["schemas"]["TrackBody"][];
+            tracks: components["schemas"]["TrackRead"][];
             /** Version */
             version: string;
             /** Task Id */
@@ -4274,7 +4323,7 @@ export interface components {
             /** Areas */
             areas: components["schemas"]["AreaBody"][];
             /** Tracks */
-            tracks: components["schemas"]["TrackBody"][];
+            tracks: components["schemas"]["TrackRead"][];
             /** Tracks Never Match */
             tracks_never_match: components["schemas"]["NeverMatchesRead"][];
             /** Lists Version */
@@ -5223,6 +5272,41 @@ export interface components {
             /** Last Error */
             last_error: string | null;
         };
+        /** TakeOn */
+        TakeOn: {
+            approved?: components["schemas"]["ApprovedText"] | null;
+            /**
+             * Triage
+             * @default true
+             */
+            triage: boolean;
+        };
+        /** TakeOnRead */
+        TakeOnRead: {
+            task: components["schemas"]["TaskRead"];
+            run: components["schemas"]["RunRead"] | null;
+            /** No Run Reason */
+            no_run_reason: string | null;
+        };
+        /**
+         * TakeOnSheetRead
+         * @description What the page reads before you press Take on.
+         */
+        TakeOnSheetRead: {
+            approved: components["schemas"]["ApprovedText"];
+            /** Workflow Id */
+            workflow_id: string | null;
+            /** Workflow Name */
+            workflow_name: string | null;
+            /** No Run Reason */
+            no_run_reason: string | null;
+            /** Takes Along */
+            takes_along: number[];
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
+            /** Merges Without You */
+            merges_without_you: boolean;
+        };
         /**
          * TaskChoiceRead
          * @description A Task as a list names it: the Child Tasks of a Parent Task, or the Tasks to choose from.
@@ -5610,6 +5694,8 @@ export interface components {
             efforts?: string[] | null;
             /** Areas */
             areas?: string[] | null;
+            /** Start When Taken On */
+            start_when_taken_on?: boolean | null;
         };
         /**
          * TrackChangeRead
@@ -5647,6 +5733,24 @@ export interface components {
             /** Refusal Reason */
             refusal_reason: string | null;
         };
+        /** TrackRead */
+        TrackRead: {
+            /** Name */
+            name: string;
+            /** Workflow */
+            workflow: string;
+            /** Kinds */
+            kinds?: string[] | null;
+            /** Efforts */
+            efforts?: string[] | null;
+            /** Areas */
+            areas?: string[] | null;
+            /**
+             * Start When Taken On
+             * @default false
+             */
+            start_when_taken_on: boolean;
+        };
         /** TrackRunDispatch */
         TrackRunDispatch: {
             approved?: components["schemas"]["ApprovedText"] | null;
@@ -5676,6 +5780,13 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** TurnDown */
+        TurnDown: {
+            /** Children */
+            children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /** UsageRead */
         UsageRead: {
@@ -7347,6 +7458,112 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskOpenSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_take_on_api_tasks__task_id__take_on_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOnSheetRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_on_api_tasks__task_id__take_on_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakeOn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOnRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    turn_down_api_tasks__task_id__turn_down_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnDown"];
             };
         };
         responses: {

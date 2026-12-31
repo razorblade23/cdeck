@@ -111,6 +111,9 @@ class Run(SQLModel, table=True):
     approved_by_gate: str | None = None
     approved_answer: str | None = None
     approved_at: datetime | None = None
+    # Whether taking the Task on approved it (ADR-0082). A Retry keeps it, and a Run that follows
+    # this one does not get it.
+    approved_by_take_on: bool = False
     # Of a stacked Child Run (ADR-0024, ADR-0037): the first of the Child Runs it waits to
     # Complete and builds on, which is None for any other Run (all of them are in `RunBlocker`);
     # the commit where its own work begins, recorded when its Worktree is made from the first

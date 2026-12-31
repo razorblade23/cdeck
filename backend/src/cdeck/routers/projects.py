@@ -55,6 +55,13 @@ class TrackBody(BaseModel):
     kinds: list[str] | None = None
     efforts: list[str] | None = None
     areas: list[str] | None = None
+    # Whether the Workflow begins once Triage, begun by a Take on, gives a Task this Track
+    # (ADR-0082). Left out it is off, and `human` never has it.
+    start_when_taken_on: bool | None = None
+
+
+class TrackRead(TrackBody):
+    start_when_taken_on: bool = False
 
 
 class NeverMatchesRead(BaseModel):
@@ -80,7 +87,7 @@ class ProjectRead(BaseModel):
     triage_workflow: str | None  # the Workflow picked for Triage
     kinds: list[KindRead]  # the Project's own, in order: the built-in ones first
     areas: list[AreaBody]  # the Project's own, in order
-    tracks: list[TrackBody]  # the rules, in order: the first match is a Task's Track
+    tracks: list[TrackRead]  # the rules, in order: the first match is a Task's Track
     tracks_never_match: list[NeverMatchesRead]
     # Of the Kinds, Areas and Tracks: a Draft of them written against another one is stale.
     lists_version: str

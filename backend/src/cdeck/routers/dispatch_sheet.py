@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -9,7 +10,7 @@ from sqlmodel import col, select
 
 from cdeck.board import blockers, task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
-from cdeck.board.models import Task
+from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
@@ -65,6 +66,15 @@ class RunSummary(BaseModel):
     issue_edit_note: str | None
 
 
+def merges_without_you(project: Project, document: dict[str, Any]) -> bool:
+    """Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042)."""
+    return (
+        project.merge_without_you
+        and project.github_repo is not None
+        and any(step["type"] == "merge" for step in files.walk(document["steps"]))
+    )
+
+
 @router.get("/tasks/{task_id}/workflows/{workflow_id}/sheet", response_model=SheetRead)
 def read_sheet(
     task_id: int,
@@ -92,11 +102,7 @@ def read_sheet(
         keeps_model=keeping_model.keeping(files.walk(workflow.document["steps"])),
         approved=approved,
         held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
-        merges_without_you=(
-            project.merge_without_you
-            and project.github_repo is not None
-            and any(step["type"] == "merge" for step in files.walk(workflow.document["steps"]))
-        ),
+        merges_without_you=merges_without_you(project, workflow.document),
     )
 
 

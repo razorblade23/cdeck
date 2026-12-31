@@ -19,10 +19,10 @@ import {
 } from './tracksEditor.ts'
 
 const saved: TrackBody[] = [
-  { name: 'human', workflow: 'human', kinds: ['human'] },
-  { name: 'gated', workflow: 'gated-small', areas: ['finance', 'auth'] },
-  { name: 'trivial', workflow: 'trivial', efforts: ['trivial'] },
-  { name: 'default', workflow: 'human' },
+  { name: 'human', workflow: 'human', kinds: ['human'], start_when_taken_on: false },
+  { name: 'gated', workflow: 'gated-small', areas: ['finance', 'auth'], start_when_taken_on: false },
+  { name: 'trivial', workflow: 'trivial', efforts: ['trivial'], start_when_taken_on: true },
+  { name: 'default', workflow: 'human', start_when_taken_on: false },
 ]
 
 const names = (rules: { name: string }[]) => rules.map((r) => r.name)
@@ -127,7 +127,22 @@ describe('the body', () => {
       kinds: null,
       efforts: ['trivial'],
       areas: null,
+      start_when_taken_on: true,
     })
+  })
+
+  it('sends back the switch a Track has, and off for a new one', () => {
+    const sent = tracksBody(addRule(draftsFromTracks(saved)))
+    assert.deepEqual(
+      sent.map((rule) => [rule.name, rule.start_when_taken_on]),
+      [
+        ['human', false],
+        ['gated', false],
+        ['trivial', true],
+        ['new-track', false],
+        ['default', false],
+      ],
+    )
   })
 
   it('is changed only when the list differs from the saved one', () => {

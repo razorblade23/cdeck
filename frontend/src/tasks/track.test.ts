@@ -132,7 +132,7 @@ test('the form sends the reason trimmed, or null, and only Areas the Project sti
   assert.equal(assessmentRequest({ ...draft, reason: ' my call ' }, ['ui']).reason, 'my call')
 })
 
-test('a Track a local Backend chose says it waits for your Dispatch', () => {
+test('a Track that started no Run says it waits for your Dispatch', () => {
   assert.equal(
     trackSourceText({
       track: 'small',
@@ -141,6 +141,6 @@ test('a Track a local Backend chose says it waits for your Dispatch', () => {
       assessment_run_id: 7,
       track_awaits_dispatch: true,
     }),
-    'Set by triage in Run #7: One file. Chosen by a local Backend, so it is waiting for your Dispatch (▷ Run)',
+    'Set by triage in Run #7: One file. It is waiting for your Dispatch (▷ Run)',
   )
 })

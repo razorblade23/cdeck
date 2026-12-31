@@ -22,6 +22,7 @@ const track = (name: string, workflow: string, efforts: string[] | null = null) 
   kinds: null,
   efforts,
   areas: null,
+  start_when_taken_on: false,
 })
 
 const SAVED = {

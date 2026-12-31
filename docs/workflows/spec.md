@@ -1245,6 +1245,7 @@ It describes the Task, and the Project's Tracks decide where it goes.
   A Run records, as it begins, its Track, the place of the matching rule and the Assessment.
   A kept output (after Carry on or Accept) assesses the Task like a passing one.
   The exception is an Assessment given by a Step that had an Attempt on a local Backend, including one a Claude fallback then answered: it begins no Run, and waits for your Dispatch ([Tracks](tracks.md#what-approves-the-next-run), ADR-0028).
+  So does a first Assessment given by a Run that a Take on approved, where the Track doesn't start when taken on (ADR-0082).
 - A Workflow that declares `assess:` on any Step is refused as a Delegate step's `workflow` (ADR-0024).
 - An empty pick, or a picked Workflow that is invalid or doesn't name the Project, refuses the Run with the reason, with no fallback.
 
@@ -1430,7 +1431,9 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 
 ## Starting and ending a Run
 
-- **Approval** is your Dispatch or, for a Trigger, a Label you added yourself in cdeck (ADR-0013, ADR-0036).
+- **Approval** is your Dispatch, your Take on of a Task in Intake or, for a Trigger, a Label you added yourself in cdeck (ADR-0013, ADR-0036, ADR-0082).
+  A Take on is held to the text as a Dispatch is, and is recorded on the Run it begins, which a Retry keeps.
+  It carries over after Triage only to a Track that [starts when taken on](tracks.md#start-when-taken-on) ([Take on](using.md#take-on-and-turn-down)).
   A Dispatched Run gets the Task's title, body, Notes and, for a Linked Task, the Issue's visible Comments as you were shown them, is refused if they changed before cdeck read them (a Local Task's too: a request without the text is refused, as for a Linked one), and keeps that copy.
   A triggered Run gets the title and body as cdeck held them when you added the Label, and the Comments and Notes written before it (see [Triggers](#triggers-adr-0036-adr-0018)).
 - In a Run, only an Issue step writes to GitHub, and only a comment, and a Sync follows it (ADR-0010, ADR-0036, ADR-0003).

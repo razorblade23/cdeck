@@ -195,7 +195,7 @@ class TaskRead(BaseModel):
     # None for an untriaged Task. Worked out on every read, never stored.
     track: Track | None = None
     track_place: int | None = None
-    track_awaits_dispatch: bool = False  # a local Backend set it; waiting for your ▷ Run
+    track_awaits_dispatch: bool = False  # waiting for your ▷ Run; the Run that set it says why
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )

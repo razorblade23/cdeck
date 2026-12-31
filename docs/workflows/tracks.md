@@ -145,6 +145,19 @@ Where each Task goes is on the Task: `GET /api/tasks/{id}` gives the Assessment 
 `areas`, `assessment_source`, `assessment_run_id`, `assessment_reason`), the `track` the rules give
 it and the `track_place` of the rule that matched.
 
+### Start when taken on
+
+Each Track has a switch, **Start when taken on**
+([ADR-0082](../adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)): whether
+its Workflow begins by itself for a Task you have just [taken on](using.md#take-on-and-turn-down).
+It is off by default, also for the Tracks that were there before the switch. It is saved with the
+list, as `start_when_taken_on` of each entry of `tracks`; an entry that leaves it out has it off. A
+Track whose Workflow is `human` never has it, whatever is sent. It is no condition, so it changes
+neither which Track a Task has nor the place of a rule. A Draft that lists `tracks` carries it too.
+
+The switch matters only for the Approval a Take on gave ([below](#what-approves-the-next-run)).
+`▷ Run`, Run Next, Triggers and Escalates don't look at it: there you asked for the work.
+
 ### Picks and their warning
 
 The Gates a Track has are the Gates of the Workflow it runs: to trust a Track more, pick or edit
@@ -319,6 +332,15 @@ as an advisory hint.
 | the Task's Track has a Workflow | the ending Run's own Approval, passed on once |
 | the Track's Workflow is `human` | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run page) |
 | the Step had an Attempt on a local Backend | no Run begins; you Dispatch it (see below) |
+| Triage was begun by a Take on and the Track doesn't [start when taken on](#start-when-taken-on) | no Run begins; you Dispatch it |
+
+**A Take on passes its Approval on only where the Track allows it.** The Run it began records that,
+and a Retry of that Run keeps it. When such a Run sets the Task's first Assessment, cdeck reads the
+switch of the Track the Assessment gives as the rules are then. With it off, the Task gets the
+Assessment and no follow-on Run begins: the Run's note says why, the [Carry-over
+Note](#the-carry-over-note) is written and the Task waits for your Dispatch. With it on, everything
+is as after a Dispatch: the Approval passes on once, a local Backend still waits and `human` still
+only notifies.
 
 **An Assessment given on a local Backend waits for you** (ADR-0028, an exception to ADR-0026).
 Where a Step had an Attempt on a local Backend, including one that failed and was followed by a

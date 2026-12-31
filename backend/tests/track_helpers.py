@@ -20,6 +20,7 @@ def rule(name: str, workflow: str, **parts: list[str] | None) -> dict:
         "kinds": None,
         "efforts": None,
         "areas": None,
+        "start_when_taken_on": False,
     } | parts
 
 

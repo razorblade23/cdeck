@@ -13,6 +13,44 @@ A Task that is [Blocked](../board.md#blockers) can be Dispatched, and a Trigger'
 
 A Task in [Intake](../board.md#intake) is not Dispatched, by any of the ways below, nor is a Run of it retried: each is refused with `task_in_intake`. Take it on first.
 
+### Take on and Turn down
+
+These are the two ways a Task leaves [Intake](../board.md#intake)
+([ADR-0082](../adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)), both for
+you only: an Agent is refused with `agent_forbidden`. A Task that is not in Intake is refused with
+`not_in_intake`. The pages do not offer them yet.
+
+`GET /api/tasks/{id}/take-on` is what you read before the press:
+
+- `approved`: the Task's text as it is now, which Take on is held to, as at a Dispatch;
+- `workflow_id` and `workflow_name`: the Workflow that would begin, or null with `no_run_reason`
+  saying why none will;
+- `takes_along`: the numbers of the Tasks below it that are taken on with it;
+- `held_by`: the Tasks a Run would wait for, and `merges_without_you` as on the Dispatch sheet.
+
+`POST /api/tasks/{id}/take-on` takes that text as `approved`, and `triage` (false for **Take on
+without Triage**). If the text has changed since you read it (`issue_changed`), or a Linked Task's
+Issue is no longer open (`issue_not_open`), nothing moves. Otherwise the Task goes to the bottom of
+Later, or becomes Open under its Parent Task, is recorded as taken on, and, with `triage`:
+
+| The Task | What begins |
+| --- | --- |
+| has Child Tasks | nothing; every Task below it in Intake is taken on with it |
+| has no Assessment | the Project's Triage Workflow |
+| has an Assessment, and its Track [starts when taken on](tracks.md#start-when-taken-on) | the Track's Workflow |
+| has an Assessment, and its Track doesn't, or is `human` | nothing |
+
+The move and the Run are saved together. A Workflow that is not picked, missing, invalid or
+[can't be used](#dispatch) on the Task doesn't keep it in Intake: the Task is taken on and the
+answer (`task`, `run`, `no_run_reason`) says why no Run began. The Run of a Blocked Task
+[waits in the Queue](#queued-runs). A Child Task that is in Intake with its Parent Task is not taken
+on by itself (`task_in_intake`, naming the Parent Task).
+
+`POST /api/tasks/{id}/turn-down` finishes a Task in Intake as `wontfix`, as `cdeck task finish
+--wontfix` by you does, with the same questions about open Child Tasks (`children`) and Queued Runs
+(`runs_answered`). Nothing is written to GitHub, so an Issue stays open there. Delete, which
+Dismisses a Linked Task's Issue, works in Intake too.
+
 A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
 It begins the Workflow of the Task's [Track](tracks.md), the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).
 It is disabled, with the reason in its tooltip, when the Track's Workflow is `human`, is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.

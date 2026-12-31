@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection
 
 from sqlmodel import Session
 
-from cdeck.board import claims, labels, merge_check, parent_rules
+from cdeck.board import claims, intake, labels, merge_check, parent_rules
 from cdeck.board.authors import Author
 from cdeck.board.errors import Forbidden, RuleViolation
 from cdeck.board.models import Task
@@ -95,3 +95,35 @@ def finish_task(
         for done_id in (task_id, *finished):
             remove_done_worktree(session, host, git, changed, done_id)
     return get_task(session, task_id)
+
+
+def turn_down(
+    session: Session,
+    host: SessionHost,
+    git: Git,
+    changed: Callable[[], object],
+    task_id: int,
+    *,
+    children: ChildrenAnswer | None = None,
+    caller_session: int | None,
+    runs_answered: Collection[int] | None = None,
+) -> Task:
+    """Turn down a Task in Intake (ADR-0082): your finish of it as `wontfix`, with the same
+    questions. Nothing is written to GitHub. A Task that is not in Intake is refused.
+    """
+    lock_out_other_changes(session)  # no one may take it on meanwhile
+    task = get_task(session, task_id)
+    if intake.holder(session, task) is None:
+        raise intake.not_in_intake(task)
+    return finish_task(
+        session,
+        host,
+        git,
+        changed,
+        task_id,
+        wontfix=True,
+        children=children,
+        author=Author.USER,
+        caller_session=caller_session,
+        runs_answered=runs_answered,
+    )

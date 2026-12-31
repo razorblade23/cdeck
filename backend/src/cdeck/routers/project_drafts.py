@@ -18,7 +18,14 @@ from cdeck.board.task_numbers import with_task_numbers
 from cdeck.db import lock_out_other_changes
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
-from cdeck.routers.projects import AreaBody, KindBody, KindRead, NeverMatchesRead, TrackBody
+from cdeck.routers.projects import (
+    AreaBody,
+    KindBody,
+    KindRead,
+    NeverMatchesRead,
+    TrackBody,
+    TrackRead,
+)
 
 router = APIRouter(prefix="/project-drafts", tags=["project drafts"])
 
@@ -55,7 +62,7 @@ class ProjectDraftRead(BaseModel):
     project_id: int
     kinds: list[KindRead]
     areas: list[AreaBody]
-    tracks: list[TrackBody]
+    tracks: list[TrackRead]
     version: str
     task_id: int | None  # the Task whose Session wrote it
     task_number: int | None = None  # None without one, or for a Task that is gone

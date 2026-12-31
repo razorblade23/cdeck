@@ -57,7 +57,7 @@ The WIP limit is how many Tasks **Now** holds at most, across all Projects: 2 by
 
 ## Intake
 
-**Intake** is a fifth Column of each Project, for Tasks you have not taken on yet ([ADR-0082](adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)). Nothing arrives there yet: Sync, deferred findings and an Agent's new Task still go to Later. The Board does not list it, and nothing is put into it by hand: **Move**, a drag, a Swap, the **+** form and Promote offer the other Columns only, and the API refuses `intake` from them. It has an order of its own, new Tasks at the bottom.
+**Intake** is a fifth Column of each Project, for Tasks you have not taken on yet ([ADR-0082](adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)). You [take a Task on or turn it down](workflows/using.md#take-on-and-turn-down). Nothing arrives there yet: Sync, deferred findings and an Agent's new Task still go to Later. The Board does not list it, and nothing is put into it by hand: **Move**, a drag, a Swap, the **+** form and Promote offer the other Columns only, and the API refuses `intake` from them. It has an order of its own, new Tasks at the bottom.
 
 A Task records when it was **taken on** (`taken_on_at`). A Task you make in cdeck is taken on as it is made, and so is a Child Task made under a Task that is taken on. A Task in Now, Next or Later is always taken on; so was every Task there was when this came, and none moved. A Task you move out of Done yourself is taken on.
 

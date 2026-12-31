@@ -62,9 +62,10 @@ export function trackSourceText(
       ? 'you'
       : `${task.assessment_source} in Run #${task.assessment_run_id}`
   const set = task.assessment_reason ? `Set by ${who}: ${task.assessment_reason}` : `Set by ${who}`
-  // A local Backend's Assessment starts no Run (ADR-0028): the Card says it is waiting on you.
+  // Some Assessments start no Run (a local Backend's, ADR-0028; a Track that does not start when
+  // taken on, ADR-0082): the Card says it is waiting on you, and the Run's note says why.
   return task.track_awaits_dispatch
-    ? `${set}. Chosen by a local Backend, so it is waiting for your Dispatch (▷ Run)`
+    ? `${set}. It is waiting for your Dispatch (▷ Run)`
     : set
 }
 

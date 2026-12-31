@@ -42,6 +42,13 @@ def refuse_in_intake(db: Session, task: Task) -> None:
         raise refused
 
 
+def not_in_intake(task: Task) -> RuleViolation:
+    """Why a Task that is not in Intake is neither taken on nor turned down."""
+    return RuleViolation(
+        "not_in_intake", f"{task_numbers.name(task.number)} is not in Intake.", task_id=task.id
+    )
+
+
 def parent_refusal(parent_number: int | None) -> RuleViolation:
     """Why a Task that is taken on can't be put under this one, which is in Intake."""
     name = task_numbers.name(parent_number)

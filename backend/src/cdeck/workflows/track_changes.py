@@ -378,7 +378,9 @@ def _begin_follow_on(
     where an Escalate's move was answered `go`. A Track whose Workflow is
     `human` begins nothing: the Task gets the `ready-for-human` Label and you are told. Where
     `local` (a local Backend had an Attempt of the Step), no Run begins: the Task waits for your
-    Dispatch (ADR-0028). So it does where `rules_changed`: the Answer at `gate` approved a Track
+    Dispatch (ADR-0028). So it does where the ending Run was approved by a Take on, this is the
+    first Assessment (no `moved`) and the Track does not start when taken on (ADR-0082). So it
+    does where `rules_changed`: the Answer at `gate` approved a Track
     or Workflow other than the one now given. So it does where `carried`: the ending Run's own
     Approval was carried over, and a carried Approval is not passed on a second time.
     """
@@ -416,6 +418,13 @@ def _begin_follow_on(
         run.track_note = (
             f"This Run began by an Approval carried over from the Run before it, which is not "
             f"passed on again. The Task is on the {track} Track: Dispatch it to run."
+        )
+        return
+    if moved is None and run.approved_by_take_on and not found.track.start_when_taken_on:
+        task.track_awaits_dispatch = True
+        run.track_note = (
+            f"Start when taken on is off for the {track} Track, so taking the Task on did not "
+            "approve its Workflow. It is waiting for you to Dispatch it (▷ Run)."
         )
         return
     if rules_changed:
