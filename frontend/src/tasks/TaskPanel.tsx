@@ -302,14 +302,14 @@ export function TaskPanel({
       <section aria-label="Body">
         {shownBody ? (
           // In Intake it is shown whole, to be read before you take it on.
-          <Whole whole={take.inIntake}>
+          <ClampedBody whole={take.inIntake}>
             <Markdown
               projectId={task.project_id}
               text={shownBody}
               baseUrl={task.issue_url ?? undefined}
               repo={project?.github_repo ?? undefined}
             />
-          </Whole>
+          </ClampedBody>
         ) : (
           <p className="panel-empty">This Task has no body.</p>
         )}
@@ -412,11 +412,6 @@ export function TaskPanel({
       </div>
     </aside>
   )
-}
-
-/** A long Body, shortened unless it is to be shown `whole`. */
-function Whole({ whole, children }: { whole: boolean; children: ReactNode }) {
-  return whole ? children : <ClampedBody>{children}</ClampedBody>
 }
 
 /**

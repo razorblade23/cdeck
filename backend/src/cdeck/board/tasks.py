@@ -22,7 +22,7 @@ from cdeck.board import (
 )
 from cdeck.board.attached_paths import with_files_added_since
 from cdeck.board.authors import Author
-from cdeck.board.errors import InvalidInput, RuleViolation
+from cdeck.board.errors import Forbidden, InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import (
     BOARD_COLUMNS,
@@ -680,16 +680,31 @@ def _child_not_in_next() -> RuleViolation:
     )
 
 
-def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
+def set_parent(session: Session, task_id: int, parent_id: int | None, *, author: Author) -> Task:
     """Put the Task under another Task of its Project, or take it out of its parent with None.
 
     Put under one, a Task in Next or Later leaves the board: it is Open, stored in Later. Taken
     out, an Open Task goes to the bottom of its former parent's Column, or of Later if that is
     not Next. One in Now or Done stays where it is, and one in Intake in that Column.
+
+    An Agent is refused taking an open Task an Agent made out of its parent, unless it is in
+    Intake: that would put on the board what you never did (ADR-0082).
     """
     lock_out_other_changes(session)  # the Task must not be deleted before the change is saved
     task = get_task(session, task_id)
     former = task.parent_id
+    if (
+        author is Author.AGENT
+        and parent_id is None
+        and former is not None
+        and task.made_by_agent
+        and task.column not in ("done", "intake")
+    ):
+        raise Forbidden(
+            "agent_forbidden",
+            "An Agent may not take a Task that an Agent made out of its Parent Task, which would "
+            "put it on the board; only you can.",
+        )
     if parent_id is not None and parent_id != task.parent_id:
         blockers.check_parent(session, task, parent_id)
     task_tree.set_parent(session, task, parent_id)

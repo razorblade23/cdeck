@@ -16,6 +16,7 @@ import { isUnfinished, runListLabel, type RunState } from '../workflows/runState
 import type { CardTask, BoardColumnName } from './api'
 import { blockedByNumbers, openBlockers } from './blockers.ts'
 import { COLUMN_NAMES } from './columns.ts'
+import { intakeHolder } from './intake.ts'
 import { matchesLabels } from './labelFilter.ts'
 import { placeName } from './parentCard.ts'
 import { namedTask, taskNumber } from './taskNumber.ts'
@@ -74,7 +75,7 @@ const byNumberOf = (tasks: readonly MapTask[]): ByNumber => {
  * its blockers that is not, once. `board` is the one read with its Child Tasks. Tasks in Intake are
  * not on the Board: neither its `intake` is read, nor a Child Task inside a Parent Task there.
  */
-export function mapTasks<T extends MapTask & { ancestors?: readonly { column: string }[] }>(
+export function mapTasks<T extends MapTask & Parameters<typeof intakeHolder>[0]>(
   board: Record<BoardColumnName, T[]>,
   projectId: number,
 ): T[] {
@@ -82,7 +83,7 @@ export function mapTasks<T extends MapTask & { ancestors?: readonly { column: st
     (task) =>
       task.project_id === projectId &&
       task.column !== 'done' &&
-      !task.ancestors?.some((above) => above.column === 'intake'),
+      !intakeHolder(task),
   )
   const blocked = open.filter((task) => task.blocked)
   const wanted = new Set([

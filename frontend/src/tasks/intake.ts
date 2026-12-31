@@ -5,7 +5,7 @@
 
 import type { Task } from './api'
 // The `.ts` extension lets node's test runner load this file.
-import { matchesLabels } from './labelFilter.ts'
+import { hasIntakeCard, keyAfter, matchesLabels } from './labelFilter.ts'
 
 type Named = Pick<Task, 'id' | 'number' | 'title'>
 
@@ -14,15 +14,11 @@ type Named = Pick<Task, 'id' | 'number' | 'title'>
  * Column, which taking on brings it along. Null for a Task that is not in Intake, or is in Done.
  */
 export function intakeHolder(
-  task: Pick<Task, 'id' | 'number' | 'title' | 'column' | 'ancestors'>,
+  task: Pick<Task, 'id' | 'number' | 'title' | 'column'> & Partial<Pick<Task, 'ancestors'>>,
 ): Named | null {
   if (task.column === 'done') return null
   return [...(task.ancestors ?? []), task].find((one) => one.column === 'intake') ?? null
 }
-
-/** Whether a Task stored in Intake has a Card there: one inside a Parent Task in Intake has none. */
-const hasIntakeCard = (task: Pick<Task, 'ancestors'>) =>
-  task.ancestors?.at(-1)?.column !== 'intake'
 
 /** The Cards of Intake, among the Tasks stored there. */
 export function intakeCards<T extends Pick<Task, 'ancestors'>>(tasks: T[]): T[] {
@@ -57,7 +53,7 @@ export function filterIntake<T extends Filterable>(
   const at = (task: T, index: number) => {
     if (hasIntakeCard(task)) return index
     const holder = task.ancestors?.find((one) => one.column === 'intake')
-    return (holder ? (places.get(holder.id) ?? tasks.length) : tasks.length) + 0.5 + index / 1e6
+    return keyAfter((holder && places.get(holder.id)) ?? tasks.length, index)
   }
   const cards = tasks
     .map((task, index) => ({ task, key: at(task, index) }))

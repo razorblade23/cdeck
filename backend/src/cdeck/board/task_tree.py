@@ -22,6 +22,7 @@ class Node:
     title: str
     column: str
     number: int
+    taken_on: bool
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,13 @@ class TaskTree:
         if not ids:
             return cls([])
         query = select(
-            Task.id, Task.project_id, Task.parent_id, Task.title, Task.column, Task.number
+            Task.id,
+            Task.project_id,
+            Task.parent_id,
+            Task.title,
+            Task.column,
+            Task.number,
+            col(Task.taken_on_at).is_not(None),
         ).where(col(Task.project_id).in_(ids))
         return cls(Node(*row) for row in session.exec(query))
 
@@ -131,6 +138,13 @@ class TaskTree:
                 return node
         return None
 
+    def keeps_on_board(self, task_id: int) -> bool:
+        """Whether the Task, or one below it at any depth, is open and taken on: it is on the
+        board, or will be once shown, and must not end up in Intake.
+        """
+        found = (self._nodes.get(one) for one in [task_id, *self.descendants(task_id)])
+        return any(node is not None and node.column != "done" and node.taken_on for node in found)
+
     def would_loop(self, task_id: int, parent_id: int) -> bool:
         """Whether making `parent_id` the parent of `task_id` would put a Task under itself."""
         return parent_id == task_id or task_id in self.ancestors(parent_id)
@@ -150,12 +164,13 @@ def check_parent(
     parent_id: int,
     *,
     open_task: bool,
-    taken_on: bool = False,
+    moving: bool = True,
 ) -> None:
     """Refuse a parent that is no Task, is in another Project than the Task's, would form a loop,
-    or is in Done while the Task is `open_task`, not in Done: it would have no Card. An open Task
-    that is `taken_on` is also refused a parent in Intake, under which it would leave the board.
-    A Task not yet made has no `task_id`, and can form no loop.
+    or is in Done while the Task is `open_task`, not in Done: it would have no Card. A Task that is
+    open and taken on, or has such a Task below it, is also refused a parent in Intake, under
+    which that Task would leave the board, unless the Task is not `moving`, being under it already.
+    A Task not yet made has no `task_id`, can form no loop and is not asked about Intake.
     """
     parent = session.get(Task, parent_id)
     if parent is None:
@@ -180,8 +195,9 @@ def check_parent(
             f"T-{parent.number} is in Done, so an open Task cannot be put under it. Move "
             f"T-{parent.number} out of Done first.",
         )
-    on_the_board = open_task and taken_on
-    if on_the_board and TaskTree.load(session, [project_id]).intake_holder(parent_id) is not None:
+    if task_id is None or not moving:
+        return
+    if tree.keeps_on_board(task_id) and tree.intake_holder(parent_id) is not None:
         from cdeck.board import intake  # here: `intake` imports this module
 
         raise intake.parent_refusal(parent.number)
@@ -198,8 +214,8 @@ def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
             task.id,
             parent_id,
             open_task=task.column != "done",
-            # Not one already under it: naming the same parent again changes nothing.
-            taken_on=task.taken_on_at is not None and task.parent_id != parent_id,
+            # Naming the same parent again changes nothing.
+            moving=task.parent_id != parent_id,
         )
     if task.parent_id != parent_id:
         task.parent_id = parent_id

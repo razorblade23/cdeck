@@ -348,6 +348,65 @@ def test_a_child_task_stays_in_intake_through_a_change_of_parent_and_a_deletion(
     assert positions == sorted(set(positions))  # each has its own place, the later below
 
 
+@pytest.mark.parametrize("column", ["next", "later"])
+def test_an_agent_does_not_take_a_task_an_agent_made_out_of_its_parent(
+    client: TestClient, project: dict, column: str
+) -> None:
+    parent = make_task(client, project["id"], "parent", column=column)
+    other = make_task(client, project["id"], "other")
+    task = create(client, project, parent_id=parent["id"], headers=AGENT).json()
+
+    response = set_parent(client, task["id"], None, headers=AGENT)
+
+    assert response.status_code == 403, response.text
+    assert response.json()["reason"] == "agent_forbidden"
+    assert response.json()["message"].startswith("An Agent may not ")
+    assert read(client, task["id"])["parent_id"] == parent["id"]
+    assert set_parent(client, task["id"], other["id"], headers=AGENT).status_code == 200
+    taken_out = set_parent(client, task["id"], None)
+    assert taken_out.status_code == 200, taken_out.text
+    assert taken_out.json()["parent_id"] is None
+
+
+def test_an_agent_takes_out_of_its_parent_what_stays_off_the_board_or_you_made(
+    client: TestClient, project: dict
+) -> None:
+    held = waiting(client, project, "held")
+    parent = make_task(client, project["id"], "parent")
+    in_intake = create(client, project, parent_id=held["id"], headers=AGENT).json()
+    mine = make_task(client, project["id"], "mine", parent_id=parent["id"])
+    done = create(client, project, parent_id=parent["id"], headers=AGENT).json()
+    assert client.post(f"/api/tasks/{done['id']}/finish", json={}).status_code == 200
+
+    for task in (in_intake, mine, done):
+        response = set_parent(client, task["id"], None, headers=AGENT)
+        assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("headers", [{}, AGENT], ids=["you", "an-agent"])
+def test_a_task_with_an_open_taken_on_task_below_is_not_put_under_a_parent_in_intake(
+    client: TestClient, project: dict, headers: dict
+) -> None:
+    held = waiting(client, project, "held")
+    top = make_task(client, project["id"], "top")
+    middle = make_task(client, project["id"], "middle", parent_id=top["id"])
+    bottom = make_task(client, project["id"], "bottom", parent_id=middle["id"])
+    moved(client, bottom["id"], "done")
+    moved(client, middle["id"], "done")
+    moved(client, top["id"], "done")
+    moved(client, bottom["id"], "later")
+
+    refused(set_parent(client, top["id"], held["id"], headers=headers), "parent_in_intake")
+
+    assert read(client, top["id"])["parent_id"] is None
+    choices = client.get(f"/api/tasks/{top['id']}/parent-choices").json()
+    assert held["id"] not in [c["id"] for c in choices]
+    # With nothing open below, it may go there.
+    moved(client, bottom["id"], "done")
+    response = set_parent(client, top["id"], held["id"], headers=headers)
+    assert response.status_code == 200, response.text
+
+
 # --- What an Agent keeps, and leaving Done -------------------------------------------------
 
 

@@ -5,6 +5,7 @@ this repository and have no Triage Workflow; those without Issues have no GitHub
 
 from pathlib import Path
 
+import pytest
 from cdeck_cli_runner import CdeckCli
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -171,6 +172,40 @@ def test_a_reopened_issue_goes_to_later_if_its_task_was_taken_on_and_else_to_int
     sync(client, project["id"])
 
     assert [placed(read(client, n)) for n in (1, 2)] == [("later", True), ("intake", False)]
+
+
+def turned_down(client: TestClient, number: int) -> None:
+    response = client.post(
+        f"/api/tasks/{task_id(client, number)}/turn-down", json={"children": "wontfix"}
+    )
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("child_reopens_too", [False, True], ids=["before", "in-the-same-sync"])
+def test_a_reopened_issue_never_taken_on_goes_to_later_over_an_open_taken_on_task(
+    client: TestClient, github: FakeGitHub, project: dict, child_reopens_too: bool
+) -> None:
+    for number in (1, 2, 3):
+        github.open_issue(REPO, number, f"level {number}")
+    github.link_sub_issue(REPO, 1, 2)
+    github.link_sub_issue(REPO, 2, 3)
+    sync(client, project["id"])
+    turned_down(client, 1)
+    moved(client, task_id(client, 3), "later")
+    if child_reopens_too:
+        moved(client, task_id(client, 3), "done")
+        github.close_issue(REPO, 3)
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])
+
+    github.reopen_issue(REPO, 1)
+    if child_reopens_too:
+        github.reopen_issue(REPO, 3)
+    sync(client, project["id"])
+
+    assert placed(read(client, 1)) == ("later", True)
+    assert placed(read(client, 3)) == ("later", True)
+    assert board(client, project["id"])["intake"] == []
 
 
 def test_a_merged_pull_request_moves_a_task_in_intake_to_done(

@@ -738,10 +738,17 @@ def get_blocker_choices(task_id: int, session: SessionDep):
 @router.put(
     "/tasks/{task_id}/parent",
     response_model=TaskRead,
-    dependencies=[agent_may("it may set parents")],
+    dependencies=[agent_may("it may set parents; `set_parent` refuses a part")],
 )
-def set_parent(task_id: int, body: ParentSet, session: SessionDep, host: SessionHostDep):
-    return _read_task(tasks.set_parent(session, task_id, body.parent_id), host)
+def set_parent(
+    task_id: int,
+    body: ParentSet,
+    session: SessionDep,
+    host: SessionHostDep,
+    author: RequestAuthor,
+):
+    task = tasks.set_parent(session, task_id, body.parent_id, author=author)
+    return _read_task(task, host)
 
 
 @router.put(

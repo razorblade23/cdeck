@@ -15,7 +15,7 @@ A Task you didn't write waits in **Intake**, off your Board, until you take it o
 - **A finding that a review [put off](/cdeck/workflows/run/#what-a-review-found)**, as a Task of its own.
 - **Every Task an Agent makes** with [`cdeck task`](/cdeck/sessions/task-command/#create-a-task). A Child Task of a Task you have taken on is the exception: it goes straight under it.
 
-A Task you write in cdeck never goes to Intake. If you reopen an Issue on GitHub, its Task goes back to **Later** if you had taken it on, and to Intake if you hadn't.
+A Task you write in cdeck never goes to Intake. If you reopen an Issue on GitHub, its Task goes back to **Later** if you had taken it on, or if it has an open Child Task you had taken on, and to Intake otherwise.
 
 Updating cdeck moves nothing: the Tasks already on your Board stay where they are.
 

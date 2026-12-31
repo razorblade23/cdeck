@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Icon, type IconName } from '../icons'
 import { Markdown } from '../markdown/Markdown'
@@ -182,14 +182,14 @@ export function Timeline({
                     {new Date(entry.comment.created_at).toLocaleString()}
                   </time>
                 </small>
-                <Entry whole={whole}>
+                <ClampedBody lines={TIMELINE_LINES} whole={whole}>
                   <Markdown
                     projectId={projectId}
                     text={entry.comment.text}
                     baseUrl={issueUrl ?? undefined}
                     repo={repo}
                   />
-                </Entry>
+                </ClampedBody>
               </li>
             ),
           )}
@@ -203,11 +203,6 @@ export function Timeline({
       <NoteForm taskId={taskId} column={column} reportUnsaved={reportUnsaved} />
     </section>
   )
-}
-
-/** A Note's or Comment's text, shortened unless it is to be shown `whole`. */
-function Entry({ whole, children }: { whole: boolean; children: ReactNode }) {
-  return whole ? children : <ClampedBody lines={TIMELINE_LINES}>{children}</ClampedBody>
 }
 
 /** One Note: who wrote it and when, marked as only in cdeck, with Edit and Delete. */
@@ -283,9 +278,9 @@ function NoteItem({
         />
       ) : (
         <>
-          <Entry whole={whole}>
+          <ClampedBody lines={TIMELINE_LINES} whole={whole}>
             <Markdown text={note.text} projectId={projectId} repo={repo} />
-          </Entry>
+          </ClampedBody>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button type="button" onClick={() => setEditing(true)}>
               Edit

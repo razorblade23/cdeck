@@ -6,12 +6,23 @@ type Filterable = Pick<CardTask, 'id' | 'column' | 'parent_id' | 'ancestor_ids' 
   project_id: number
 }
 
+/** Whether a Task stored in Intake has a Card there: one inside a Parent Task in Intake has none. */
+export function hasIntakeCard(task: Pick<CardTask, 'ancestors'>): boolean {
+  return task.ancestors?.at(-1)?.column !== 'intake'
+}
+
+/** The order key that puts a Task without a Card right after the one in place `at`, after others
+ * put there before it: `index` is its own place among the Tasks. */
+export function keyAfter(at: number, index: number): number {
+  return at + 0.5 + index / 1e6
+}
+
 /**
  * Whether a Task has a Card of its own: a Child Task has one only in Now, or in Later when its
  * Parent Task is in Done, as it is not inside it then and would be hidden for good.
  */
 export function hasCard(task: Pick<CardTask, 'column' | 'parent_id' | 'ancestors'>): boolean {
-  if (task.column === 'intake') return task.ancestors?.at(-1)?.column !== 'intake'
+  if (task.column === 'intake') return hasIntakeCard(task)
   if (task.parent_id == null || task.column === 'now') return true
   return task.column === 'later' && task.ancestors?.at(-1)?.column === 'done'
 }
@@ -95,7 +106,7 @@ export function filterBoard<T extends Filterable>(
         column = (open?.column as BoardColumnName | undefined) ?? 'later'
         // Just after its topmost Parent Task, and after its siblings already placed there.
         const at = open ? board[column].indexOf(open) : board.later.length
-        key = at + 0.5 + index / 1e6
+        key = keyAfter(at, index)
       }
       totals[column] += 1
       if (!matchesLabels(task, chosen)) return

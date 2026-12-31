@@ -7077,7 +7077,9 @@ export interface operations {
     set_parent_api_tasks__task_id__parent_put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
             };
