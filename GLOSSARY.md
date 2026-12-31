@@ -528,7 +528,7 @@ _Avoid_: Webhook, event
 ### Desk
 
 **Desk**:
-The single place, shared across Projects, that lists the Runs and Sessions that need you, the Runs in progress, and finished work for you to review. A Child Run is listed under its Parent Run, except when it needs you. Not the Inbox, which holds Ideas.
+The single place, shared across Projects, that lists the Runs and Sessions that need you, the Runs in progress, and finished work for you to review. A Child Run is listed under its Parent Run, except when it needs you. Last, and apart from what needs you, it says which Projects have Tasks in Intake. Not the Inbox, which holds Ideas.
 _Avoid_: Inbox, queue (a Project's Queued Runs), dashboard, home
 
 **Needs you**:

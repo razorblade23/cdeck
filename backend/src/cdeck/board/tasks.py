@@ -201,6 +201,20 @@ def _has_card_in_intake() -> Any:
     return col(Task.parent_id).is_(None) | col(Task.parent_id).not_in(in_intake)
 
 
+def count_intake_cards(session: Session) -> list[tuple[int, str, int]]:
+    """Each Project with Cards in Intake, with their number: its id, its name and the count.
+    Archived Projects are left out, and the Projects are in the order they are listed.
+    """
+    query = (
+        select(Project.id, Project.name, func.count(col(Task.id)))
+        .join(Task, col(Task.project_id) == col(Project.id))
+        .where(col(Project.archived).is_(False), Task.column == "intake", _has_card_in_intake())
+        .group_by(col(Project.id))
+        .order_by(col(Project.name))
+    )
+    return list(session.exec(query))
+
+
 def _intake_tasks(session: Session, project_id: int, with_children: bool) -> list[Task]:
     """Intake as `read_board` gives it, in position order."""
     if not with_children:

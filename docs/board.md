@@ -72,7 +72,7 @@ While it holds a Task, the Board offers Intake, with the number of its Cards. No
 - **A wider window** has a button, **Intake 6**, above **Now**. It unfolds the Cards there, in a grid, and folds them again.
 - **The phone layout** has a tab, **Intake (6)**, after **Next**, **Later** and **Done**.
 
-Intake is folded when you come to a Board, and the phone's tab is not chosen. When it empties, it folds, and a phone that was on its tab shows **Next**.
+Intake is folded when you come to a Board, and the phone's tab is not chosen, unless you come from the Desk's [line of Intake](desk.md#intake). When it empties, it folds, and a phone that was on its tab shows **Next**.
 
 A Card in Intake has its Task's title, where it came from, how old the Task is, and its Labels, with the Parent Task it is under and the note of a Trigger that began no Run, where there are any. It has no Start, **▷ Run** or **Move**, and is not dragged. Where it came from is the server's `source`:
 

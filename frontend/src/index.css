@@ -6045,6 +6045,33 @@ button.run-track-reason[aria-expanded='true'] {
   font-weight: 500;
 }
 
+/* A Project's line under Intake: smaller than an item, as no work waits on it. */
+.desk-row.desk-intake {
+  align-content: center;
+  min-height: 2.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.desk-intake > .desk-row-meta {
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+/* A long name wraps beside the count, which stays on its first line. */
+.desk-intake .desk-meta-parts {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.desk-intake .desk-meta-parts > :first-child {
+  display: flex;
+  min-width: 0;
+}
+
+.desk-intake .desk-meta-parts > :last-child {
+  flex-shrink: 0;
+}
+
 /* The parts of the line are parted by dots. A line that wraps starts with no dot: each dot sits in
    the gap before its part, and the one before a part that starts a line falls outside, clipped. */
 .desk-row-meta {

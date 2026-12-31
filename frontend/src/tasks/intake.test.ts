@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Task } from './api'
 import {
+  emptiedIntake,
   filterIntake,
   intakeCards,
   intakeHolder,
@@ -126,4 +127,15 @@ test('what is said once a Task is taken on', () => {
     takenMessage({ task: { column: 'later', parent_id: 3 }, run: null, no_run_reason: null }),
     'Taken on. It is Open.',
   )
+})
+
+test('an open Intake folds once it is emptied, not while the board is still being read', () => {
+  const read = { loaded: true, hasIntake: false, isPlaceholderData: false, isFetching: false }
+
+  assert.equal(emptiedIntake(read), true)
+  assert.equal(emptiedIntake({ ...read, hasIntake: true }), false)
+  assert.equal(emptiedIntake({ ...read, loaded: false }), false)
+  assert.equal(emptiedIntake({ ...read, isPlaceholderData: true }), false)
+  // A board kept from an earlier visit, being read again, as when the Desk has just asked for it.
+  assert.equal(emptiedIntake({ ...read, isFetching: true }), false)
 })

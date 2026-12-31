@@ -1,7 +1,7 @@
 import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
 import { filterBoard, filteredCount, hasCard, staysPut } from './labelFilter'
-import { filterIntake, intakeCards } from './intake'
+import { emptiedIntake, filterIntake, intakeCards } from './intake'
 import { IntakeList, IntakeSection } from './IntakeCards'
 import { useIntakeOpen } from './useIntakeOpen'
 import {
@@ -150,9 +150,14 @@ export function Board(props: {
   const intakeShown = intake?.cards ?? inIntake
   const intakeCount = intake ? filteredCount(intake.cards.length, intake.total) : inIntake.length
   const hasIntake = inIntake.length > 0
-  // Emptied, it folds, and the phone's tab goes over to Next. Not while another Project's board
-  // is still being read.
-  if (data && !hasIntake && (tab === 'intake' || intakeOpen) && !asked.isPlaceholderData) {
+  // Emptied, it folds, and the phone's tab goes over to Next.
+  const emptied = emptiedIntake({
+    loaded: data !== undefined,
+    hasIntake,
+    isPlaceholderData: asked.isPlaceholderData,
+    isFetching: asked.isFetching,
+  })
+  if (emptied && (tab === 'intake' || intakeOpen)) {
     if (tab === 'intake') setTab('next')
     setIntakeOpen(false)
   }

@@ -15,12 +15,43 @@ export type ToReviewRun = components['schemas']['ToReviewRun']
 export type ChildRunItem = components['schemas']['ChildRunItem']
 export type DeskData = components['schemas']['DeskRead']
 
+type IntakeLine = DeskData['intake'][number]
+
+/** A Project's line in the Intake section, which opens its Board with Intake open. */
+export type IntakeRow = {
+  key: string
+  projectId: number
+  projectName: string
+  /** Of the Cards in its Intake. */
+  count: number
+  opens: { to: 'intake'; projectId: number }
+  /** A row of Intake has no Child Runs; here so that the selection treats all rows alike. */
+  children: never[]
+  childrenToggle: null
+}
+
+/** A row of any section of the Desk. */
+export type SectionRow = DeskRow | IntakeRow
+
+export function intakeRows(lines: IntakeLine[]): IntakeRow[] {
+  return lines.map((line) => ({
+    key: `intake-project-${line.project_id}`,
+    projectId: line.project_id,
+    projectName: line.project_name,
+    count: line.count,
+    opens: { to: 'intake', projectId: line.project_id },
+    children: [],
+    childrenToggle: null,
+  }))
+}
+
 /** All sections for one Project, or for all of them for no Project (`null`). */
 export function filterDesk(desk: DeskData, projectId: number | null): DeskData {
   return {
     needs_you: filterByProject(desk.needs_you, projectId),
     in_progress: filterByProject(desk.in_progress, projectId),
     to_review: filterByProject(desk.to_review, projectId),
+    intake: filterByProject(desk.intake, projectId),
   }
 }
 
@@ -374,7 +405,7 @@ export function toReviewRows(items: ToReviewRun[]): DeskRow[] {
 
 /** A stop of the selection: a row, which opens something, or the toggle of a Parent's Child Runs. */
 export type Selectable =
-  | { key: string; opens: DeskRow['opens'] }
+  | { key: string; opens: SectionRow['opens'] }
   | { key: string; togglesChildrenOf: number }
 
 /**
@@ -382,7 +413,7 @@ export type Selectable =
  * Runs while the Parent Run is one of the `expanded`. Nothing of a folded section.
  */
 export function selectableRows(
-  sections: DeskRow[][],
+  sections: SectionRow[][],
   expanded: ReadonlySet<number>,
   /** Whether each section, by position, is folded: its stops are left out. */
   folded: readonly boolean[] = [],
@@ -400,7 +431,7 @@ export function selectableRows(
  * or else as it was.
  */
 export function selectionAfterCollapse(
-  sections: DeskRow[][],
+  sections: SectionRow[][],
   selected: string | null,
   runId: number,
 ): string | null {
@@ -415,7 +446,7 @@ export function selectionAfterCollapse(
 }
 
 /** Whether a row opens the Run with this id, as the one shown in the middle pane does. */
-export function opensRun(opens: DeskRow['opens'], runId: number | null): boolean {
+export function opensRun(opens: SectionRow['opens'], runId: number | null): boolean {
   return opens.to === 'run' && opens.runId === runId
 }
 
@@ -425,7 +456,7 @@ export function opensRun(opens: DeskRow['opens'], runId: number | null): boolean
  * `folded` says which sections are folded, this one not yet included.
  */
 export function selectionAfterSectionFold(
-  sections: DeskRow[][],
+  sections: SectionRow[][],
   folded: readonly boolean[],
   index: number,
   selected: string | null,
@@ -443,7 +474,7 @@ export function selectionAfterSectionFold(
 }
 
 /** Whether the Run with this id is open in one of these rows, or in the Child Runs of one. */
-export function rowsContainOpenRun(rows: DeskRow[], runId: number | null): boolean {
+export function rowsContainOpenRun(rows: SectionRow[], runId: number | null): boolean {
   return rows.some(
     (row) => opensRun(row.opens, runId) || row.children.some((child) => opensRun(child.opens, runId)),
   )

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 /** The sections of the Desk, which fold from their headings. */
-export type SectionId = 'needs-you' | 'in-progress' | 'queued' | 'to-review'
+export type SectionId = 'needs-you' | 'in-progress' | 'queued' | 'to-review' | 'intake'
 
 /**
  * The sections that are folded: Queued until you open it. Held outside the Desk, so that it

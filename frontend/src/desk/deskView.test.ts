@@ -8,6 +8,7 @@ import {
   selectionAfterCollapse,
   filterByProject,
   filterDesk,
+  intakeRows,
   inProgressRows,
   queuedRows,
   rowsContainOpenRun,
@@ -353,11 +354,12 @@ test('a To review row says whether a Pull request is open and opens its Run', ()
   assert.deepEqual(open.opens, { to: 'run', runId: 2 })
 })
 
-test('the Project filter applies to all three sections', () => {
+test('the Project filter applies to every section', () => {
   const desk = {
     needs_you: [run(1), run(2, { project_id: 2 })],
     in_progress: [progress(3), progress(4, { project_id: 2 })],
     to_review: [review(5), review(6, { project_id: 2 })],
+    intake: [],
   }
   const only = filterDesk(desk, 2)
   assert.deepEqual(
@@ -626,4 +628,50 @@ test('an item with no verdict to tell has no reason line', () => {
 test('the reason a Run is not ready shows no Markdown backticks', () => {
   const [row] = deskRows([run(1, { state: 'completed', merge_reason: '`prove.result` is `failed`.' })])
   assert.equal(row.reason, 'prove.result is failed.')
+})
+
+const intake = [
+  { project_id: 2, project_name: 'Atlas', count: 1 },
+  { project_id: 1, project_name: 'zither', count: 6 },
+]
+
+test('Intake has a row per Project, in the order given, that opens its Board', () => {
+  assert.deepEqual(intakeRows(intake), [
+    {
+      key: 'intake-project-2',
+      projectId: 2,
+      projectName: 'Atlas',
+      count: 1,
+      opens: { to: 'intake', projectId: 2 },
+      children: [],
+      childrenToggle: null,
+    },
+    {
+      key: 'intake-project-1',
+      projectId: 1,
+      projectName: 'zither',
+      count: 6,
+      opens: { to: 'intake', projectId: 1 },
+      children: [],
+      childrenToggle: null,
+    },
+  ])
+})
+
+test('the Project filter narrows Intake, which the number on the Desk tab never counts', () => {
+  const desk = { needs_you: [], in_progress: [], to_review: [], intake }
+
+  assert.deepEqual(filterDesk(desk, 1).intake, [intake[1]])
+  assert.deepEqual(filterDesk(desk, null).intake, intake)
+  assert.equal(deskNavCount(desk.needs_you), null)
+})
+
+test('the selection moves onto the rows of Intake, and not while it is folded', () => {
+  const rows = intakeRows(intake)
+
+  assert.deepEqual(
+    selectableRows([[], rows], new Set()).map((stop) => stop.key),
+    ['intake-project-2', 'intake-project-1'],
+  )
+  assert.deepEqual(selectableRows([[], rows], new Set(), [false, true]), [])
 })

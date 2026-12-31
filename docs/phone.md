@@ -35,7 +35,7 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 
 - **Now** is pinned above the other Columns: it stays there whichever of them you view, with its WIP limit status, such as **1 of 1**.
 - **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project. While the [Label filter](board.md#filtering-by-label) is on, a tab reads such as `Next (2 of 9)`.
-- **Intake (6)** is a fourth tab while [Intake](board.md#intake-on-the-board) holds a Task, with no swipe or button needed to find it. It is never the tab a Board opens on, and when it empties the Board shows **Next**.
+- **Intake (6)** is a fourth tab while [Intake](board.md#intake-on-the-board) holds a Task, with no swipe or button needed to find it. A Board opens on it only when you come from the Desk's [line of Intake](desk.md#intake), and when it empties the Board shows **Next**.
 - **New session** in **Now**'s heading makes a Task in Now and opens a [Session on it with no prompt](sessions.md#new-session); its chevron shows the Agent and model pickers.
 - **+** adds a Task to Now or to the Column you are viewing: its form opens under the **+**, above the Cards, and the Task goes [to the Column's end](board.md#adding-a-task), or to the top of **Done**. **Done**'s tab counts all its Tasks, but the Column shows the last 20, and **Show all** [brings in those before them](board.md#board-layout).
 

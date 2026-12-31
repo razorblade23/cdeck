@@ -29,6 +29,19 @@ export function intakeCards<T extends Pick<Task, 'ancestors'>>(tasks: T[]): T[] 
   return tasks.filter(hasIntakeCard)
 }
 
+/**
+ * Whether an open Intake is to be folded, its last Task having left. Not on a board still being
+ * read: another Project's, or one kept from an earlier visit, which may lack what has arrived.
+ */
+export function emptiedIntake(board: {
+  loaded: boolean
+  hasIntake: boolean
+  isPlaceholderData: boolean
+  isFetching: boolean
+}): boolean {
+  return board.loaded && !board.hasIntake && !board.isPlaceholderData && !board.isFetching
+}
+
 type Filterable = Pick<Task, 'id' | 'column' | 'ancestors' | 'labels'>
 
 /**

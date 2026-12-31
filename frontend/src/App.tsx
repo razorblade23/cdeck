@@ -37,6 +37,7 @@ import {
   useProjectDrafts,
 } from './projects/projectDraftApi'
 import { Board, type BoardHandle } from './tasks/Board'
+import { openIntake } from './tasks/intakeOpen'
 import { SyncNow } from './tasks/SyncNow'
 import { LabelFilter } from './tasks/LabelFilter'
 import { BoardViewSwitch } from './tasks/BoardViewSwitch'
@@ -231,6 +232,11 @@ export default function App() {
     else if (select(projectId)) setOpenTaskId(taskId)
   }
 
+  /** Go to a Project's Board with Intake open, as the Desk's line does. */
+  function openIntakeIn(projectId: number) {
+    if (select(projectId)) openIntake(projectId)
+  }
+
   // A Task asked for from elsewhere, such as a `T-42` in markdown.
   const openAsked = useEffectEvent(openTaskIn)
   useEffect(
@@ -272,11 +278,11 @@ export default function App() {
   } else if (place !== 'board') {
     body =
       panes === 1 ? (
-        <Desk projects={list} />
+        <Desk projects={list} onOpenIntake={openIntakeIn} />
       ) : (
         <div className="desk-panes" data-panes={panes}>
           <div className="desk-pane">
-            <Desk projects={list} />
+            <Desk projects={list} onOpenIntake={openIntakeIn} />
           </div>
           <div className="run-pane">
             <RunPane />

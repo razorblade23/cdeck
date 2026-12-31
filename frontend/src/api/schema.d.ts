@@ -1918,8 +1918,8 @@ export interface paths {
         };
         /**
          * Read Desk
-         * @description Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
-         *     review.
+         * @description Needs you (the Runs that need you, then the Sessions waiting on you), In progress, To
+         *     review and the Projects with Tasks in Intake.
          */
         get: operations["read_desk_api_desk_get"];
         put?: never;
@@ -3023,6 +3023,8 @@ export interface components {
             in_progress: components["schemas"]["InProgressRun"][];
             /** To Review */
             to_review: components["schemas"]["ToReviewRun"][];
+            /** Intake */
+            intake: components["schemas"]["IntakeLine"][];
         };
         /**
          * DifferenceRead
@@ -3445,6 +3447,18 @@ export interface components {
             live_sessions: number;
             /** Runs In Progress */
             runs_in_progress: number;
+        };
+        /**
+         * IntakeLine
+         * @description A Project with Tasks in Intake.
+         */
+        IntakeLine: {
+            /** Project Id */
+            project_id: number;
+            /** Project Name */
+            project_name: string;
+            /** Count */
+            count: number;
         };
         /**
          * IssueChangeRead
