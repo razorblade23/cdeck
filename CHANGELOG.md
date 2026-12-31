@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Intake: a place for Tasks you haven't taken on yet ([#722](https://github.com/razorblade23/cdeck/pull/722))
+
 ## 0.2.2 - 2026-12-31
 
 - Turn down a narrower rule for the Page check ([#721](https://github.com/razorblade23/cdeck/pull/721))
