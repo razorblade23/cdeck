@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Closing quick capture while it saves loses the Idea if the save fails ([#711](https://github.com/razorblade23/cdeck/pull/711))
 - Editing a Note can overwrite the path of a file that arrives meanwhile ([#710](https://github.com/razorblade23/cdeck/pull/710))
 - Dispatch can't be reached on desktop when the Run window is taller than the screen ([#708](https://github.com/razorblade23/cdeck/pull/708))
 - A review that ends, and Runs that say whether they are ready to merge ([#706](https://github.com/razorblade23/cdeck/pull/706))
