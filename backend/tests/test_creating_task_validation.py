@@ -173,6 +173,10 @@ AFTER_THE_GATE = [gate_step(), PLAN_AFTER_NO]
         pytest.param([loop([PLAN_STEP], ON_PLAN)], id="no Gate"),
         pytest.param([gate_step(), loop([PLAN_STEP], ON_PLAN)], id="Gate before the Repeat"),
         pytest.param([loop([PLAN_STEP, gate_step()], ON_PLAN)], id="a match skips the Gate"),
+        pytest.param(
+            [PLAN_STEP, loop([CHECK_STEP, gate_step()], ON_CHECK)],
+            id="a match in Pass 1 skips the Gate",
+        ),
         pytest.param([loop([gate_step(), PLAN_STEP], ON_PLAN)], id="Gate before the list"),
         pytest.param(
             [loop([CHECK_STEP, MAYBE_PLAN], ON_CHECK)], id="Pass 2 ends with the list of Pass 1"
