@@ -1099,6 +1099,8 @@ The panels show it at the field too, down to the item of a list or the case of a
 - in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Agent, Projects, Trigger or a Grant.
   It stays at the top of the page as well.
 
+#### A Grant that opens cdeck itself
+
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022).
 > An Agent step given certain Grants can reach cdeck's own API, which has no login.
 > Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox.

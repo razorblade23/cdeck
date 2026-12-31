@@ -6,7 +6,7 @@ A merge to `main` that touches it publishes it; [what a Pull request checks](tes
 The app links to it with **Documentation** at the head of the Settings page; the address is in `frontend/src/docsSite.ts`.
 Preview it with `cd website && npm ci && npm run dev` (or `make site`).
 Build it with `npm run build` (or `make site-build`), which also fails on a broken internal link.
-The field tables of the Step pages come from `backend/src/cdeck/workflows/schema.json`.
+The field tables of the Step pages and the Grants page come from `backend/src/cdeck/workflows/schema.json`.
 
 ## Pictures and videos
 

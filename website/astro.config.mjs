@@ -22,6 +22,7 @@ const sidebar = [
     label: 'Workflows',
     items: [
       'workflows/file',
+      'workflows/grants',
       'workflows/run',
       'workflows/review',
       'workflows/update-copies',
