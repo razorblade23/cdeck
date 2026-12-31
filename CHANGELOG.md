@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- The guide and shipped Workflows no longer mislead an update, and a hung command can't use up the Page check (T-1181, T-1188) ([#709](https://github.com/razorblade23/cdeck/pull/709))
 - Add Ctx (context) mark in Task details, next to Continue Fresh button ([#716](https://github.com/razorblade23/cdeck/pull/716))
 - Accept on an older Failed Run leaves the Card showing the later Run's line ([#715](https://github.com/razorblade23/cdeck/pull/715))
 - When Task is running in Track run, hide Session run button and a selector for agent. ([#714](https://github.com/razorblade23/cdeck/pull/714))
