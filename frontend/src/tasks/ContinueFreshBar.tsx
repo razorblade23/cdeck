@@ -9,6 +9,7 @@ import {
 import { continueFreshView } from './continueFresh'
 import { continueFreshBar, continueFreshIcon, isSecondTap } from './continueFreshBar'
 import { useContinueFreshOffer } from './continueFreshOfferApi'
+import { useForgetEndedRefusals } from './continueFreshRefusals'
 
 /**
  * Continue fresh in the bar of a Terminal or of the Focus view, for the Task shown: whether its
@@ -32,6 +33,7 @@ export function useContinueFreshBar(taskId: number | undefined): {
   const send = useSendContinuationNote(taskId ?? 0)
   // A refusal belongs to the Task it was pressed on, which the Focus view can switch from.
   const [pressedOn, setPressedOn] = useState<number>()
+  useForgetEndedRefusals(sessions, pressedOn, cancel, send)
   const { full, shown } = continueFreshBar(session, setting)
   // A bar says nothing of a Session that has ended, so what was being written doesn't matter.
   const view = shown ? continueFreshView(session, false) : null

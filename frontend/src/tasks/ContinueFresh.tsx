@@ -9,6 +9,7 @@ import {
 import { contextMark } from './contextMark'
 import { continueFreshView, isUnderWay } from './continueFresh'
 import { useContinueFreshOffer } from './continueFreshOfferApi'
+import { useForgetEndedRefusals } from './continueFreshRefusals'
 
 /**
  * Continue fresh for a Task with a live Session, in its panel: the button, with why it can't be
@@ -25,6 +26,7 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   const cancel = useCancelContinueFresh(taskId)
   const send = useSendContinuationNote(taskId)
   const offer = useContinueFreshOffer().data
+  useForgetEndedRefusals(sessions, taskId, cancel, send)
   if (session && wasUnderWay !== isUnderWay(session)) setWasUnderWay(isUnderWay(session))
   // Sessions that can't be listed say nothing of whether this one has ended.
   const view = sessions ? continueFreshView(session, wasUnderWay) : null
