@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- When Task is running in Track run, hide Session run button and a selector for agent. ([#714](https://github.com/razorblade23/cdeck/pull/714))
 - Saving workflows when extending grants force you to scroll to the botom to confirm. ([#713](https://github.com/razorblade23/cdeck/pull/713))
 - A list made inside a Repeat can become Tasks without a Gate ([#712](https://github.com/razorblade23/cdeck/pull/712))
 - Closing quick capture while it saves loses the Idea if the save fails ([#711](https://github.com/razorblade23/cdeck/pull/711))
