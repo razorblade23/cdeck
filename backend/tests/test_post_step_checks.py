@@ -11,6 +11,7 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from helpers import moved
 from httpx2 import Response
 from run_helpers import GOOD_OUTPUT, approved_text, dispatched, finished, get_run, run_approval
 from sqlmodel import Session, col, select
@@ -22,6 +23,7 @@ from test_tasks import make_task
 from workflow_helpers import write_workflow
 from worktree_helpers import switched_on, updated
 
+from cdeck.workflows import approval
 from cdeck.workflows.models import Attempt
 
 
@@ -410,6 +412,8 @@ def test_accept_of_an_older_run_waits_for_the_later_one_first(
     assert (refused.status_code, refused.json()["reason"]) == (409, "run_unfinished")
     gate.touch()
     finished(client, newer["id"])
+    moved(client, older["task_id"], "done")
+    assert accept(client, older["id"]).json()["reason"] == "task_done"
 
 
 def test_the_latest_of_two_failed_runs_is_the_one_that_is_accepted(
@@ -431,6 +435,43 @@ def test_the_latest_of_two_failed_runs_is_the_one_that_is_accepted(
     taken = accept(client, newer["id"])
     assert taken.status_code == 200, taken.text
     assert finished(client, newer["id"])["state"] == "completed"
+
+
+def test_a_run_begun_while_the_issue_is_read_refuses_the_accept(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = linked_task(client, github, tmp_path)
+    project = client.get("/api/projects").json()[0]
+    working_dir = Path(project["working_dir"])
+    git.make_repository(working_dir)
+    updated(client, project["id"], parallel_sessions=True)
+    write_workflow(workflows, "build", BUILD, projects=project["name"])
+    text = approved_text("issue 1", "")
+    gate = held_step(claude, tmp_path)
+    older = dispatched(client, task["id"], "build", text)
+    wait_until_called(claude)
+    git.make_tag(working_dir, "v1")
+    gate.touch()
+    assert finished(client, older["id"])["state"] == "failed"
+    read_issue = approval.read_issue
+
+    def read_while_another_run_begins_and_ends(*args):
+        monkeypatch.setattr(approval, "read_issue", read_issue)
+        passing_agent(claude)
+        finished(client, dispatched(client, task["id"], "build", text)["id"])
+        return read_issue(*args)
+
+    monkeypatch.setattr(approval, "read_issue", read_while_another_run_begins_and_ends)
+    refused = accept(client, older["id"], approved=text)
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert get_run(client, older["id"])["state"] == "failed"
 
 
 # --- the notice ------------------------------------------------------------------------------
