@@ -1,6 +1,6 @@
 # Triage assesses a Task, and a Project's Tracks route it
 
-Status: accepted, all built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036. Amended by [ADR-0064](0064-each-project-has-its-own-kinds.md): Kinds are each Project's own list, in Edit project, not one global list in Settings. Amended by T-1123: the Desk no longer leaves `trivial` Runs out of In progress (see the addendum).
+Status: accepted, all built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036. Amended by [ADR-0064](0064-each-project-has-its-own-kinds.md): Kinds are each Project's own list, in Edit project, not one global list in Settings. Amended by T-1123: the Desk no longer leaves `trivial` Runs out of In progress (see the addendum). Amended by [ADR-0082](0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md): after a Take on, the Approval carries over only to a Track that allows it.
 
 A Track used to be both what the model said about a Task and the path it took, from one global list. That cannot express "anything touching `finance` needs you, a typo in `docs` can run alone", which differs per Project and cuts across size. So the model now only describes, and each Project decides.
 

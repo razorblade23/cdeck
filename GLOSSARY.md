@@ -111,8 +111,20 @@ To delete a Linked Task, so that Sync never brings its Issue back.
 ### Board
 
 **Column**:
-One of the four fixed stages a Task sits in: Now, Next, Later or Done.
+One of the five fixed stages a Task sits in: Intake, Now, Next, Later or Done.
 _Avoid_: Lane, status, stage
+
+**Intake**:
+The Column for Tasks you have not taken on yet: every Issue that Sync brings in, whoever filed it, every deferred finding, and every Task an Agent makes, unless it is a Child Task of one you have taken on. Only you take a Task out of it. It says nothing about whether the Task is triaged, and a Task you make in cdeck never goes there.
+_Avoid_: Inbox (which holds Ideas), backlog, triage queue
+
+**Take on**:
+To move a Task out of Intake into Later, having read it. It begins the Project's Triage Workflow, unless you take it on without Triage, the Task has an Assessment already or it is a Parent Task.
+_Avoid_: Accept (which is said of a Failed Run's changes), approve, promote (which turns an Idea into Tasks), admit
+
+**Turn down**:
+To move a Task from Intake to Done with `wontfix`.
+_Avoid_: Reject (which is said of a finding), Drop (of an Idea), Dismiss (which deletes a Linked Task)
 
 **Now**:
 The Column for what you are working on right now, across all Projects.
@@ -403,7 +415,7 @@ To begin a Run by hand: on one Task, or on several of the Next Column's at once 
 _Avoid_: Start (which opens a Session), launch, batch (there is no such thing to open or Cancel)
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Assessment passes its own Approval on to one Run of its Track's Workflow, unless its own Approval was passed on to it, or the Step that set it had an Attempt on a local Backend; any other change of Track from inside a Run, except to `human`, needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children, or your taking on of a Task in Intake. A Run that sets a Task's first Assessment passes its own Approval on to one Run of its Track's Workflow, unless its own Approval was passed on to it, or the Step that set it had an Attempt on a local Backend, or it was begun by taking the Task on and the Track doesn't start then; any other change of Track from inside a Run, except to `human`, needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
