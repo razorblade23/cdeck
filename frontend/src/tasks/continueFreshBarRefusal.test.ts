@@ -305,6 +305,16 @@ for (const { where, View, PRESS, CANCEL } of [inBar, inPanel]) {
       assert.equal(shown.alert(), message)
     })
   }
+
+  test(`${where}, a refused Cancel stays once Continue fresh can't be cancelled`, async (t) => {
+    const shown = await shownAt(View, writing)
+    t.after(shown.leave)
+    await shown.press(CANCEL)
+
+    await shown.moveOn({ state: 'clearing' })
+
+    assert.equal(shown.alert(), CANCEL_REFUSED)
+  })
 }
 
 // Only the bar is switched from Task to Task: the panel is keyed by its Task.
