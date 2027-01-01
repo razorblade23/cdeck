@@ -348,6 +348,7 @@ export function verifyView(verification: Verification | null | undefined): Verif
 const REASON_WORDS: Record<string, string> = {
   verify_failed: 'A Verify command failed.',
   verify_unavailable: 'The Verify commands could not be run in a sandbox.',
+  out_of_memory: 'The step ran out of memory.',
 }
 
 /** A failure reason's code in words. */

@@ -87,7 +87,7 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model**, say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), and when the bars [offer Continue fresh](#continue-fresh-offer). cdeck saves them. **Back to board** leaves the page.
+**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model**, say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), when the bars [offer Continue fresh](#continue-fresh-offer), and how much [memory each step](#memory-per-step) of a Run may use. cdeck saves them. **Back to board** leaves the page.
 
 ### Default Agent
 
@@ -107,6 +107,15 @@ The **Continue fresh** section sets [the offer in the bars](#the-offer-in-the-ba
 - **Context use, in percent**, a whole number from 1 to 100, 70 until you change it. It is saved as you leave the field or press Enter, and anything else is refused under it. The percentage is of the auto-compact window, or of the model's whole window with auto-compact off, so the same figure can mean quite different amounts.
 
 Both reach open pages without a reload. `GET /api/continue-fresh-offer` gives `shown` and `percentage`; `PUT /api/continue-fresh-offer/shown` and `PUT /api/continue-fresh-offer/percentage` set each, for you only: an Agent is refused with `agent_forbidden`, and anything but a whole number from 1 to 100 with `percentage_invalid`.
+
+### Memory per step
+
+The **Memory per step** section sets how much memory one step of a Run may use, with all it starts, in every Project ([what happens at the limit](workflows/spec.md#a-steps-memory-adr-0083)):
+
+- **Limit the memory of each step**, on until you switch it off. The number is kept while it is off.
+- **Limit, in GB**, a whole number from 1 to 1024, 8 until you change it. It is saved as you leave the field or press Enter, and anything else is refused under it.
+
+A change applies to steps that start after it. Where no limit can be put on steps, as without systemd, the section says so and why. `GET /api/step-memory` gives `limited`, `gigabytes` and `problem` (why there is no limit here, or null); `PUT /api/step-memory/limited` and `PUT /api/step-memory/gigabytes` set the first two, for you only: an Agent is refused with `agent_forbidden`, and anything but a whole number from 1 to 1024 with `gigabytes_invalid`.
 
 ### Starter skills
 

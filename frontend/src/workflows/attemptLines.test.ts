@@ -329,6 +329,7 @@ test('the Verify failure reasons have words of their own', () => {
   assert.equal(endedBy('verify_failed'), 'A Verify command failed.')
   assert.equal(endedBy('verify_unavailable'), 'The Verify commands could not be run in a sandbox.')
   assert.equal(endedBy('time_limit'), 'Ended by: time limit')
+  assert.equal(endedBy('out_of_memory'), 'The step ran out of memory.')
 })
 
 test('the log of a running Attempt is read often, that of an ended one is not', () => {

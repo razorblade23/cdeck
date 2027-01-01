@@ -60,10 +60,12 @@ def start(
         "commands": [{"run": c.run, "dir": c.dir} for c in verify.commands],
         "seconds": verify.minutes * MINUTE_SECONDS,
     }
+    if "memory_limit" in given:  # the Attempt's own; an earlier cdeck's request names none
+        request["memory_limit"] = given["memory_limit"]
     attempt.verification = {**lasting(attempt), "by": ctx.instance}
     attempt.activity_line = attempt.activity_at = None
     try:
-        for name in (OUTCOME_FILE, STOP_FILE):
+        for name in (OUTCOME_FILE, STOP_FILE, records.VERIFY_CLOSED_FILE):
             (directory / name).unlink(missing_ok=True)
         records.write_json(directory, REQUEST_FILE, request)
         adapter = ctx.adapter_module_path(attempt.agent)
@@ -85,10 +87,14 @@ def look(ctx: AgentSteps, attempt: Attempt) -> dict[str, Any] | None:
         return None
     outcome = outcome or records.read_json(directory, OUTCOME_FILE)
     if outcome is None:
-        records.remove_left_temporary_directory(directory)
+        records.clean_up_after_supervisor(directory)
+        if message := records.out_of_memory(directory, verify=True):
+            return {"out_of_memory": message}  # not to be started again, to run out again
         if not ours:
             return _START_AGAIN
         return {"unavailable": "The commands were interrupted."}
+    if "out_of_memory" in outcome:
+        records.clean_up_after_supervisor(directory)
     return _START_AGAIN if outcome.get("stopped") else outcome
 
 
@@ -107,6 +113,11 @@ def apply(
     attempt.finished_at = utcnow()
     if attempt.head_before is not None:  # the commands may commit
         attempt.head_after = ctx.branch_head(db, run)
+    if "out_of_memory" in outcome:  # no Verify round, which would only run out again
+        attempt.verification = None
+        attempt.state, attempt.reason = "failed", "out_of_memory"
+        ctx.fail(run, step, "out_of_memory", outcome["out_of_memory"])
+        return
     if "commands" not in outcome:
         _unavailable(ctx, run, step, attempt, outcome.get("unavailable"))
         return

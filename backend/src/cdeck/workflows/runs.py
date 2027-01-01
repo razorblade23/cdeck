@@ -167,6 +167,7 @@ FAILURE_TEXT = {
     "token_limit": "The step reached its token limit.",
     "turn_limit": "The step reached its limit of turns.",
     "interrupted": "The step was interrupted before it finished, such as by a reboot.",
+    "out_of_memory": "The step ran out of memory.",
     "stopped_by_plan_limit": "The Agent could not go on because a Plan limit was reached.",
     "output_not_matching_schema": "What the Agent returned does not match the step's output.",
     "fails_on": "The step's outcome is one the Workflow says fails it.",
@@ -1425,6 +1426,9 @@ class Runs:
                 return False  # without taking the write lock
             directories = list(db.exec(select(StoppingAgent.directory)))
             db.rollback()
+            # Before the branch is put back: what a killed supervisor left running ends first.
+            for directory in directories:
+                records.clean_up_after_supervisor(Path(directory))
             lock_out_other_changes(db)
             task_ids = cancelling.forget_stopped(db)
             # Once the Agent has gone, the branch is put back, before a Session or the removal
@@ -1433,7 +1437,7 @@ class Runs:
             db.commit()
             # Once the lock is released, so that a large removal does not hold the database.
             for directory in directories:
-                records.remove_left_temporary_directory(Path(directory))
+                records.clean_up_after_supervisor(Path(directory))
             if self._session_host is not None:
                 for task_id in {t for t in task_ids if t is not None}:
                     remove_done_worktree(db, self._session_host, self._git, self._changed, task_id)
@@ -1480,10 +1484,16 @@ class Runs:
                     self._notify_near_limit(db, run, attempt)
                     return False
                 outcome = outcome or records.read_json(directory, "outcome.json")
+                # What its supervisor left, killed or out of memory, is cleaned up before the
+                # lock.
                 if outcome is None:
-                    # Interrupted: what its killed supervisor left is removed before the lock.
-                    records.remove_left_temporary_directory(directory)
+                    records.clean_up_after_supervisor(directory)
+                    message = records.out_of_memory(directory)
                     outcome = _INTERRUPTED
+                    if message:
+                        outcome = {**_INTERRUPTED, "reason": "out_of_memory", "message": message}
+                elif outcome.get("reason") == "out_of_memory" or outcome.get("scope_failed"):
+                    records.clean_up_after_supervisor(directory)
             lock_out_other_changes(db)
             self._forget_what_is_due()
             db.refresh(run)

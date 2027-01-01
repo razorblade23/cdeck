@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from cdeck import data_dir
-from cdeck.agents import supervisor
+from cdeck.agents import step_scope, supervisor
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,17 @@ _children_lock = threading.Lock()
 _unremoved: dict[Path, int] = {}
 REMOVAL_RETRIES = 100
 _unremoved_lock = threading.Lock()
+
+# What a supervisor of an Attempt and that of its Verify commands each leave: its status, its
+# outcome, and cdeck's own record that it has closed the scope the supervisor left.
+CLOSED_FILE = "scope-closed.json"
+VERIFY_CLOSED_FILE = "verify-scope-closed.json"
+_SUPERVISED = (
+    ("status.json", "outcome.json", CLOSED_FILE),
+    ("verify-status.json", "verify-outcome.json", VERIFY_CLOSED_FILE),
+)
+# Held to close a scope and record what was learnt, so that a second caller finds the record.
+_closing_lock = threading.Lock()
 
 
 def runs_directory() -> Path:
@@ -133,26 +144,77 @@ def supervisor_alive(pid: int | None, directory: Path) -> bool:
     return str(directory).encode() in command.split(b"\0")  # a whole argument of it
 
 
-def remove_left_temporary_directory(directory: Path) -> None:
-    """Remove the temporary directory that the supervisor of this Attempt made and left, because
-    it was killed before it could. Only the one this Attempt's `status.json` names, and only if
-    it is named as the supervisor names them and the supervisor is gone: never a path found by
-    looking in the system's temporary directory, which other programs share. A failure is logged,
-    not raised, and tried again (see `retry_removals`).
+def clean_up_after_supervisor(directory: Path) -> None:
+    """Clean up what the supervisors of this Attempt left, because they were killed or ran out of
+    memory: first close the scope, which ends what is still running in it, then remove the
+    temporary directory. Only what this Attempt's status files name. A failure is logged, not
+    raised, and a removal is tried again (see `retry_removals`).
     """
-    for name in ("status.json", "verify-status.json"):
+    for status_name, outcome_name, closed_name in _SUPERVISED:
         try:
-            status = read_json(directory, name) or {}
-            left, pid = status.get("temporary_directory"), status.get("pid")
-            if not isinstance(left, str) or not isinstance(pid, int):
+            status = read_json(directory, status_name) or {}
+            pid = status.get("pid")
+            if not isinstance(pid, int):
                 continue
-            path = Path(left)
-            if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
-                continue
-            if not supervisor_alive(pid, directory):
-                _remove(path)
+            _close_left_scope(directory, status, pid, outcome_name, closed_name)
+            _remove_left_temporary_directory(directory, status, pid)
         except Exception:
-            logger.exception("Removing the temporary directory the step in %s left", directory)
+            logger.exception("Cleaning up after the supervisor of the step in %s", directory)
+
+
+def _close_left_scope(
+    directory: Path, status: dict[str, Any], pid: int, outcome_name: str, closed_name: str
+) -> None:
+    """Close the scope the status names, once, if the supervisor was killed, or if its outcome
+    says that the scope ran out of memory, after which systemd keeps it until asked. What memory
+    had to do with it is recorded, for whoever looks at the Attempt.
+    """
+    name = status.get("scope")
+    if not isinstance(name, str):
+        return
+    with _closing_lock:
+        if (read_json(directory, closed_name) or {}).get("scope") == name:
+            return
+        outcome = read_json(directory, outcome_name)
+        if outcome is None:
+            if supervisor_alive(pid, directory):
+                return
+            outcome = read_json(directory, outcome_name)  # written as it ended
+        if outcome is not None and not (
+            outcome.get("reason") == "out_of_memory"
+            or "out_of_memory" in outcome
+            or outcome.get("scope_failed")
+        ):
+            return
+        limit = status.get("memory_limit")
+        message = step_scope.close(name, limit if isinstance(limit, int) else None)
+        write_json(directory, closed_name, {"scope": name, "out_of_memory": message})
+
+
+def out_of_memory(directory: Path, *, verify: bool = False) -> str | None:
+    """What to tell the user if the scope that cdeck closed after the Attempt's supervisor, or
+    with `verify` its Verify commands', had run out of memory, else None.
+    """
+    status_name, _, closed_name = _SUPERVISED[verify]
+    closed = read_json(directory, closed_name) or {}
+    if closed.get("scope") != (read_json(directory, status_name) or {}).get("scope"):
+        return None
+    return closed.get("out_of_memory")
+
+
+def _remove_left_temporary_directory(directory: Path, status: dict[str, Any], pid: int) -> None:
+    """Remove the temporary directory that the supervisor made and left, only if it is named as
+    the supervisor names them and the supervisor is gone: never a path found by looking in the
+    system's temporary directory, which other programs share.
+    """
+    left = status.get("temporary_directory")
+    if not isinstance(left, str):
+        return
+    path = Path(left)
+    if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
+        return
+    if not supervisor_alive(pid, directory):
+        _remove(path)
 
 
 def _remove(path: Path) -> None:
@@ -178,8 +240,8 @@ def retry_removals() -> None:
         _remove(path)
 
 
-def remove_all_left_temporary_directories() -> None:
-    """Remove what any Attempt's killed supervisor left, going by the records on disk and not the
+def clean_up_after_all_supervisors() -> None:
+    """Clean up what any Attempt's killed supervisor left, going by the records on disk and not the
     database, which does not hold the record of a deleted Task's step that was still stopping.
     """
     try:
@@ -188,7 +250,7 @@ def remove_all_left_temporary_directories() -> None:
         logger.exception("Listing the records of Attempts")
         return
     for directory in directories:
-        remove_left_temporary_directory(directory)
+        clean_up_after_supervisor(directory)
 
 
 def read_json(directory: Path, name: str) -> dict[str, Any] | None:
