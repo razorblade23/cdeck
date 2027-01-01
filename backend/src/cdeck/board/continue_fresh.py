@@ -145,7 +145,9 @@ class ContinueFreshes:
     def of_session(self, agent: str, live: LiveSession) -> ContinueFresh:
         """What to say of the live Session, whose Agent has this key."""
         pressed = None if live.key is None else self._pressed.get(live.key)
-        progress = None if pressed is None else pressed.progress
+        progress = (
+            None if pressed is None else replace(pressed.progress, pressed_at=pressed.pressed_at)
+        )
         state = None if progress is None else progress.state
         found = refusal(self._agents[agent], live, self._watched, state)
         return ContinueFresh(found is None, found, progress)

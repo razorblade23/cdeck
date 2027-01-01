@@ -873,10 +873,12 @@ def test_sending_the_note_again_sends_the_newest_one_alone(
     client.post(notes, json={"text": "Just a Note."}, headers=agent)
     client.post(notes, json={"text": "# Continuation Note\n\nMy own."})
     session_host.when_typed = stand_in(session_host)
+    pressed_at = progress(client)["pressed_at"]
 
     sent(client, task_id)
 
     done(client)
+    assert progress(client)["pressed_at"] == pressed_at  # sending again is the same one
     assert typed(session_host, task_id)[3:] == [f"Task: Answer the bank\n\n{newer}\n\n{GO_ON}"]
     assert send_note(client, task_id).json()["reason"] == "nothing_to_send"
 

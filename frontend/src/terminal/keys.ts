@@ -1,6 +1,7 @@
 import type { Terminal } from '@xterm/xterm'
 
 // Key codes, as xterm.js reads them, so that these match in any keyboard layout it does.
+const TAB = 9
 const ENTER = 13
 const C = 67
 const V = 86
@@ -67,12 +68,15 @@ export function withCtrl(text: string): string {
 
 /**
  * Make the keys that a terminal in a browser would get wrong behave as expected. Every other key
- * is left to xterm.js.
+ * is left to xterm.js. Once `over` says that there is no Session left to wait for, Tab and
+ * Shift+Tab are the browser's, and so move the focus on.
  */
-export function handleKeys(terminal: Terminal, newline: () => string) {
+export function handleKeys(terminal: Terminal, newline: () => string, over: () => boolean) {
   // Called for keydown, keypress and keyup. Returning false keeps xterm.js's hands off the key.
   terminal.attachCustomKeyEventHandler((event) => {
     const { keyCode, ctrlKey, shiftKey, altKey, metaKey } = event
+    // Not prevented. xterm.js would prevent it, even while it drops what is typed.
+    if (keyCode === TAB && over()) return false
     if (keyCode === ENTER && shiftKey && !ctrlKey && !altKey && !metaKey) {
       // xterm.js would send a plain Enter.
       event.preventDefault() // no keypress, which would send that Enter after all

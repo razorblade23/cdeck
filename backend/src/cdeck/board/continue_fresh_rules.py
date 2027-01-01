@@ -72,6 +72,7 @@ class Progress:
     state: ProgressState
     reason: StopReason | None = None  # only if it `stopped` or is `note_not_sent`
     note_id: int | None = None  # of the Continuation Note, once saved
+    pressed_at: datetime | None = None  # UTC; set in what is said of it, to tell one from another
 
     @property
     def can_cancel(self) -> bool:
