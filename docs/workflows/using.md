@@ -921,13 +921,13 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 
 | Step | What you can edit |
 | --- | --- |
-| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
-| Model step | prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
+| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, [**Only Notes of some Categories**](#the-notes-settings), `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
+| Model step | [**Only Notes of some Categories**](#the-notes-settings), prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
 | Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the comment |
-| Task step | the labels to add, the labels to remove and the Note |
+| Task step | the labels to add, the labels to remove, the Note, [its Category and whether it supersedes](#the-notes-settings) |
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
 | Delegate step | **Child Tasks from**, chosen among the Task steps before it on every path; **Workflow of the Child Runs**, chosen among the Workflow ids; **Approved by**, chosen among the Gates before it on every path; and whether an Agent may [resolve the Conflicts](#a-delegate-steps-conflicts) its Child Runs meet. Delegate can be added in **Add Step**, written with the three fields empty |
 | Join step | **Waits for**, chosen among the Delegate steps before it on every path. Join can be added in **Add Step**, written with the field empty |
@@ -953,6 +953,16 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 - Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view.
   So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
+
+#### The Notes settings
+
+- **Only Notes of some Categories**, on an Agent or Model step, is the file's [`notes`](spec.md#the-notes-a-step-is-given-adr-0084).
+  Ticking it writes every Category, for you to untick those to leave out; unticking it takes `notes` out, so that the step gets every current Note.
+  With every Category unticked the step is given only your Notes and Carry-over Notes, which it always gets.
+- **Category of the Note**, on a Task step, is **Plain** unless chosen.
+  With a Category there is **Supersedes earlier Notes of this Category** ([the two keys](spec.md#a-task-steps-category-and-supersedes)).
+  Choosing **Plain** takes both keys out.
+  The card shows both.
 
 #### Offered values
 

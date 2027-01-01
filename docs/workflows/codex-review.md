@@ -26,6 +26,7 @@ Paste this step inside `polish`, above the comment of `- id: review`:
       # Codex reviews the whole branch, in Pass 1 only. It only reports: `review` judges it.
       - id: find
         type: agent
+        notes: [spec, brief, decision, research, plain]
         when: { value: polish.pass, in: [1] }
         changes_files: false
         agent: codex

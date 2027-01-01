@@ -9,6 +9,7 @@ import { useBackends } from '../settings/api'
 import { Ask, FailsOn, Output, AssessFields } from './AgentFields'
 import { ErrorAt, FieldProblem, NumberField, TextField } from './Fields'
 import { KeepModelField } from './KeepModelField'
+import { NotesField } from './NotesSettings'
 import type { Props } from './StepFields'
 import { useControl } from './useFieldEdits'
 
@@ -26,6 +27,7 @@ export function ModelFields({ source, step }: Props<'model'>) {
         optional
         multiline
       />
+      <NotesField source={source} path={path} />
       <BackendPicker {...part} />
       <TextField
         source={source}

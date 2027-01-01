@@ -143,6 +143,15 @@ def test_the_table_of_the_loop_names_the_steps_of_the_shipped_files() -> None:
         assert set(named(row[2])) <= set(steps[: steps.index("polish")]), name
 
 
+def test_the_table_of_notes_is_what_the_shipped_files_hold() -> None:
+    rows = table("Steps with that `notes`")
+
+    assert [named(row[0])[0] for row in rows] == list(TABLED)
+    for row in rows:
+        name = named(row[0])[0]
+        assert named(row[1]) == [i for i, s in shipped_steps(name).items() if "notes" in s], name
+
+
 def vocabulary() -> set[str]:
     """Every word of the Workflow schema and of the shipped files: keys, step ids, output fields,
     values and Grants."""
@@ -282,6 +291,8 @@ def test_an_agent_gets_the_shipped_files_and_sees_whether_cdeck_is_new_enough(
     for kind, keys in (
         ("agent", ["thinking", "keep_model", "fallback"]),
         ("merge", ["reviewed", "tested"]),
+        ("agent", ["notes"]),
+        ("task", ["category", "supersedes"]),
     ):
         fields = cdeck_cli.group("workflow", "kind", kind, "--json").json()["fields"]
         assert set(keys) <= {f["name"] for f in fields}

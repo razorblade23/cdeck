@@ -10,7 +10,7 @@ export const OPEN_FIELDS: Readonly<Record<StepKind, readonly string[]>> = {
   condition: ['value', 'guard'],
   repeat: ['max', 'until', 'last_pass', 'guard'],
   issue: ['comment'],
-  task: ['when', 'add', 'remove', 'note'],
+  task: ['when', 'add', 'remove', 'note', 'category', 'supersedes'],
   notify: ['when', 'message'],
   gate: ['when', 'message', 'answers', 'guard'],
   delegate: ['tasks', 'workflow', 'approved_by', 'resolve'],

@@ -6,6 +6,7 @@ import type { StepKind, TreeStep } from '../workflows/stepTree'
 import { FixChecksFields } from './FixChecksFields'
 import { MergeResolveFields } from './MergeResolveFields'
 import { ListField, type Source, TextField } from './Fields'
+import { NoteCategoryFields } from './NotesSettings'
 import { ChoicePicker, StepPicker } from './Pickers'
 import { ResolveFields } from './ResolveFields'
 
@@ -72,6 +73,7 @@ export function TaskFields({ source, step }: Props<'task'>) {
         optional
         multiline
       />
+      <NoteCategoryFields source={source} path={step.path} />
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { categoryName, type CategoryOrPlain } from '../tasks/noteCategory.ts'
 import { guardLine, readGuard } from './guardEdits.ts'
 import { checkFacts } from './mergeChecks.ts'
 import { moreFields } from './stepFields.ts'
@@ -116,6 +117,13 @@ function essentials(step: TreeStep): StepCardView['facts'] {
         fact('Adds Labels', listed(step.add, '')),
         fact('Removes Labels', listed(step.remove, '')),
         fact('Note', step.note ?? ''),
+        fact(
+          'Category',
+          step.category
+            ? (categoryName(step.category as CategoryOrPlain) ?? step.category)
+            : '',
+        ),
+        fact('Supersedes', step.supersedes === 'true' ? 'Earlier Notes of this Category' : ''),
       ].filter((f) => f.value)
     case 'notify':
       return [fact('Message', step.message || 'Not set')]

@@ -35,6 +35,7 @@ A Note without one is a **plain** Note (`plain` where a command or a request nam
 - Who set the mark (you, an Agent or cdeck) and when are kept. Marking, and changing a Category, change neither the Note's text, author, time nor "edited".
 - When what superseded a Note is deleted (a Note, or a Task with its Notes), the Note is current again. The question that deletes it names the Notes that come back.
 - cdeck writes a Continuation Note as `continuation` and marks the earlier current ones of the Task as Superseded by it, a Carry-over Note as `carry-over` (these don't supersede each other) and the Note of [**Merge anyway**](worktrees.md#merging-a-task) as `report`.
+- A Workflow's Task step may give its Note a Category and have it supersede the earlier ones ([`category` and `supersedes`](workflows/spec.md#a-task-steps-category-and-supersedes)), and an Agent or Model step may narrow the Notes it is given ([`notes`](workflows/spec.md#the-notes-a-step-is-given-adr-0084)).
 
 A read of a Note gives `category` (null for a plain one), `superseded` (null for a current one, else `note_id`, which is null where a Task superseded it, `task_id` and `task_number` of the superseding Task or of the superseding Note's Task, `marked_by` and `marked_at`) and `supersedes`, the Notes it superseded.
 `POST /api/tasks/{id}/notes` takes `category` and `supersedes`, a list of Note numbers; if one can't be marked, the request is refused and no Note is added.

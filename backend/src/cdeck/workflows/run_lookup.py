@@ -3,7 +3,7 @@ they all can import it at the top: the Step's definition, its newest Attempt, th
 limit it counts under, the values a text may name and the Track Gate's keys.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -81,14 +81,19 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
 
 
 def values_of(
-    db: Session, run: Run, steps: list[Step], context: Callable[[str], str] | None = None
+    db: Session,
+    run: Run,
+    steps: list[Step],
+    context: Callable[[str], str] | None = None,
+    categories: Collection[str] | None = None,
 ) -> rendering.Values:
     """What `{{ ... }}` may name: the Task's text (as `task` and `issue`), the Task's title,
     what earlier Steps gave, which for a Gate is its `answer` and `note`, and, where there is a
-    `context`, the local context names it works out when a text first names one.
+    `context`, the local context names it works out when a text first names one. `categories`,
+    a step's `notes`, narrows the Notes in the Task's text.
     """
     values: dict[str, Any] = {"task.title": run.task_title}
-    values["task"] = values["issue"] = task_text.held(db, run)
+    values["task"] = values["issue"] = task_text.held(db, run, categories)
     values.update(repeating.pending_values(run.workflow["steps"]))
     # In the order the Steps were recorded, so a later Pass's output replaces an earlier one's.
     for step in live(steps):

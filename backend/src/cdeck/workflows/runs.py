@@ -1844,7 +1844,7 @@ class Runs:
         verify_round = verify_model = None
         if before_round is not None:
             verify_round = verify_rounds.record(before_round, definition)
-            prompt = verify_rounds.prompt(db, run, step, before_round)
+            prompt = verify_rounds.prompt(db, run, step, before_round, definition.get("notes"))
             verify_model = definition["verify"].get("model")
             definition = verify_rounds.agent_definition(definition)
         run.state = "running"
@@ -2040,9 +2040,15 @@ class Runs:
         self, db: Session, run: Run, steps: list[Step], step: Step | None = None
     ) -> rendering.Values:
         """What the Run's Steps may name, with the local context filled in from the Project, for
-        the text of `step` where that is an Attempt's prompt.
+        the text of `step` where that is an Attempt's prompt, which its `notes` then narrows.
         """
-        return values_of(db, run, steps, lambda name: self._context_value(db, run, name, step))
+        return values_of(
+            db,
+            run,
+            steps,
+            lambda name: self._context_value(db, run, name, step),
+            step_definition(run, step).get("notes") if step is not None else None,
+        )
 
     def _context_value(self, db: Session, run: Run, name: str, step: Step | None) -> str:
         task = db.get(Task, run.task_id)
