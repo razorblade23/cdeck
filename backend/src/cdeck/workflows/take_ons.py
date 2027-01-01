@@ -1,9 +1,12 @@
 """Every Take on of this run of the app (ADR-0082), from the press to its end. A press is answered
 at once and `taking_on.take_on` is carried out in a thread of its own, up to `AT_ONCE` at a time.
-Until it is done the Task stays in Intake, marked, and if it is refused the reason stays on it.
-The Tasks below it that it takes along are marked too, which is worked out where they are read.
+Until the move is saved the Task stays in Intake, marked, and if it is refused the reason stays on
+it. The Tasks below it that it takes along are marked too, which is worked out where they are read.
+What follows the save, such as starting the Run's first step, is the same thread's, but is no longer
+the Task's Take on.
 
-All of it is kept in memory only, and the threads end with the app.
+All of it is kept in memory only. As the app stops the register is emptied, and a Take on that is
+not in it saves nothing.
 
 Pages are told of a Task's state by what they read of it. A request's session notes the state as it
 begins (`note_seen`), before anything of it is read from the database: a Task that moves meanwhile
@@ -12,8 +15,10 @@ is then read either moved or still marked, never in Intake without its mark.
 
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from threading import Lock, Thread
 from typing import Literal
 
@@ -35,11 +40,17 @@ logger = logging.getLogger(__name__)
 # How many are carried out at once. A further one waits for a place.
 AT_ONCE = 4
 THREAD_NAME = "take-on"
+# How long a stop of the app waits for a move that is being saved just then.
+SAVE_WAIT_SECONDS = 5
 # The refusals that say there is no longer a Task in Intake to take on, so there is none to mark.
 _NOTHING_TO_TAKE_ON = frozenset({"task_not_found", "project_not_found", "not_in_intake"})
 _SEEN = "take_ons"  # the key in a session's `info`
 # The state of each Take on, by Task id, with the stay in Intake it was pressed in.
 type Seen = dict[int, tuple[taking_on.Stay, "TakeOnState"]]
+
+
+class _Stopped(Exception):
+    """The app stopped before the Take on was saved."""
 
 
 @dataclass(frozen=True)
@@ -78,9 +89,24 @@ class TakeOns:
         self._github = github
         self._changed = changed
         self._lock = Lock()  # held while a record is looked at or changed, never while one works
+        self._saving = Lock()  # held while a move is committed
         self._records: dict[int, _Record] = {}  # by Task id
         self._waiting: deque[_Record] = deque()
         self._carrying = 0  # the threads at work
+
+    @contextmanager
+    def running(self) -> Iterator[None]:
+        """End the Take ons with the app, as the context ends: none that has not saved does so
+        from then on, whatever it waits for, and only one that is saving just then is waited for.
+        """
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._records.clear()
+                self._waiting.clear()
+            if self._saving.acquire(timeout=SAVE_WAIT_SECONDS):
+                self._saving.release()
 
     def press(
         self, db: Session, task_id: int, approved: approval.Approved | None, *, triage: bool
@@ -151,6 +177,18 @@ class TakeOns:
                     record.state = refused
         self._changed()
 
+    def _save(self, record: _Record, db: Session) -> None:
+        """Commit the Take on's move, unless the app has stopped, and end its mark."""
+        with self._saving:
+            with self._lock:
+                if self._records.get(record.task_id) is not record:
+                    raise _Stopped
+            db.commit()
+            with self._lock:
+                if self._records.get(record.task_id) is record:
+                    del self._records[record.task_id]
+        self._changed()
+
     def _take_on(self, record: _Record) -> TakeOnState | None:
         """Take the Task on, and return why it was not, for the Task to say."""
         try:
@@ -163,7 +201,10 @@ class TakeOns:
                     record.stay,
                     record.approved,
                     triage=record.triage,
+                    save=partial(self._save, record),
                 )
+        except _Stopped:
+            return None
         except DomainError as error:
             if error.reason in _NOTHING_TO_TAKE_ON:
                 return None

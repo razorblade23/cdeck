@@ -58,11 +58,17 @@ The move and the Run are saved together. A Workflow that is not picked, missing,
 `GET .../take-on` has said beforehand why no Run begins. The Run of a Blocked Task
 [waits in the Queue](#queued-runs).
 
+The save of the move is where the Take on ends: the Task is no longer marked, and pages are told right
+after it. What follows goes on in the background: Notifications, git checks, making a Worktree and
+starting the Run's first step. What goes wrong there shows on the Run, as after a Dispatch, and never
+as a Task that was not taken on. A Run whose first step is an Agent or Model step shows Queued until
+that step is started.
+
 Until it has moved, the Task stays in Intake, and wherever it is read for a page (the board's
 `intake`, the Task, a Parent Task's `children`) its `take_on` says where it stands:
 
 - `{"state": "taking_on"}`: it is being carried out, or waits for its turn, as cdeck carries out 4
-  at a time;
+  at a time, each keeping its place until what follows its save has been begun;
 - `{"state": "not_taken_on", "reason": …, "message": …}`: nothing moved and no Run began. Pressing
   again clears it;
 - `null`: nothing was pressed, or the Task has left Intake.
@@ -85,8 +91,13 @@ Another rule that stops the move or the Run says its own reason. Delete, which D
 Task's Issue, and a finish work while a Task is being taken on: it then says nothing, and no Run
 begins. A Child Task finished or deleted meanwhile is left out of its Parent Task's Take on, and the
 rest move. A Parent Task still begins nothing if its last Child Task is deleted meanwhile. A reason
-is gone once its Task leaves Intake, and does not return with a Task that comes back. All of this is kept in memory only: after a restart, a
-Task that had not moved is in Intake as before the press.
+is gone once its Task leaves Intake, and does not return with a Task that comes back.
+
+All of this is kept in memory only. As cdeck stops, no Take on that has not saved yet saves any more,
+whether it waits for its turn, for GitHub or for the database. After the restart the Task is in Intake,
+unmarked and unchanged, and you can press again. One that had saved is taken on, and its Run is
+carried on as any begun just before a stop: a first step that had not started is started by cdeck's
+next look.
 
 `POST /api/tasks/{id}/turn-down` finishes a Task in Intake as `wontfix`, as `cdeck task finish
 --wontfix` by you does, with the same questions about open Child Tasks (`children`) and Queued Runs
