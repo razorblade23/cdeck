@@ -159,3 +159,55 @@ for (const [name, classes] of [
     assert.ok(ratio >= 3, `the ring is ${ratio.toFixed(2)}:1`)
   })
 }
+
+// With the ring at full strength, what is in the button has to say that it can't be used.
+
+const half = (colour: string, share = 50) => `color-mix(in srgb, ${colour} ${share}%, transparent)`
+
+/** A button that shows the focus ring. */
+function focused(
+  classes: string[],
+  attributes: Record<string, string> = { 'aria-disabled': 'true' },
+): Button {
+  return { classes, attributes, states: ['focus-visible', 'focus'] }
+}
+
+const ground = (button: Button) => winning(button, 'background-color', 'background')
+const edge = (button: Button) => winning(button, 'border-color', 'border')
+const words = (button: Button) => winning(button, '-webkit-text-fill-color')
+
+test('the words and icon of a focused aria-disabled button are dimmed', () => {
+  for (const classes of [[], ['quiet-button'], ['icon-button'], ['icon-button', 'chip-button']]) {
+    assert.equal(words(focused(classes)), half('currentcolor'))
+  }
+  // A child is no button by itself, so its rule is looked for as it is written.
+  const icon = rules.find((r) => r.selector.endsWith(':focus-visible > svg'))
+  assert.equal(icon?.selector, "button[aria-disabled='true']:not([data-busy]):focus-visible > svg")
+  assert.equal(icon.declarations.get('opacity'), '0.5')
+})
+
+test('the ground and edge of a focused aria-disabled button are dimmed, those it has', () => {
+  assert.equal(ground(focused([])), half('var(--button-bg)'))
+  assert.equal(edge(focused([])), half('var(--button-border)'))
+  for (const classes of [['quiet-button'], ['icon-button']]) {
+    assert.equal(ground(focused(classes)), 'transparent')
+    assert.match(edge(focused(classes)) ?? '', /transparent$/)
+    assert.doesNotMatch(edge(focused(classes)) ?? '', /color-mix/)
+  }
+  for (const classes of [[], ['icon-button']]) {
+    const primary = focused(classes, { 'aria-disabled': 'true', 'data-variant': 'primary' })
+    assert.equal(ground(primary), 'var(--primary-bg-dimmed) border-box')
+  }
+  const chip = ['icon-button', 'chip-button']
+  assert.equal(edge(focused(chip)), half('var(--raised-border)'))
+  const marked = { 'aria-disabled': 'true', 'data-marked': 'true' }
+  assert.equal(edge(focused(chip, marked)), half('var(--warning)'))
+})
+
+test('a busy button, and one that can be used, are not dimmed as they take the focus', () => {
+  for (const attributes of [{ 'aria-disabled': 'true', 'data-busy': 'true' }, {}] as Record<string, string>[]) {
+    const button = focused([], attributes)
+    assert.equal(words(button), undefined)
+    assert.equal(ground(button), 'var(--button-bg)')
+  }
+})
