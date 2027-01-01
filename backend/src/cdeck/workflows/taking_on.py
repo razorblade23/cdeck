@@ -15,6 +15,7 @@ no Run begins.
 Free functions that take `Runs`.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from sqlmodel import Session
@@ -98,9 +99,11 @@ def take_on(
     approved: approval.Approved | None,
     *,
     triage: bool,
+    save: Callable[[Session], None],
 ) -> None:
     """Take the Task on: move it, and every Task below it that is in Intake, to Later or Open,
-    and, unless `triage` is false, begin what `plan` gives. The move and the Run are one commit.
+    and, unless `triage` is false, begin what `plan` gives. The move and the Run are one commit,
+    which `save` makes, or refuses by raising. The Run's first step is started after it.
     `identity` is that of the Task you pressed, so that a later one given its id is left alone.
 
     Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it, and then
@@ -132,7 +135,7 @@ def take_on(
     for one in (task_id, *found.takes_along):
         tasks.place_task(db, get_task(db, one), "later")
     if not triage or found.workflow is None:
-        db.commit()
+        save(db)
         runs.changed()
         return
     task = get_task(db, task_id)
@@ -147,7 +150,7 @@ def take_on(
         **task_text.held_text(text),
         **run_fields(task, get_project(db, task.project_id)),
     )
-    runs.begin_approved(db, run, task)
+    runs.begin_approved(db, run, task, save=save)
 
 
 def _check_text(text: approval.TaskText, approved: approval.Approved | None) -> None:

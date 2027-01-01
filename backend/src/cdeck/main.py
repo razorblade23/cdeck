@@ -330,6 +330,7 @@ def create_app(
             cleanup_of_uploads(app, settings),
             run_observer(app, settings),
             pending_triggers(app),
+            app.state.take_ons.running(),  # last, so that it ends first
         ):
             yield
 
