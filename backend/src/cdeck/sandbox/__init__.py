@@ -9,9 +9,12 @@ imports only the standard library, so that the supervisor can load it by path af
 as it does an adapter (ADR-0019, ADR-0015).
 """
 
+import contextlib
 import json
 import os
 import shutil
+import signal
+import subprocess
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -32,6 +35,12 @@ FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # loopback, so a granted `IP:port` goes through the proxy. Setting it in the environment doesn't
 # survive: `srt` overwrites it.
 NARROW_NO_PROXY = 'NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1 exec "$@"'
+# Notes, in the file it is given, that the Sandbox has started, then runs the program. In a
+# subshell, as a file that can't be made would end `sh` itself.
+NOTE_START = '(: > "$1") 2>/dev/null; shift; exec "$@"'
+# How long `node` may take to say where it is. It answers at once, but a version manager's shim may
+# try to install a version first.
+NODE_SECONDS = 10.0
 # What `srt` needs on PATH, besides itself: ripgrep everywhere, and on Linux its sandbox's programs.
 REQUIRED_PROGRAMS = ("rg", *(("bwrap", "socat") if sys.platform.startswith("linux") else ()))
 # Files that the backend leaves empty in a directory it ran in when it is killed hard.
@@ -78,9 +87,15 @@ class Needs(NamedTuple):
 
 
 def needs_of(declared: dict[str, Any]) -> Needs:
-    """The needs an adapter declares: `read`, `write`, `domains`, `unix_sockets` and `env`."""
+    """The needs an adapter declares: `read`, `write`, `domains`, `unix_sockets`, `env` and `node`,
+    for an Agent that is a script of it: the directory it is found in and that of the real one are
+    then readable, if there is one. Raises `SandboxError` if `node` can't say where it is.
+    """
+    read = list(declared.get("read", []))
+    if declared.get("node") and (found := shutil.which("node")):
+        read += [os.path.dirname(found), os.path.dirname(_real_node(found))]
     return Needs(
-        read=tuple(declared.get("read", [])),
+        read=tuple(dict.fromkeys(read)),
         write=tuple(declared.get("write", [])),
         domains=tuple(declared.get("domains", [])),
         unix_sockets=bool(declared.get("unix_sockets")),
@@ -115,12 +130,13 @@ def wrap(
     caches: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """What to run a program with: `argv` to put before it, `cleanup_empty_files` and, for a
-    program with no `needs`, `env`. The backend's settings are written in `home`. `needs` is the
+    program with no `needs`, `env`, and for one with them `started_file`, which is there once the
+    Sandbox has started. The backend's settings are written in `home`. `needs` is the
     Agent's, for its process alone, and its environment is its adapter's, so none is given for
     it. `command_minutes` is how long a command of Claude Code may run, and `caches` names the
     variables that point into the program's private cache (of a step's Grants). Raises
     `SandboxError` if it can't be started: `srt`, `node` for it, or a program of
-    `REQUIRED_PROGRAMS` is missing.
+    `REQUIRED_PROGRAMS` is missing, or `node` can't be run.
     """
     srt = shutil.which("srt")
     if srt is None:
@@ -131,9 +147,7 @@ def wrap(
     script = os.path.realpath(srt)
     argv, package = [script], None
     if script.endswith(".js"):  # `node` of cdeck's own: the cleaned PATH may have none
-        node = shutil.which("node")
-        if node is None:
-            raise SandboxError("node, which runs srt, is not on cdeck's PATH.")
+        node = _node_for_srt()
         # Its helper that blocks unix sockets runs inside the sandbox, from its package.
         argv, package = [node, script], os.path.dirname(os.path.dirname(script))
     for program in REQUIRED_PROGRAMS:
@@ -143,6 +157,11 @@ def wrap(
     settings = _settings(reach, temporary, package, needs)
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
+    started_file = os.path.join(temporary, "sandbox-started")
+    inside: list[str] = []
+    if needs:
+        inside = ["env", *(f"{name}={value}" for name, value in needs.env)]
+        inside += ["/bin/sh", "-c", NOTE_START, "cdeck-started", started_file]
     spec: dict[str, Any] = {
         "argv": [
             *argv,
@@ -153,12 +172,14 @@ def wrap(
             "-c",
             NARROW_NO_PROXY,
             "cdeck-sandbox",
-            *(["env", *(f"{name}={value}" for name, value in needs.env)] if needs else []),
+            *inside,
         ],
         "cleanup_empty_files": _left_behind(reach),
     }
     if needs is None:
         spec["env"] = _environment(reach, temporary, command_minutes, caches or {})
+    else:
+        spec["started_file"] = started_file
     return spec
 
 
@@ -239,12 +260,10 @@ def with_servers(declared: dict[str, Any], servers: list[dict[str, Any]]) -> dic
         )
     script = os.path.realpath(srt)
     if script.endswith(".js"):
-        node = shutil.which("node")
-        if node is None:
-            raise SandboxError("node, which runs srt, is not on cdeck's PATH.")
+        node = _node_for_srt()
         read += [
             os.path.dirname(os.path.dirname(script)),
-            os.path.dirname(os.path.dirname(os.path.realpath(node))),
+            os.path.dirname(os.path.dirname(node)),
         ]
     else:
         read.append(script)
@@ -261,6 +280,62 @@ def with_servers(declared: dict[str, Any], servers: list[dict[str, Any]]) -> dic
         "domains": list(dict.fromkeys(domains)),
         "unix_sockets": bool(sockets),
     }
+
+
+def _node_for_srt() -> str:
+    """The real `node` to run `srt` with. Raises `SandboxError` if there is none, or it can't say
+    where it is.
+    """
+    found = shutil.which("node")
+    if found is None:
+        raise SandboxError("node, which runs srt, is not on cdeck's PATH.")
+    return _real_node(found)
+
+
+def _real_node(found: str) -> str:
+    """The program behind the `node` found on PATH, which may be a version manager's shim: it picks
+    a version by the directory or PATH it is run with, and finds none in a step's cleaned
+    environment. So it is asked here, in cdeck's own, which needs no knowledge of any version
+    manager. Links are followed, as the one on PATH may be where a nested `srt` can't see it.
+    """
+    try:
+        process = subprocess.Popen(
+            [found, "-p", "process.execPath"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="surrogateescape",  # a path need not be UTF-8
+            start_new_session=True,  # to end all it started, if it takes too long
+        )
+    except OSError as error:
+        raise _node_error(found, "can't be run", str(error)) from error
+    with process:
+        try:
+            out, err = process.communicate(timeout=NODE_SECONDS)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+            out = err = ""
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                out, err = process.communicate(timeout=1)
+            why = f"gave no answer in {NODE_SECONDS:g} seconds"
+            raise _node_error(found, why, err or out) from None
+    if process.returncode != 0:
+        raise _node_error(found, "can't be run", err or out)
+    lines = out.split("\n")
+    real = next((line for line in reversed(lines) if line.strip()), "")  # after what a shim says
+    if not os.path.isabs(real) or not os.access(real, os.X_OK):
+        raise _node_error(found, "didn't say where the real node is", err or out)
+    return os.path.realpath(real)
+
+
+def _node_error(found: str, why: str, printed: str) -> SandboxError:
+    said = printed.encode(errors="replace").decode().strip()[-500:]
+    return SandboxError(
+        f"The node on cdeck's PATH, {found}, {why}{f': {said}' if said else ''}\n"
+        "Put a real node on cdeck's PATH, ahead of any version manager's shim, and restart cdeck."
+    )
 
 
 class _Allowed(NamedTuple):

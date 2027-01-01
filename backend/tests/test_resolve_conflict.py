@@ -45,11 +45,24 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.github import Checks
-from cdeck.workflows.models import Attempt
+from cdeck.workflows import occupancy
+from cdeck.workflows.models import Attempt, StoppingAgent
 
 pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
 
 PLAIN = "    resolve: {}\n"
+
+
+def cancelled_and_stopped(client: TestClient, run_id: int) -> None:
+    """Cancel the Run and wait until its step has stopped, before which the Task takes no other."""
+    assert client.post(f"/api/runs/{run_id}/cancel").status_code == 200
+    deadline = time.monotonic() + 30
+    while True:
+        with Session(client.app.state.engine) as db:
+            if not any(occupancy.is_stopping(agent) for agent in db.exec(select(StoppingAgent))):
+                return
+        assert time.monotonic() < deadline, "The cancelled step did not stop"
+        time.sleep(0.02)
 
 
 def conflicting(scene: Resolving, block: str = VERIFIED, *resolving: dict, **more) -> str:
@@ -57,7 +70,7 @@ def conflicting(scene: Resolving, block: str = VERIFIED, *resolving: dict, **mor
     branch's commit.
     """
     scene.begin(block, *resolving, **more)
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, scene.run["id"])
     ours = scene.head
     scene.land({"a.txt": "theirs\n"})
     return ours
@@ -152,10 +165,10 @@ def test_the_settings_are_those_of_the_latest_run_that_has_a_resolve_block(
     """A later Run with no block is passed over, and the file may have changed since."""
     scene.begin(CHOSEN.replace("      grants: [web]\n", ""), resolves())
     ours = scene.head
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, scene.run["id"])
     write_workflow(workflows, "bare", flow(""))
     later = dispatched(scene.client, scene.task["id"], "bare")
-    assert scene.client.post(f"/api/runs/{later['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, later["id"])
     write_workflow(workflows, "flow", flow(""))
     scene.land({"a.txt": "theirs\n"})
     stand_in_claude.script(claude, **resolves())
@@ -190,10 +203,10 @@ def test_the_runs_grants_are_those_the_earlier_run_held(
 ) -> None:
     write_workflow(workflows, "granted", add_grants(flow(CHOSEN)))
     scene.begin(VERIFIED)
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, scene.run["id"])
     stand_in_claude.script(claude, **builds({"b.txt": "ours\n"}))
     granted = dispatched(scene.client, scene.task["id"], "granted")
-    assert scene.client.post(f"/api/runs/{granted['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, granted["id"])
     scene.land({"a.txt": "theirs\n"})
     stand_in_claude.script(claude, **resolves())
 
@@ -299,7 +312,7 @@ def test_uncommitted_and_untracked_files_are_refused(scene: Resolving, file: str
 
 def test_a_branch_with_no_conflict_is_refused(scene: Resolving) -> None:
     scene.begin()
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, scene.run["id"])
 
     assert assessment(scene)["resolve"] is None
     refused(scene, "no_conflict")
@@ -308,7 +321,7 @@ def test_a_branch_with_no_conflict_is_refused(scene: Resolving) -> None:
 @pytest.mark.parametrize("path", [".claude/settings.json", ".github/workflows/ci.yml"])
 def test_a_conflict_in_a_file_only_you_may_resolve_is_refused(scene: Resolving, path: str) -> None:
     scene.begin(base={path: "base\n"}, build={path: "ours\n"})
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, scene.run["id"])
     scene.land({path: "theirs\n"})
 
     not_offered(scene, "conflict_only_yours")
@@ -406,7 +419,7 @@ def test_cancel_during_a_round_puts_the_branch_back(scene: Resolving) -> None:
     ours = conflicting(scene, VERIFIED, resolves(wait_for=str(release)))
     run_id = at_work(scene)
 
-    assert scene.client.post(f"/api/runs/{run_id}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, run_id)
 
     def is_back() -> bool:
         scene.look()
@@ -485,13 +498,13 @@ def test_the_agent_is_told_what_the_tasks_own_work_did_not_what_resolving_did(
     schema = "    output: {type: object, properties: {summary: {type: string}}}\n"
     write_workflow(workflows, "summed", flow(PLAIN).replace("Build it.\n", "Build it.\n" + schema))
     scene.begin(PLAIN)
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, scene.run["id"])
     stand_in_claude.script(
         claude, **plays({"summary": "Wrote the opening."}, commit={"b.txt": "more\n"})
     )
     summed = dispatched(scene.client, scene.task["id"], "summed")
     settle(scene.client, summed["id"], "at_gate")
-    assert scene.client.post(f"/api/runs/{summed['id']}/cancel").status_code == 200
+    cancelled_and_stopped(scene.client, summed["id"])
     scene.land({"a.txt": "theirs\n"})
     stand_in_claude.script(claude, **resolves())
     assert resolved_run(scene)["state"] == "completed"

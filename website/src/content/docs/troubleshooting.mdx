@@ -94,6 +94,8 @@ Every Agent of a Run works in a Sandbox, and it couldn't start. For Verify comma
 
 If it names `rg` and typing `rg` works for you, yours may be a shell function that Claude Code made. The Sandbox needs the real program. On Debian or Ubuntu, `sudo apt install ripgrep` gets it.
 
+**"The node on cdeck's PATH" can't be run, or gave no answer.** A version manager such as mise or asdf puts a stand-in named `node` on your `PATH`, which picks the real one. Here it found none. Set a default version in your version manager, or start cdeck with the `bin` folder of a real Node first on `PATH`. Then retry the Run.
+
 **The programs are there, but `bwrap` fails.** Ubuntu 23.10 and later stop programs from making the namespaces that `bwrap` needs. Some releases come with a rule that allows it. If yours doesn't, run the setup wizard again and it offers to add one for `bwrap` alone, or [add it by hand](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md#checking-the-sandbox). Don't turn the protection off for the whole machine.
 
 Then check it without cdeck. This should print `ok`:
@@ -104,6 +106,14 @@ srt --settings /tmp/srt-check.json -- echo ok
 ```
 
 When it does, retry the Run. You can't run a Workflow's Agents without the Sandbox. Sessions don't use it.
+
+### "The step ran out of memory."
+
+A program the Step started, often a build or a test, needed more memory than there was. cdeck ended this Step only. What follows tells you which case you have.
+
+**"It reached its limit"**: the Step used more than one Step may, 8 GB unless you changed it. If your build needs that much, raise **Memory per step** in [Settings](/cdeck/settings/#the-settings-page), then retry. If it shouldn't, look in the Attempt's log for the last command. A test that never stops growing can be the cause, and a higher limit won't help.
+
+**"The whole machine had no memory left"**: everything that ran needed too much together. Close other programs or [run fewer Steps at once](/cdeck/settings/#how-much-runs-at-once), then retry.
 
 ### "npm: not found" or "node: not found" in a Verify command
 

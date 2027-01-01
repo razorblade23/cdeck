@@ -53,8 +53,11 @@ export function useContinueFreshBar(taskId: number | undefined): {
     if (isSecondTap(takenAt.current, now)) return
     takenAt.current = now
     setPressedOn(taskId)
-    // A Cancel leaves what the press before it was refused for.
-    if (act === 'cancel') return cancel.mutate()
+    // A Cancel leaves what the press before it on the same Task was refused for.
+    if (act === 'cancel') {
+      if (pressedOn !== taskId) press.reset()
+      return cancel.mutate()
+    }
     cancel.reset()
     press.reset()
     send.reset()
