@@ -225,6 +225,18 @@ button:not(.icon-button)[data-variant='danger'][aria-disabled='true']:focus-visi
   border-color: color-mix(in srgb, var(--warning) 22%, transparent);
 }
 
+/* Forced colours replace those, and have a colour of their own for what can't be used. */
+@media (forced-colors: active) {
+  button[aria-disabled='true']:not([data-busy]):focus-visible {
+    color: GrayText;
+    -webkit-text-fill-color: GrayText;
+  }
+
+  button[aria-disabled='true']:not([data-busy]):focus-visible > svg {
+    opacity: 1;
+  }
+}
+
 :where(:not(.xterm-helper-textarea)):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

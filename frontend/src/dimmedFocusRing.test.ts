@@ -207,6 +207,11 @@ test('the ground and edge of a focused aria-disabled button are dimmed, those it
   assert.equal(edge(focused(chip, marked)), half('var(--warning)'))
 })
 
+test('in forced colours, a focused aria-disabled button is in the colour for what is off', () => {
+  const block = /@media \(forced-colors: active\) \{\s*button\[aria-disabled='true'\][^{]*\{([^}]*)\}/
+  assert.match(block.exec(css)?.[1] ?? '', /-webkit-text-fill-color: GrayText;/)
+})
+
 test('a busy button, and one that can be used, are not dimmed as they take the focus', () => {
   for (const attributes of [{ 'aria-disabled': 'true', 'data-busy': 'true' }, {}] as Record<string, string>[]) {
     const button = focused([], attributes)
