@@ -74,7 +74,13 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun, style }: 
         setDialogOpen(false)
         if (started) setToTold(true)
         // Back to the button that opened it, as the dialog itself does not give the focus back.
-        else queueMicrotask(() => opener.current?.focus())
+        // A merge made elsewhere may have taken or disabled it: then to the line that says so.
+        else
+          queueMicrotask(() => {
+            const button = opener.current
+            if (button && !button.disabled) button.focus()
+            else told.current?.focus()
+          })
       }}
     />
   )
