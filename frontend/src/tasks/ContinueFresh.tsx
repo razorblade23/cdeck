@@ -27,7 +27,7 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   const cancel = useCancelContinueFresh(taskId)
   const send = useSendContinuationNote(taskId)
   const offer = useContinueFreshOffer().data
-  useForgetEndedRefusals(sessions, taskId, cancel, send)
+  useForgetEndedRefusals(sessions, taskId, press, cancel, send)
   const keptFocus = useFocusFromCancel()
   if (session && wasUnderWay !== isUnderWay(session)) setWasUnderWay(isUnderWay(session))
   // Sessions that can't be listed say nothing of whether this one has ended.

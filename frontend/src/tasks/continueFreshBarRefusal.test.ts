@@ -334,6 +334,73 @@ for (const { where, View, PRESS, CANCEL } of [inBar, inPanel]) {
 
     assert.equal(shown.alert(), CANCEL_REFUSED)
   })
+
+  test(`${where}, a refused press goes once the next Continue fresh has started`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    assert.equal(shown.alert(), PRESS_REFUSED)
+
+    // Started and cancelled on another page.
+    await shown.moveOn(writing)
+    assert.ok(shown.button(CANCEL), 'the next one is under way')
+    const whileUnderWay = shown.alert()
+    await shown.moveOn(cancelled)
+    assert.ok(shown.button(PRESS), 'Continue fresh is offered')
+    const onceCancelled = shown.alert()
+
+    assert.deepEqual(
+      { whileUnderWay, onceCancelled },
+      { whileUnderWay: undefined, onceCancelled: undefined },
+    )
+  })
+
+  // cdeck lists one as under way while it types the prompt, and refuses the press if that fails.
+  test(`${where}, a refused press stays though it was listed as under way itself`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    await shown.moveOn(writing)
+
+    await answer()
+    assert.equal(shown.alert(), PRESS_REFUSED)
+    await shown.moveOn(null)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+}
+
+for (const { where, View, PRESS } of [inBar, inPanel]) {
+  test(`${where}, a refused press outlasts a list of Sessions that can't be read`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    // Its own, still listed as the refusal arrives.
+    await shown.moveOn(writing)
+    await answer()
+
+    await shown.list(false)
+    await shown.list(true)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+
+  test(`${where}, a second refused press stays though it was listed as under way`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    // Past the double tap, which the bar takes for nothing.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    await shown.moveOn(writing)
+
+    await answer()
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
 }
 
 // Only the bar is switched from Task to Task: the panel is keyed by its Task.
@@ -366,6 +433,19 @@ for (const [what, start, label, message] of [
     assert.notEqual(bar.alert(), message)
   })
 }
+
+test('a refused press is gone if the next started while the bar showed another Task', async (t) => {
+  const bar = await shownAt(Bar, null)
+  t.after(bar.leave)
+  await bar.press(inBar.PRESS)
+  assert.equal(bar.alert(), PRESS_REFUSED)
+  await bar.show(8)
+
+  await bar.moveOn(writing)
+  await bar.show(7)
+
+  assert.equal(bar.alert(), undefined)
+})
 
 for (const [how, accepted, message] of [
   ['that goes well', true, undefined],

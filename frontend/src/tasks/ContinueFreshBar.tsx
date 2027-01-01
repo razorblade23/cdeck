@@ -33,7 +33,7 @@ export function useContinueFreshBar(taskId: number | undefined): {
   const send = useSendContinuationNote(taskId ?? 0)
   // A refusal belongs to the Task it was pressed on, which the Focus view can switch from.
   const [pressedOn, setPressedOn] = useState<number>()
-  useForgetEndedRefusals(sessions, pressedOn, cancel, send)
+  useForgetEndedRefusals(sessions, pressedOn, press, cancel, send)
   const { full, shown } = continueFreshBar(session, setting)
   // A bar says nothing of a Session that has ended, so what was being written doesn't matter.
   const view = shown ? continueFreshView(session, false) : null
