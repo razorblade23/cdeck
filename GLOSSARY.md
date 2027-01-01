@@ -131,7 +131,7 @@ To move a Task out of Intake into Later, having read it. It begins the Project's
 _Avoid_: Accept (which is said of a Failed Run's changes), approve, promote (which turns an Idea into Tasks), admit
 
 **Taking on**:
-The state of a Task in Intake that you have taken on but that cdeck has not moved yet. It ends with the Task in Later, or Open under its Parent Task, or still in Intake with the reason.
+The state of a Task in Intake that you have taken on but that cdeck has not moved yet. It ends with the Task in Later, or Open under its Parent Task, or still in Intake, with the reason if it was refused.
 _Avoid_: preparing, pending, queued
 
 **Turn down**:

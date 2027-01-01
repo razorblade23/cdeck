@@ -33,15 +33,15 @@ The **Desk** has a section **Intake**, below everything else, with one line for 
 
 Press a Card to open the Task. You see its title, its text, the Issue's Comments and its Notes in full.
 
-When you open Intake, cdeck reads the texts of its Issues from GitHub in the background. So a Task with an Issue usually shows its text at once, and you can press **Take on** straight away. cdeck checks GitHub for newer text meanwhile, and offers **Read the new text** if there is any. If it can't reach GitHub, it says that the text could not be checked. A press of **Take on** always compares with GitHub first.
+A Task with an Issue usually shows that text at once, because cdeck reads it from GitHub in the background when you open Intake. It keeps what it read, so a Task you open again is there at once too. cdeck then checks GitHub for newer text while you read:
+
+- If the text has changed, you see the new one, and the buttons are off until you press **Read the new text**.
+- If the Issue has been closed, **Take on** is off and cdeck says why.
+- If GitHub can't be read, the text stays usable, with a line that it could not be checked.
 
 <Shot src={opened} alt="An opened Task from Intake: The shopping list loses ticks when the phone sleeps, from issue #41. Above the buttons Take on and Turn down it says that Take on begins triage." caption="Above the buttons, cdeck says what a press will begin." />
 
-**Take on** moves the Task to the bottom of **Later** and begins your Project's [Triage](/cdeck/workflows/triage/). The press approves the text you have in front of you. If the text has changed in the meantime, nothing happens: read it again with **Read the new text**.
-
-The Task closes at once, and you are back in Intake at its Card, so you can go on to the next one. The Card says **Taking on…** until the Task has moved. If it can't be taken on, the Card says **Not taken on:** and why.
-
-If cdeck's database is busy, the Card keeps saying **Taking on…** while cdeck tries again, for about 2 minutes. After that the Task stays in Intake with the reason on its Card, and you can press **Take on** again.
+**Take on** moves the Task to the bottom of **Later**, or makes a Child Task **Open** under its Parent Task, and begins your Project's [Triage](/cdeck/workflows/triage/). The press approves the text you have in front of you. cdeck reads the Issue once more first, and if the text has changed, the Task stays in Intake. The arrow beside it has **Take on without Triage**, which moves the Task and begins nothing.
 
 What begins depends on the Task:
 
@@ -54,9 +54,15 @@ What begins depends on the Task:
 
 If the Task is Blocked, the Run waits in the Queue. If your Project has no Triage Workflow that can run, the Task is still taken on, and cdeck says above the buttons why no Run will begin. It also warns you there if the Run may merge its Pull request without you.
 
-The arrow beside **Take on** has **Take on without Triage**, which moves the Task and begins nothing.
+## Take on the next one
 
-You don't have to wait for one Task before you take on the next. Until it has moved, the Task says **Taking on…**, and so do the Child Tasks taken on with it. You can't turn them down meanwhile.
+You don't wait for a Task to move. The press is answered at once, the Task closes and you are back in Intake at its Card, while cdeck does the work in the background.
+
+The Card says **Taking on…** until the Task has moved out of Intake, with its Run if it begins one. cdeck works on up to 4 Tasks at a time, and the others wait for their turn. A Child Task taken on with its Parent Task says it too. Meanwhile you can't turn these Tasks down.
+
+If cdeck can't take the Task on, its Card says **Not taken on:** and why. The Task has not moved, no Run has begun, and you can press **Take on** again. No [Notification](/cdeck/notifications/) is sent, so look at Intake. [Troubleshooting](/cdeck/troubleshooting/#not-taken-on) says what to do for each reason.
+
+If cdeck is restarted while a Card says **Taking on…**, the Task is in Intake afterwards as it was before your press.
 
 ## Let a Track start by itself
 

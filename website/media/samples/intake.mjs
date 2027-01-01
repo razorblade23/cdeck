@@ -37,8 +37,10 @@ if (/issue\\(number: \\d+\\) \\{\\s*comments/.test(query))
 else if (query.includes('issues(states: OPEN'))
   repository.issues = { pageInfo: { hasNextPage: false }, nodes: Object.entries(ISSUES).map(node) }
 else
-  for (const [, alias, number] of query.matchAll(/(i\\d+): issue\\(number: (\\d+)\\)/g)) {
-    repository[alias] = query.includes('parent {') ? { parent: null, blockedBy: { totalCount: 0, nodes: [] } } : null
+  // \`issue\` is the alias of an opened Task's read of its one Issue; a Sync's are \`i41\` and so on.
+  for (const [, alias, number] of query.matchAll(/(issue|i\\d+): issue\\(number: (\\d+)\\)/g)) {
+    if (query.includes('parent {')) repository[alias] = { parent: null, blockedBy: { totalCount: 0, nodes: [] } }
+    else repository[alias] = ISSUES[number] ? { ...node([number, ISSUES[number]]), state: 'OPEN' } : null
     if (!repository[alias])
       errors.push({ type: 'NOT_FOUND', path: ['repository', alias], message: 'Not found' })
   }
