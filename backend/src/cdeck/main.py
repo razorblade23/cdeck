@@ -31,7 +31,7 @@ from cdeck.board import (
 from cdeck.board.models import utcnow
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
-from cdeck.db import database_file, make_engine, run_migrations
+from cdeck.db import database_file, make_engine, run_checkpoints, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
@@ -189,6 +189,11 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
     return background_thread("sync-timer", run)
 
 
+def database_checkpoints(app: FastAPI) -> AbstractContextManager[None]:
+    """Copy the database's WAL into it while the app runs, off the requests that commit."""
+    return background_thread("database-checkpoints", partial(run_checkpoints, app.state.engine))
+
+
 def daily_backups(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Back up the database while the app runs, unless that is turned off or the database is not a
     file: at startup if the last backup is over a day old, and then as such a day passes.
@@ -329,6 +334,7 @@ def create_app(
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
             app.state.continue_freshes.running(),  # before the watch, so that it ends after it
+            database_checkpoints(app),
             daily_backups(app, settings),
             sync_timer(app, settings),
             session_watch(app, settings),

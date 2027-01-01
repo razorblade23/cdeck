@@ -95,6 +95,9 @@ def back_up(database_file: str, folder: Path, now: datetime, name: str | None = 
         target = sqlite3.connect(partial)
         try:
             source.backup(target)
+            # The copy says it is in WAL mode, as its source. Without that it is one whole file,
+            # with none of SQLite's side files, here and where you restore it to.
+            target.execute("PRAGMA journal_mode=DELETE")
         finally:
             target.close()
     except BaseException:

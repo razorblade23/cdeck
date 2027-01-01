@@ -14,6 +14,8 @@ frontend/dist/
 *.db
 *.db.bak
 *.db-journal
+*.db-wal
+*.db-shm
 .env
 
 # Editors / OS
