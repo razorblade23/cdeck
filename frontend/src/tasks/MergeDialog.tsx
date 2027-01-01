@@ -96,7 +96,9 @@ export function MergeDialog({ taskId, onClose }: Props) {
             assessment={assessment.data}
             waits={waits}
             looking={assessment.isFetching}
-            staleBecause={assessment.isError ? assessment.error.message : null}
+            staleBecause={
+              assessment.isError && !assessment.isFetching ? assessment.error.message : null
+            }
             onLookAgain={() => void assessment.refetch()}
             merging={merge.isPending}
             resolving={resolving.isPending}

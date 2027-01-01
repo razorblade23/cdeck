@@ -68,9 +68,9 @@ class Merges:
             found = self._by_task.get(task_id)
         return found is not None and found.state == "working"
 
-    def claim(self, task: Task) -> None:
-        """Claim the Task for a merge, in place of what an earlier one left. Refused while one is
-        working.
+    def claim(self, task: Task) -> Progress | None:
+        """Claim the Task for a merge, in place of what an earlier one left, which is returned.
+        Refused while one is working.
         """
         assert task.id is not None
         with self._changed:
@@ -80,6 +80,7 @@ class Merges:
             self._by_task[task.id] = Progress(
                 "working", task.created_at, task.left_done_at, time.monotonic()
             )
+        return found
 
     def update(self, task_id: int, **changes: Any) -> None:
         with self._changed:
@@ -87,10 +88,14 @@ class Merges:
                 self._by_task[task_id] = replace(found, **changes)
             self._changed.notify_all()
 
-    def release(self, task_id: int) -> None:
-        """Forget a claim whose press was refused."""
+    def release(self, task_id: int, earlier: Progress | None = None) -> None:
+        """Give up a claim whose press was refused. What an earlier merge left of a Task it did
+        not finish is kept; an earlier failure goes.
+        """
         with self._changed:
             self._by_task.pop(task_id, None)
+            if earlier is not None and earlier.state == "merged":
+                self._by_task[task_id] = earlier
             self._changed.notify_all()
 
     def wait_until_idle(self, timeout: float) -> bool:

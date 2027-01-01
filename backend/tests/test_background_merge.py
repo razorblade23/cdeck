@@ -223,6 +223,37 @@ def test_a_refusal_at_once_leaves_no_claim_and_the_next_press_merges(
     assert press(client, task["id"]).status_code == 200
 
 
+def test_the_progress_asks_neither_github_nor_git(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    task: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert press(client, task["id"]).status_code == 200
+    for fake in (git, github):
+        for name in dir(fake):
+            if not name.startswith("_") and callable(getattr(fake, name)):
+                monkeypatch.setattr(fake, name, _unasked)
+
+    assert progress(client, task["id"])["state"] == "merged"
+
+
+def _unasked(*arguments, **options):
+    raise AssertionError("asked")
+
+
+def test_a_refused_press_keeps_what_a_merge_left_of_an_unfinished_task(
+    client: TestClient, github: FakeGitHub, task: dict
+) -> None:
+    left = merged_but_not_read_back(client, github, task)
+    stale = {"expected_head": "old"}
+
+    refused(post(client, task["id"], stale), "branch_moved")
+
+    assert progress(client, task["id"])["result"] == left
+
+
 # --- no Run begins on a Task while its merge works -------------------------------------------
 
 

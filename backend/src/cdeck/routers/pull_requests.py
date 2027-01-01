@@ -252,7 +252,7 @@ def merge_task(
     where the Project has no GitHub repo, and answer at once: the merge is carried out after, and
     `/merge/progress` says how it goes. A refusal that can be told at once is the answer instead.
     """
-    background_merge.accept(
+    project_id = background_merge.accept(
         session,
         git,
         task_id,
@@ -281,8 +281,6 @@ def merge_task(
         runs.look()
         runs.begin_triggered(project_id)
 
-    project_id = get_task(session, task_id).project_id
-    session.commit()
     background.add_task(merge)
     changed()
     return _progress(session, task_id)

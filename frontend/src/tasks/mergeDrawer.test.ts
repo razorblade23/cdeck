@@ -485,3 +485,30 @@ test('after a reload the section shows a merge still working', async (t) => {
   assert.equal(disabled(shown.find('BUTTON', 'Finishing…')!), true)
   assert.match(shown.text(), /Finishing the Task…/)
 })
+
+for (const [after, how] of [
+  ['a refusal', 'refuse'],
+  ['a press made elsewhere', 'elsewhere'],
+] as const) {
+  test(`the read kept is thrown away after ${after}`, async (t) => {
+    const shown = await open(t)
+    if (how === 'refuse') {
+      await shown.openDrawer()
+      shown.server.merge = () =>
+        Promise.resolve(
+          Response.json({ reason: 'merge_in_progress', message: 'Wait.' }, { status: 409 }),
+        )
+      await press(shown.merge()!)
+      await press(shown.find('BUTTON', 'Cancel')!)
+    } else {
+      await shown.told(progress({ state: 'working' }))
+      shown.server.assessment = held().response
+      await shown.told(progress({ state: 'failed', message: 'No.' }))
+    }
+    shown.server.assessment = held().response
+
+    await shown.openDrawer()
+
+    assert.match(shown.text(), /Looking at the branch and asking GitHub…/)
+  })
+}

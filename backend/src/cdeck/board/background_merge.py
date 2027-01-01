@@ -19,6 +19,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.github import MERGE_METHODS, GitHub
 from cdeck.session_host import SessionHost
+from cdeck.workflows import occupancy
 
 logger = logging.getLogger(__name__)
 
@@ -32,20 +33,28 @@ def accept(
     method: str | None,
     expected_head: str,
     new_pull_request: bool,
-) -> None:
+) -> int:
     """Claim the Task for a merge, and refuse the press for what can be told at once: a merge
     already working, what the board says, a branch that moved, and a title or method that can't
-    be used. A refusal leaves no claim. Neither GitHub nor the assessment is asked.
+    be used. A refusal leaves no claim. Neither GitHub nor the assessment is asked. Returns the id
+    of the Task's Project.
     """
     lock_out_other_changes(db)
     merges = merge_progress.of(db.get_bind())
-    merges.claim(get_task(db, task_id))  # before anything is read of it, so no Run slips in
+    task = get_task(db, task_id)
+    project_id = task.project_id
+    # Claimed with changes locked out, before the merge is assessed, so no Run slips in. Not
+    # where a Run is unfinished: that one must go on, and the press is refused below.
+    claimed = task_id not in occupancy.unfinished_task_ids(db)
+    earlier = merges.claim(task) if claimed else None
     try:
         standing = pull_requests.read_standing(db, task_id)  # ends the transaction
         _check(git, task_id, standing, title, method, expected_head, new_pull_request)
     except BaseException:
-        merges.release(task_id)
+        if claimed:
+            merges.release(task_id, earlier)
         raise
+    return project_id
 
 
 def _check(
