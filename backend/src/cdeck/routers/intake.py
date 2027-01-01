@@ -5,7 +5,7 @@ only.
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from cdeck.board import blockers, finishing, task_lookup
+from cdeck.board import blockers, finishing, kept_issues, task_lookup
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.parent_rules import ChildrenAnswer
 from cdeck.board.projects import get_project
@@ -47,6 +47,8 @@ class TakeOnSheetRead(BaseModel):
     held_by: list[HeldBy]  # the Tasks a Run begun now would wait for; none if free
     # Whether that Workflow may merge the Task's branch without you, which the press then covers.
     merges_without_you: bool
+    # Whether the Issue and its Comments are as read before, and GitHub was not asked.
+    kept: bool
 
 
 class TakeOn(BaseModel):
@@ -69,13 +71,21 @@ class TurnDown(BaseModel):
 
 
 @router.get("/tasks/{task_id}/take-on", response_model=TakeOnSheetRead)
-def read_take_on(task_id: int, session: SessionDep, github: GitHubDep, runs: RunsDep):
+def read_take_on(
+    task_id: int,
+    session: SessionDep,
+    github: GitHubDep,
+    runs: RunsDep,
+    check: bool = False,
+):
     """Refused for a Task that can't be taken on by itself, and for a Linked Task whose Issue is
-    not open or can't be read.
+    not open or can't be read. A Linked Task's Issue and Comments are answered as read before if
+    they are kept (`kept`), and with `check` are read from GitHub again.
     """
+    since = kept_issues.of(session).mark()
     task = task_lookup.get_task(session, task_id)
     taking_on.check_in_intake(session, task)
-    text = task_text.read(session, github, task, by_number=True)
+    text, kept = task_text.read_in_intake(session, github, task, since, from_kept=not check)
     read = text.comments_read
     task = task_lookup.get_task(session, task_id)
     found = taking_on.plan(runs, session, task)
@@ -93,6 +103,7 @@ def read_take_on(task_id: int, session: SessionDep, github: GitHubDep, runs: Run
         merges_without_you=workflow is not None
         and workflow.document is not None
         and merges_without_you(project, workflow.document),
+        kept=kept,
     )
 
 

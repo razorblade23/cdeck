@@ -116,7 +116,11 @@ def read_issue(github: GitHub, repo: str, number: int, *, by_number: bool = Fals
 
     Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
     """
-    issue, comments = read_open_issue(github, repo, number, by_number=by_number)
+    return text_of(*read_open_issue(github, repo, number, by_number=by_number))
+
+
+def text_of(issue: Issue, comments: Comments) -> TaskText:
+    """An open Issue and its Comments, as read, as text to approve."""
     return TaskText(
         number=issue.number,
         url=issue.url,

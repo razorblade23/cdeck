@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 
 from sqlmodel import Session
 
-from cdeck.board import intake, tasks
+from cdeck.board import intake, kept_issues, tasks
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -106,11 +106,13 @@ def take_on(
     Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it, and then
     nothing has moved.
     """
+    since = kept_issues.of(db).mark()
     task = get_same_task(db, task_id, identity)
     check_in_intake(db, task)  # said before whatever is wrong with the text
     text = None
     if task.issue_number is not None:
-        text = task_text.read(db, github, task, by_number=True)
+        # Read anew, not waiting for a read begun before the press.
+        text, _ = task_text.read_in_intake(db, github, task, since, shared=False)
         _check_text(text, approved)
     if triage:
         runs.check_merges(db, task_id)  # git is asked before the write lock, not under it

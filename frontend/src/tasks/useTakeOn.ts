@@ -6,6 +6,7 @@ import { useProjects } from '../projects/api'
 import { SHEET_KEY, useAllWorkflows } from '../workflows/api'
 import { useComments, useNotes, type Comments, type Task } from './api'
 import { intakeHolder, readState, sameText, textKey } from './intake'
+import { keptTextQueries, uncheckedLine } from './keptText'
 import { commentsComeWithText, commentsOfTakeOn, issueNotOpen } from './takeOnComments'
 
 export type TakeOnSheet = components['schemas']['TakeOnSheetRead']
@@ -22,7 +23,8 @@ export type Outcome = { message: string }
  * (`comments`). It is read again when what cdeck holds of the Task changes, as live updates bring
  * it: not on every change, as for a Linked Task it asks GitHub. A text other than the one you were
  * shown leaves `state` `changed`, with the buttons off, until you say you have read it
- * (`readAgain`).
+ * (`readAgain`). Text cdeck kept is usable at once and checked against GitHub behind it
+ * (`keptText`).
  */
 export function useTakeOn(task: Task) {
   const queryClient = useQueryClient()
@@ -49,22 +51,23 @@ export function useTakeOn(task: Task) {
     project && [project.tracks, project.triage_workflow],
     workflows.data?.map((workflow) => [workflow.id, workflow.usable]),
   ])
-  const sheet = useQuery({
+  const queries = keptTextQueries<TakeOnSheet>({
+    client: queryClient,
     // Not under the boards' key: the text is not moved under you by every change.
-    queryKey: [SHEET_KEY, 'take-on', task.id, changes],
-    queryFn: () => apiGet<TakeOnSheet>(`/tasks/${task.id}/take-on`),
+    key: [SHEET_KEY, 'take-on', task.id, changes],
+    taskId: task.id,
+    get: apiGet<TakeOnSheet>,
+  })
+  const sheet = useQuery({
+    ...queries.sheet,
     enabled:
       own &&
       !notes.isPending &&
       project !== undefined &&
       !workflows.isPending,
     placeholderData: keepPreviousData,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
   })
+  const check = useQuery(queries.check(sheet))
 
   // The Comments of a Linked Task that can be taken on come with its text, from one reading.
   const [notOpen, setNotOpen] = useState(false)
@@ -94,7 +97,9 @@ export function useTakeOn(task: Task) {
   /** The text and the Comments once more, each from where it is read. */
   const readGitHubAgain = () => {
     if (inIntake && linked && !fromSheet) void alone.refetch()
-    void sheet.refetch()
+    // Kept text not yet checked is checked once more, and stays usable meanwhile.
+    const unverified = sheet.data?.kept && !sheet.isPlaceholderData && !sheet.error
+    void (unverified ? check.refetch() : sheet.refetch())
   }
 
   const takeOn = useMutation({
@@ -144,6 +149,8 @@ export function useTakeOn(task: Task) {
     commentsBefore: lastRead,
     sheet: own ? sheet.data : undefined,
     state,
+    /** That kept text could not be checked against GitHub. */
+    unchecked: own ? uncheckedLine(sheet, check) : null,
     /** Why the text to take the Task on by can't be read. */
     readError: own && !sheet.isFetching ? sheet.error : null,
     /** Turn down needs the text read, and no newer one waiting. */

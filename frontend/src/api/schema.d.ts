@@ -690,7 +690,8 @@ export interface paths {
         /**
          * Read Take On
          * @description Refused for a Task that can't be taken on by itself, and for a Linked Task whose Issue is
-         *     not open or can't be read.
+         *     not open or can't be read. A Linked Task's Issue and Comments are answered as read before if
+         *     they are kept (`kept`), and with `check` are read from GitHub again.
          */
         get: operations["read_take_on_api_tasks__task_id__take_on_get"];
         put?: never;
@@ -5509,6 +5510,8 @@ export interface components {
             held_by: components["schemas"]["HeldBy"][];
             /** Merges Without You */
             merges_without_you: boolean;
+            /** Kept */
+            kept: boolean;
         };
         /**
          * TakeOnState
@@ -7805,7 +7808,9 @@ export interface operations {
     };
     read_take_on_api_tasks__task_id__take_on_get: {
         parameters: {
-            query?: never;
+            query?: {
+                check?: boolean;
+            };
             header?: never;
             path: {
                 task_id: number;

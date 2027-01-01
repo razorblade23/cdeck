@@ -53,7 +53,9 @@ def test_reading_again_changes_the_text_and_the_comments_together(
     shown(client, linked["id"])
     github.comment(REPO, 2, "Also that.")
 
-    again = shown(client, linked["id"])
+    response = client.get(f"/api/tasks/{linked['id']}/take-on?check=true")
+    assert response.status_code == 200, response.text
+    again = response.json()
 
     assert again["approved"]["comments"][-1]["text"] == "Also that."
     assert again["comments"]["comments"][-1]["text"] == "Also that."

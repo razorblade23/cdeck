@@ -26,10 +26,19 @@ you only: an Agent is refused with `agent_forbidden`. A Task that is not in Inta
 - `comments`: a Linked Task's [Comments](../comments.md#comments) as `GET /api/tasks/{id}/comments`
   gives them, with their times and `hidden_count`, from the same reading of GitHub as `approved`,
   which is where the Task panel gets them; null for a Local Task;
+- `kept`: whether the Issue and its Comments are as cdeck read them before, and GitHub was not
+  asked;
 - `workflow_id` and `workflow_name`: the Workflow that would begin, or null with `no_run_reason`
   saying why none will;
 - `takes_along`: the numbers of the Tasks below it that are taken on with it;
 - `held_by`: the Tasks a Run would wait for, and `merges_without_you` as on the Dispatch sheet.
+
+cdeck [keeps in memory](../comments.md#comments) the Issue and Comments of a Linked Task in Intake
+as it last read them, so that a later reading is answered at once. The Notes are never kept. With
+`?check=true` GitHub is read again, which is what the Task panel asks for behind a kept text, and
+what it reads takes the kept text's place. If GitHub can't be read (`github_unreadable`) the kept
+text stays; an Issue found closed (`issue_not_open`) keeps none. Requests at the same time for one
+Issue share one read of GitHub.
 
 `POST /api/tasks/{id}/take-on` takes that text as `approved`, and `triage` (false for **Take on
 without Triage**). It is answered at once, with status 202 and `take_on`, what the Task now says of
@@ -78,6 +87,9 @@ Until it has moved, the Task stays in Intake, and wherever it is read for a page
 | `project_archived` | its Project was archived; it says so once the Project is unarchived |
 | `database_busy` | cdeck's database was busy |
 | `take_on_failed` | something unexpected, which cdeck logs: try again |
+
+A Take on never goes by kept text: it reads GitHub again, and what it reads is kept, so that after
+`issue_changed` the Task opens with the new text at once.
 
 Another rule that stops the move or the Run says its own reason. A Task that is gone, or no longer
 in Intake, when its turn comes says nothing. All of this is kept in memory only: after a restart, a
