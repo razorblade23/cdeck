@@ -16,6 +16,7 @@ Free functions that take `Runs`.
 """
 
 from dataclasses import dataclass, replace
+from datetime import datetime
 
 from sqlmodel import Session
 
@@ -24,7 +25,7 @@ from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.routing import HUMAN
-from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task
+from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
 from cdeck.board.task_tree import TaskTree
 from cdeck.board.track_workflow import resolve, routed, run_fields
 from cdeck.db import lock_out_other_changes
@@ -32,6 +33,22 @@ from cdeck.github import GitHub
 from cdeck.workflows import approval, files, task_text
 from cdeck.workflows.models import Run
 from cdeck.workflows.runs import Runs
+
+# A Task as it is while it stays in Intake: which Task it is, and when it last left Done. One that
+# is finished and comes back has another, and what was pressed or said before is not about it.
+Stay = tuple[TaskIdentity, datetime | None]
+
+
+def stay_of(task: Task) -> Stay:
+    return (identity_of(task), task.left_done_at)
+
+
+def _get_pressed(db: Session, task_id: int, stay: Stay) -> Task:
+    """The Task you pressed, refusing one that has left Intake since, also if it came back."""
+    task = get_same_task(db, task_id, stay[0])
+    if stay_of(task) != stay:
+        raise intake.not_in_intake(task)
+    return task
 
 
 @dataclass(frozen=True)
@@ -94,19 +111,20 @@ def take_on(
     db: Session,
     github: GitHub,
     task_id: int,
-    identity: TaskIdentity,
+    stay: Stay,
     approved: approval.Approved | None,
     *,
     triage: bool,
 ) -> None:
     """Take the Task on: move it, and every Task below it that is in Intake, to Later or Open,
     and, unless `triage` is false, begin what `plan` gives. The move and the Run are one commit.
-    `identity` is that of the Task you pressed, so that a later one given its id is left alone.
+    `stay` is that of the Task you pressed, so that one that left Intake and came back, or a later
+    one given its id, is left alone.
 
     Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it, and then
     nothing has moved.
     """
-    task = get_same_task(db, task_id, identity)
+    task = _get_pressed(db, task_id, stay)
     check_in_intake(db, task)  # said before whatever is wrong with the text
     text = None
     if task.issue_number is not None:
@@ -116,7 +134,7 @@ def take_on(
         runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
 
     lock_out_other_changes(db)
-    task = get_same_task(db, task_id, identity)
+    task = _get_pressed(db, task_id, stay)
     ensure_not_archived(get_project(db, task.project_id))
     check_in_intake(db, task)
     if task.issue_number != (text.number if text else None):

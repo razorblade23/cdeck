@@ -10,6 +10,7 @@ from cdeck.board.caller_session import CallerSession
 from cdeck.board.parent_rules import ChildrenAnswer
 from cdeck.board.projects import get_project
 from cdeck.board.task_numbers import numbers_of
+from cdeck.db import lock_out_other_changes
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     ChangedDep,
@@ -124,8 +125,13 @@ def turn_down(
     git: GitDep,
     changed: ChangedDep,
     caller_session: CallerSession,
+    take_ons: TakeOnsDep,
 ):
-    """Finish a Task in Intake as `wontfix`. Nothing is written to GitHub."""
+    """Finish a Task in Intake as `wontfix`. Nothing is written to GitHub. Refused for a Task that
+    is being taken on, by itself or with its Parent Task (`already_taking_on`).
+    """
+    lock_out_other_changes(session)  # no Take on may move the Task from here on
+    take_ons.refuse_while_taking_on(session, task_id)
     finishing.turn_down(
         session,
         host,
