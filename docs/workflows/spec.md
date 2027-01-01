@@ -1390,7 +1390,7 @@ The code is still the step's own, only the dependencies are shared, and the serv
 `--no-install-project` keeps the code of the checkout you ran it in out of the venv, and `--compile-bytecode` is there because the server can't write any.
 Run the command again whenever the lock file changes: until then every Run uses the old dependencies, one that changes the lock file itself included.
 
-The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
+The Agent's own Sandbox also lets it read the real `node` that runs the server's `srt`, the `srt` package and the real `rg`, as the nested `srt` needs them.
 The step's settings allow `mcp__<server>__*`, or, where the server has `tools:`, only `mcp__<server>__<tool>` for each tool listed: `tools:` narrows what the step may call, it does not stop the server from offering the others, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
 The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.
 A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. A Claude Code step that names servers waits up to two minutes for each to start (`MCP_TIMEOUT=120000` in Claude Code's environment, whose `init` message waits for a slow server instead of reporting it `pending`), so a server that installs its dependencies on every start still connects; a step with no server is left as it was.
@@ -1569,7 +1569,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   No single file that another program may replace is mounted writable: Claude Code saves its state by renaming a new file over the old one, which leaves the mount on a deleted file, and its sandbox then can't start any command of the step.
   A directory finds the new file by name.
   Elsewhere there are no such mounts, and `~/.claude.json` stays writable where it is.
-  For Codex it is its package (which holds the `vendor` directory its own sandbox runs) and the directory it is started from, where Node is, `~/.codex` (or `$CODEX_HOME`) writable, the one file of the Attempt's directory it writes its last message to, `chatgpt.com` and `api.openai.com`, and a private temporary directory (`TMPDIR`).
+  For Codex it is its package (which holds the `vendor` directory its own sandbox runs) and the directory it is started from, where Node is, the directory of the real `node` on cdeck's `PATH`, `~/.codex` (or `$CODEX_HOME`) writable, the one file of the Attempt's directory it writes its last message to, `chatgpt.com` and `api.openai.com`, and a private temporary directory (`TMPDIR`).
   Codex needs no Unix socket.
   The adapter declares them in its `needs` function (see the supervisor's contract in [ADR-0019](../adr/0019-agent-steps-run-through-a-supervisor-and-an-adapter.md)); its builder turns no Grant into a boundary, bar `unix_sockets` (next).
 - Claude Code's own sandbox stays on inside, with one fixed profile that names no Grant but `unix_sockets`: it hides `~/.claude`, `~/.claude.json` and `~/.codex` from the step's shell commands, so a command can't read the login, it lets the commands write the step's `cache` directory (`XDG_CACHE_HOME`), a path the adapter fixes, as well as where Claude Code's own defaults allow, it lets all network through to the Sandbox, whose allowlist alone decides, and it allows Unix sockets only when the step's Grants give `unix_sockets` (the Sandbox is always open to them for Claude Code, so this layer's filter is the one that refuses them otherwise).
@@ -1580,7 +1580,10 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   A Codex step's commands inherit the narrowed `NO_PROXY` and need not.
   Verify commands and MCP servers don't have to: cdeck narrows it for them.
 - `web_tools` stays the Agent's tool, and the Sandbox's network is still the Grants' `domains`: Claude Code's WebFetch reaches a domain only if the step grants it.
-- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it. A server that can't be contained or isn't connected is `mcp_unavailable` instead.
+- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it.
+  A `node` on cdeck's `PATH` that can't be run, or can't say within 10 seconds where the real program is (`process.execPath`), fails it the same way: the message names its path and what it printed, and says to put a real `node` on cdeck's `PATH`.
+  So does an `srt` that ends before the Agent in it starts, whatever it printed: the Sandbox notes its start in a file of the step's private temporary directory. An Agent that did start and then failed is `error_result`.
+  A server that can't be contained or isn't connected is `mcp_unavailable` instead.
   Nothing is checked at Dispatch.
   `srt` exits 0 for a child ended by SIGINT or SIGTERM, so the outcome is judged from the Agent's record, not its exit code.
 

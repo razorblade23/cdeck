@@ -196,19 +196,16 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
 def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any] | None:
     """What the Codex process needs, which no Grant can name, for cdeck's Sandbox to add to it
     alone (ADR-0057): its package and the directory its launcher is found in (a script, which
-    needs Node beside it), the login and state it writes, its API and its private temporary
-    directory, which the Sandbox would otherwise point at its own. Its own sandbox makes no
-    socket, but a step with MCP servers has their nested `srt` make bridge sockets. Never None,
-    as Codex has no Model step.
+    needs Node beside it), Node, which the Sandbox looks up, the login and state it writes, its
+    API and its private temporary directory, which the Sandbox would otherwise point at its own.
+    Its own sandbox makes no socket, but a step with MCP servers has their nested `srt` make bridge
+    sockets. Never None, as Codex has no Model step.
     """
     codex = shutil.which("codex")
     if codex is None:
         raise AdapterError("codex is not installed or not on cdeck's PATH.")
     package = Path(codex).resolve().parent.parent
     read = [str(package), os.path.dirname(codex)]
-    node = shutil.which("node")
-    if node:
-        read.append(os.path.dirname(node))
     # Where npm puts the `vendor` directory outside the package, which the sandbox of Codex runs.
     read += [v for v in _vendor_directories(codex) if not _inside(str(package), v)]
     if request.get("output_schema"):  # the file the builder wrote, which it reads
@@ -220,6 +217,7 @@ def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         "write": [home, os.path.join(attempt_directory, LAST_MESSAGE)],
         "domains": list(API_DOMAINS),
         "unix_sockets": bool(request.get("mcp_servers")),
+        "node": True,  # its launcher is a script
         "env": {"TMPDIR": temporary},
     }
 

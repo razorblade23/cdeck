@@ -70,11 +70,12 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
   process needs, which no Grant can name, for an adapter whose Agent runs whole in cdeck's
   Sandbox (ADR-0057). Its keys, all optional: `read` (paths: the Agent's program and what it
   reads), `write` (paths: its login and state), `domains` (its API), `unix_sockets` (true if its
-  own sandbox listens on a socket) and `env` (set on the program after the Sandbox, which
+  own sandbox listens on a socket), `node` (true if it is a script of Node, which the Sandbox then
+  finds and lets it read) and `env` (set on the program after the Sandbox, which
   overwrites `TMPDIR`). The supervisor puts the Sandbox, with the step's reach and these needs,
   before `build`'s argv. They go to this process alone, never a Verify command. None, or an
   adapter without it, runs the spec as it is (a Model step, ADR-0028). A Sandbox that can't start
-  fails the step as `sandbox_unavailable`.
+  fails the step as `sandbox_unavailable`, also one that ends before the Agent in it starts.
 - `TAKES_MCP_SERVERS`, optional: true for an adapter that starts the request's `mcp_servers`
   (ADR-0058). The supervisor then wraps each server's command in the Sandbox with its own Grants
   and puts the result in the server's `wrapped` (`argv`, and `env` for whoever starts it) before
@@ -339,7 +340,16 @@ def _wrapped(
             *spec.get("cleanup_empty_files", []),
             *wrapping["cleanup_empty_files"],
         ],
+        "started_file": wrapping["started_file"],
     }
+
+
+def _never_started(spec: dict[str, Any], lines: list[str]) -> bool:
+    """Whether the Sandbox ended before the Agent in it began: it notes its start in a file. What
+    the Agent printed counts as a start too, as its commands could remove the file.
+    """
+    started = spec.get("started_file")
+    return started is not None and not lines and not os.path.exists(started)
 
 
 def _signal_group(process: subprocess.Popen, number: int) -> None:
@@ -701,9 +711,10 @@ def _carry_out(
 
     exit_code = process.returncode
     _clean_up(spec)
+    lines = _read_lines(path("raw.jsonl"))
     try:
         outcome = adapter.judge(
-            _read_lines(path("raw.jsonl")),
+            lines,
             exit_code,
             ended_by,
             "\n".join(_read_lines(path("stderr.txt"))),
@@ -711,6 +722,8 @@ def _carry_out(
         )
     except Exception as error:
         outcome = _failed(f"The outcome could not be judged: {error}")
+    if outcome.get("reason") == "error_result" and _never_started(spec, lines):
+        outcome = {**outcome, "reason": "sandbox_unavailable"}
     status["exit_code"] = exit_code
     status["ended_at"] = _now()
     _write_json(path("status.json"), status)
