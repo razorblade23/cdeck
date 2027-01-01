@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Merge drawer is slow and blocks when checking Github ([#737](https://github.com/razorblade23/cdeck/pull/737))
 - Keyboard focus drops to the body when the Session list is briefly unreadable ([#736](https://github.com/razorblade23/cdeck/pull/736))
 - A step no longer fails because of a git pull or other Agents' branches ([#735](https://github.com/razorblade23/cdeck/pull/735))
 - Notes have Categories and can be marked Superseded, so Agents get only the ones they need ([#734](https://github.com/razorblade23/cdeck/pull/734))
