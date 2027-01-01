@@ -230,12 +230,10 @@ def test_a_task_with_an_assessment_starts_its_track_only_with_the_switch_on(
     if on:
         assert before["workflow_id"] == "small"
         assert answered["run"]["workflow_id"] == "small"
-        assert answered["no_run_reason"] is None
     else:
         assert before["workflow_id"] is None
         assert "Start when taken on is off for the small Track" in before["no_run_reason"]
         assert answered["run"] is None
-        assert answered["no_run_reason"] == before["no_run_reason"]
         assert runs_of(client, task["id"]) == []
 
 

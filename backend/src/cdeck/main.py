@@ -79,6 +79,7 @@ from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.notifications import RunNotifier
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
+from cdeck.workflows.take_ons import TakeOns
 
 logger = logging.getLogger(__name__)
 # How long a shutdown waits for a merge under way, well within the time systemd gives a stop.
@@ -342,6 +343,7 @@ def create_app(
             cleanup_of_uploads(app, settings),
             run_observer(app, settings),
             pending_triggers(app),
+            app.state.take_ons.running(),  # last, so that it ends first
         ):
             yield
             # A merge under way is let finish: the server stops waiting for its request after a
@@ -426,6 +428,12 @@ def create_app(
             ),
             project_id,
         ),
+    )
+    app.state.take_ons = TakeOns(
+        app.state.engine,
+        app.state.runs,
+        app.state.github,
+        lambda: app.state.changes.publish(),
     )
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.

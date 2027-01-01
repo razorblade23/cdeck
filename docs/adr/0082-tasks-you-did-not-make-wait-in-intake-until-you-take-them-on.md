@@ -8,9 +8,11 @@ Later is for Tasks you intend to do, but Sync put every new Issue there, a Run p
 
 **Only you take a Task out.**
 
-- **Take on** moves it to the bottom of Later and begins the Project's Triage Workflow, approved by your press for the text you had in view. If that text has changed since, nothing happens and you are shown the new text.
+- **Take on** moves it to the bottom of Later and begins the Project's Triage Workflow, approved by your press for the text you had in view. If that text has changed since, nothing moves.
 - **Take on without Triage** only moves it. Take on does the same, and says so, where the Project has no usable Triage Workflow.
 - **Turn down** moves it to Done with `wontfix`. Nothing is written to GitHub. Dismiss and Delete still remove a Task for good.
+
+**A Take on is answered at once and carried out in the background.** Reading a Linked Task's Issue from GitHub, and waiting for a busy database, take too long to hold you on one Task. Until it has moved, the Task stays in Intake, marked; the save of the move and its Run ends the mark, and what follows is the Run's. If it is refused, it stays there with the reason on its Card, and changed text is shown when you open it. The press is not saved first, because that save would wait for the same busy database, and losing it in a restart costs only another press.
 
 **A Track says whether it starts once its Task is taken on.** Each Track has a switch, **Start when taken on**, off by default. When the Triage that a Take on began sets the Assessment, the Track's Workflow begins if the switch is on. Otherwise the Task stays in Later, triaged, until you Dispatch it. `▷ Run`, Run Next and Triggers carry their Approval over as before, as there you asked for the work and not only for the Task.
 

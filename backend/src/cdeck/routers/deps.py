@@ -15,6 +15,7 @@ from cdeck.session_host import SessionHost
 from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.runs import Runs
+from cdeck.workflows.take_ons import TakeOns, note_seen
 
 
 def get_github(request: Request) -> GitHub:
@@ -67,9 +68,22 @@ def get_runs(request: Request) -> Runs:
     return request.app.state.runs
 
 
+def get_take_ons(request: Request) -> TakeOns:
+    return request.app.state.take_ons
+
+
+def get_request_session(
+    session: Annotated[Session, Depends(get_session)],
+    take_ons: Annotated[TakeOns, Depends(get_take_ons)],
+) -> Session:
+    """The request's database session, which first notes where each Take on stands."""
+    note_seen(session, take_ons)
+    return session
+
+
 # SessionDep is a database session; SessionHostDep runs the Sessions of the Agent, and
 # LauncherDep is that Agent's adapter for launching it.
-SessionDep = Annotated[Session, Depends(get_session)]
+SessionDep = Annotated[Session, Depends(get_request_session)]
 GitHubDep = Annotated[GitHub, Depends(get_github)]
 SessionHostDep = Annotated[SessionHost, Depends(get_session_host)]
 LauncherDep = Annotated[Launcher, Depends(get_launcher)]
@@ -78,6 +92,7 @@ GitDep = Annotated[Git, Depends(get_git)]
 ChangedDep = Annotated[Callable[[], object], Depends(get_changed)]
 PushSenderDep = Annotated[PushSender, Depends(get_push_sender)]
 RunsDep = Annotated[Runs, Depends(get_runs)]
+TakeOnsDep = Annotated[TakeOns, Depends(get_take_ons)]
 ContinueFreshesDep = Annotated[ContinueFreshes, Depends(get_continue_freshes)]
 WipLimitDep = Annotated[int, Depends(get_wip_limit)]
 DraftNotifierDep = Annotated[DraftNotifier, Depends(get_draft_notifier)]

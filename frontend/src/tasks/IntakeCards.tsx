@@ -7,6 +7,7 @@ import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import type { CardTask } from './api'
 import { CardLabels } from './LabelsSection'
 import { ParentCardPart } from './ParentCardPart'
+import { TakeOnLine } from './TakeOnLine'
 import { TaskNumber } from './TaskNumber'
 
 /** The id of the wide layout's Cards, which its button unfolds. */
@@ -90,6 +91,7 @@ function IntakeCard({
       </small>
       <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
       <div className="card-part card-runs">
+        <TakeOnLine task={task} />
         <CardTriggerNotes taskId={task.id} projectId={task.project_id} />
       </div>
       <CardLabels task={task} />

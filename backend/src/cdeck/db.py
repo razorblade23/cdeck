@@ -13,6 +13,8 @@ from sqlalchemy import Engine, event, make_url
 from sqlalchemy.pool import QueuePool, StaticPool
 from sqlmodel import Session, create_engine
 
+from cdeck import stopwatch
+
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
 # How long a write waits for the database's write lock before failing with "database is locked".
@@ -125,7 +127,8 @@ def lock_out_other_changes(session: Session) -> None:
     take the lock, or write, wait their turn. Call it before any read it protects, and never
     hold it while reading GitHub. A write that matches no row is enough to take the lock.
     """
-    session.connection().exec_driver_sql("UPDATE project SET id = id WHERE 0")
+    with stopwatch.spending(stopwatch.DATABASE):
+        session.connection().exec_driver_sql("UPDATE project SET id = id WHERE 0")
 
 
 def get_session(request: Request) -> Iterator[Session]:

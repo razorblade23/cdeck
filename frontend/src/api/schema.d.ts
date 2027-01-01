@@ -696,9 +696,12 @@ export interface paths {
         put?: never;
         /**
          * Take On
-         * @description Move a Task in Intake to Later, or to Open under its Parent Task, and begin what
-         *     `GET .../take-on` says, approved by this press. Text that changed since you were shown it
-         *     (`issue_changed`) or an Issue that is not open (`issue_not_open`) moves nothing.
+         * @description Accept the press, which approves what `GET .../take-on` says. The Task is then moved from
+         *     Intake to Later, or to Open under its Parent Task, and what follows is begun, in the
+         *     background: until then it says it is being taken on, and if it can't be, why not. Text that
+         *     changed since you were shown it (`issue_changed`) or an Issue that is not open
+         *     (`issue_not_open`) are such reasons. Refused at once: a Task not in Intake by itself, one
+         *     already being taken on (`already_taking_on`) and a missing approved text.
          */
         post: operations["take_on_api_tasks__task_id__take_on_post"];
         delete?: never;
@@ -2961,6 +2964,7 @@ export interface components {
             column: "intake" | "now" | "next" | "later" | "done";
             /** Latest Run State */
             latest_run_state: ("queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled") | null;
+            take_on?: components["schemas"]["TakeOnState"] | null;
         };
         /**
          * ClaimRead
@@ -4157,6 +4161,7 @@ export interface components {
             position: number;
             /** Taken On At */
             taken_on_at: string | null;
+            take_on?: components["schemas"]["TakeOnState"] | null;
             /** Finished At */
             finished_at: string | null;
             /** Source Idea Id */
@@ -5538,12 +5543,12 @@ export interface components {
              */
             triage: boolean;
         };
-        /** TakeOnRead */
+        /**
+         * TakeOnRead
+         * @description A Take on that was accepted, and is carried out from here on.
+         */
         TakeOnRead: {
-            task: components["schemas"]["TaskRead"];
-            run: components["schemas"]["RunRead"] | null;
-            /** No Run Reason */
-            no_run_reason: string | null;
+            take_on: components["schemas"]["TakeOnState"];
         };
         /**
          * TakeOnSheetRead
@@ -5563,6 +5568,21 @@ export interface components {
             held_by: components["schemas"]["HeldBy"][];
             /** Merges Without You */
             merges_without_you: boolean;
+        };
+        /**
+         * TakeOnState
+         * @description Where the Take on of a Task in Intake stands.
+         */
+        TakeOnState: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "taking_on" | "not_taken_on";
+            /** Reason */
+            reason?: string | null;
+            /** Message */
+            message?: string | null;
         };
         /**
          * TaskChoiceRead
@@ -5703,6 +5723,7 @@ export interface components {
             position: number;
             /** Taken On At */
             taken_on_at: string | null;
+            take_on?: components["schemas"]["TakeOnState"] | null;
             /** Finished At */
             finished_at: string | null;
             /** Source Idea Id */
@@ -7890,7 +7911,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

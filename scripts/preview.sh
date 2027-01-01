@@ -55,7 +55,8 @@
 #            $GHOST, of a deleted account), a finding's Task ($FINDING), an Agent's Task ($BY_AGENT),
 #            a Parent Task with Child Tasks ($SPEC, one of them $PART), a long title ($WORDY), and
 #            one Task in Later so the Board isn't bare. `issue_body N TEXT` then rewrites an Issue
-#            on the stand-in GitHub, and `issue_close N` closes it
+#            on the stand-in GitHub, and `issue_close N` closes it. `issue_slow N` has the next
+#            read of that Issue take 25 s, to see a Task that is being taken on
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -250,7 +251,7 @@ exec "$PY" "$S/gh.py" "\$@"
 GH
 chmod +x "$S/bin/gh"
 cat > "$S/gh.py" <<'PYTHON'
-import json, os, re, sys
+import json, os, re, sys, time
 
 fields = dict(argument.split("=", 1) for before, argument in zip(sys.argv, sys.argv[1:]) if before == "-f")
 if "graphql" not in sys.argv:
@@ -258,8 +259,14 @@ if "graphql" not in sys.argv:
     sys.exit()
 repo = f"{fields['owner']}/{fields['name']}"
 with open(os.environ["CDECK_PREVIEW_ISSUES"]) as file:
-    issues = json.load(file).get(repo, {})
+    repos = json.load(file)
+issues = repos.get(repo, {})
 query = fields["query"]
+for number in re.findall(r"issue\(number: (\d+)\)", query):
+    if issues.get(number, {}).pop("slow", None):
+        with open(os.environ["CDECK_PREVIEW_ISSUES"], "w") as file:
+            json.dump(repos, file)
+        time.sleep(25)
 
 
 def node(number):
@@ -276,6 +283,12 @@ if comments := re.search(r"issue\(number: (\d+)\) \{\s*comments", query):
     repository["issue"] = {"comments": {"totalCount": len(said), "pageInfo": {"hasNextPage": False}, "nodes": [
         {"author": {"login": who}, "createdAt": f"2026-01-0{day}T10:00:00Z", "lastEditedAt": None,
          "body": text, "isMinimized": False} for day, (who, text) in enumerate(said, 1)]}}
+elif one := re.search(r"\bissue: issue\(number: (\d+)\)", query):  # the one Issue of a Task
+    if issues[one[1]].get("closed"):
+        state = {"state": "CLOSED", "stateReason": "COMPLETED", "closedAt": "2026-01-09T10:00:00Z"}
+    else:
+        state = {"state": "OPEN"}
+    repository["issue"] = node(one[1]) | state
 elif "issues(states: OPEN" in query:
     repository["issues"] = {"pageInfo": {"hasNextPage": False},
                             "nodes": [node(n) for n, issue in issues.items() if not issue.get("closed")]}
@@ -1088,6 +1101,7 @@ intake_samples() {
 }
 issue_body() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" body "\$2"; }
 issue_close() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" closed yes; }
+issue_slow() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" slow yes; }
 SH
 cat > "$S/issue.py" <<'PYTHON'
 import json, sys

@@ -130,6 +130,10 @@ _Avoid_: Inbox (which holds Ideas), backlog, triage queue
 To move a Task out of Intake into Later, having read it. It begins the Project's Triage Workflow, unless you take it on without Triage, the Task has an Assessment already or it is a Parent Task.
 _Avoid_: Accept (which is said of a Failed Run's changes), approve, promote (which turns an Idea into Tasks), admit
 
+**Taking on**:
+The state of a Task in Intake that you have taken on but that cdeck has not moved yet. It ends with the Task in Later, or Open under its Parent Task, or still in Intake with the reason.
+_Avoid_: preparing, pending, queued
+
 **Turn down**:
 To move a Task from Intake to Done with `wontfix`.
 _Avoid_: Reject (which is said of a finding), Drop (of an Idea), Dismiss (which deletes a Linked Task)

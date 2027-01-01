@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { IconButton } from '../IconButton'
-import { openRun } from '../navigation'
 import { heldNote } from '../workflows/runSummary'
 import type { Task } from './api'
 import { FinishChildrenDialog } from './FinishChildrenDialog'
+import { intakeButtons } from './intake'
 import { refusalQuestion } from './refusals'
 import { RunsDialog } from './RunsDialog'
+import { TakeOnLine } from './TakeOnLine'
 import { namedTask, taskNumber } from './taskNumber'
 import type { Outcome, TakeOn, TakeOnSheet } from './useTakeOn'
 
@@ -21,10 +22,13 @@ export function IntakeActions({
   take,
   onOpenTask,
   onRead,
+  onTakenOn,
 }: {
   task: Task
   take: TakeOn
   onOpenTask: (taskId: number) => void
+  /** The press of Take on was accepted. */
+  onTakenOn: () => void
   /** Show the top of the text, which has changed. */
   onRead: () => void
 }) {
@@ -33,8 +37,9 @@ export function IntakeActions({
   const more = useRef<HTMLSpanElement>(null)
   const turnDownButton = useRef<HTMLButtonElement>(null)
   const pending = takeOn.isPending || turnDown.isPending
-  const canTakeOn = state === 'ready' && !pending
-  const canTurnDown = take.canTurnDown && !pending
+  const can = intakeButtons(task, { state, canTurnDown: take.canTurnDown, pending })
+  const canTakeOn = can.takeOn
+  const canTurnDown = can.turnDown
   const question = turnDown.error
     ? refusalQuestion(turnDown.error, (answer) => turnDown.mutate({ ...turnDown.variables, ...answer }))
     : null
@@ -42,7 +47,7 @@ export function IntakeActions({
 
   function press(triage: boolean) {
     if (!canTakeOn || !sheet) return
-    takeOn.mutate({ approved: sheet.approved, triage })
+    takeOn.mutate({ approved: sheet.approved, triage }, { onSuccess: onTakenOn })
   }
 
   function keep() {
@@ -76,7 +81,7 @@ export function IntakeActions({
       {error && state !== 'changed' && <p role="alert">{error.message}</p>}
       {state === 'changed' && (
         <div className="intake-changed">
-          {/* A refused Take on says why itself, and that nothing moved. */}
+          {/* A refused press says why itself. */}
           <p role="alert">
             {takeOn.error?.message ??
               'The text changed since you were shown it. Read it before you go on.'}
@@ -98,6 +103,7 @@ export function IntakeActions({
         </p>
       )}
       {own && sheet && <WhatFollows sheet={sheet} />}
+      <TakeOnLine task={task} />
       <div className="panel-actions">
         {own && (
           <>
@@ -202,11 +208,6 @@ export function IntakeOutcome({ outcome }: { outcome: Outcome }) {
       <p ref={said} role="status" tabIndex={-1}>
         {outcome.message}
       </p>
-      {outcome.runId !== null && (
-        <button type="button" onClick={() => openRun(outcome.runId!)}>
-          Open the Run
-        </button>
-      )}
     </div>
   )
 }

@@ -5,6 +5,7 @@ Most of these tests put a Task there themselves; what arrives there is in
 Workflow at all.
 """
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -466,7 +467,9 @@ def test_a_child_in_intake_does_not_hold_up_its_parents_finish(
         f"/api/tasks/{child['id']}/take-on",
         json={"approved": {"title": "child", "body": ""}, "triage": False},
     )
-    assert taken.status_code == 200, taken.text
+    assert taken.status_code == 202, taken.text
+    for thread in [t for t in threading.enumerate() if t.name == "take-on"]:
+        thread.join(20)
     assert child["id"] in [t["id"] for t in board(client, project["id"])["later"]]
 
 

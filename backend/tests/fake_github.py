@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Callable, Collection
 from dataclasses import asdict, fields, replace
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,25 @@ class _WatchedIssue:
         return getattr(self._issue, name)
 
 
+class Hold:
+    """Keeps reads waiting until it is released."""
+
+    TIME_LIMIT_SECONDS = 20
+
+    def __init__(self) -> None:
+        self.reached = threading.Event()  # set once a read is waiting here
+        self._released = threading.Event()
+
+    def release(self) -> None:
+        """Let the reads that wait go on, and those that come later."""
+        self._released.set()
+
+    def wait(self) -> None:
+        self.reached.set()
+        if not self._released.wait(self.TIME_LIMIT_SECONDS):
+            raise AssertionError("A held read of GitHub was never released.")
+
+
 class FakeGitHub:
     """An in-memory GitHub. A test changes it, then syncs over HTTP.
 
@@ -46,6 +66,11 @@ class FakeGitHub:
         self.comment_reads: list[tuple[str, int]] = []
         # The time limit each of those reads was given, in the same order.
         self.comment_time_limits: list[float | None] = []
+        # The Issues read one by one, and the repos whose open Issues were all read, each with
+        # the tracked numbers, in order.
+        self.issue_reads: list[tuple[str, int]] = []
+        self.snapshot_reads: list[tuple[str, tuple[int, ...]]] = []
+        self._issue_holds: dict[int | None, Hold] = {}  # by number; None holds every one
         # Set to make every read fail with this message.
         self.failure: str | None = None
         # Set to make only snapshots, which Syncs read, fail with this message.
@@ -204,12 +229,42 @@ class FakeGitHub:
         visible = tuple(comment for comment, hidden in found if not hidden)
         return Comments(visible, len(found) - len(visible))
 
-    def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
+    def hold_issue_reads(self, number: int | None = None) -> Hold:
+        """Keep every read of one Issue from now on waiting until the Hold is released, or only
+        those of the Issue with this number. What it then answers is what GitHub is like by then.
+        """
+        self._issue_holds[number] = Hold()
+        return self._issue_holds[number]
+
+    def issue(self, repo: str, number: int) -> Issue | None:
+        self.issue_reads.append((repo, number))
+        for hold in (self._issue_holds.get(number), self._issue_holds.get(None)):
+            if hold is not None:
+                hold.wait()
         if repo in self.crashes:
             raise self.crashes[repo]
-        # GitHub ignores capitalisation in a repo's name.
+        repo = self._named(repo)
+        found = self._open.get(repo, {}).get(number) or self._closed.get(repo, {}).get(number)
+        failure = self.failure
+        if failure is None and repo not in self._open:
+            failure = f"Could not resolve to a Repository with the name '{repo}'."
+        hook, self.during_fetch = self.during_fetch, None
+        if hook is not None:
+            hook()
+        if failure is not None:
+            raise GitHubError(failure)
+        return found
+
+    def _named(self, repo: str) -> str:
+        """The repo's name as it is kept here: GitHub ignores capitalisation in it."""
         names = {name.casefold(): name for name in self._open}
-        repo = names.get(repo.casefold(), repo)
+        return names.get(repo.casefold(), repo)
+
+    def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
+        self.snapshot_reads.append((repo, tuple(sorted(tracked))))
+        if repo in self.crashes:
+            raise self.crashes[repo]
+        repo = self._named(repo)
         failure = self.snapshot_failure or self.failure
         if failure is None and repo not in self._open:
             failure = f"Could not resolve to a Repository with the name '{repo}'."
