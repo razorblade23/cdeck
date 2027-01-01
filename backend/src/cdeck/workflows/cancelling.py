@@ -12,7 +12,6 @@ counts as stopping (see `occupancy`).
 """
 
 import contextlib
-import shutil
 from pathlib import Path
 
 from sqlmodel import Session, col, delete, select
@@ -169,8 +168,9 @@ def cancel_unfinished_runs(db: Session, task_id: int, by: str) -> None:
 def delete_runs(db: Session, task_id: int) -> None:
     """Cancel the Task's unfinished Run, and every unfinished Child Run that builds on one of its
     Runs, whatever state that had, and forget all its Runs, with the records of their Attempts
-    that no supervisor is still writing: one that was told to stop is left its directory. The
-    caller owns the transaction.
+    that no supervisor is still writing: one that was told to stop is left its directory. One
+    whose scope is still to be closed goes after a later look (`records.discard`). The caller
+    owns the transaction.
 
     A step of the Task that is still stopping goes on counting as running, though no longer of
     this Task, whose id a later one may be given.
@@ -197,9 +197,7 @@ def delete_runs(db: Session, task_id: int) -> None:
         for attempt in attempts:
             directory = Path(attempt.directory)
             if not records.supervisor_alive(attempt.supervisor_pid, directory):
-                # Before the record goes, as the path to it is in the record.
-                records.clean_up_after_supervisor(directory)
-                shutil.rmtree(directory, ignore_errors=True)
+                records.discard(directory)
         # Only if empty: it may hold the record of a deleted Run that had this id, whose
         # supervisor may still be writing it.
         with contextlib.suppress(OSError):

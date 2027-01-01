@@ -237,6 +237,7 @@ function MemoryPerStep() {
       description="The most memory one step of a Run may use, with all it starts. A step that needs more fails alone, and cdeck and other steps go on."
     >
       {setting.error && <p role="alert">Could not load the setting: {setting.error.message}</p>}
+      {setting.isPending && <p className="muted">Loading…</p>}
       {saved && (
         <div className="fields">
           {saved.problem && (

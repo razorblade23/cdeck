@@ -109,7 +109,7 @@ When it does, retry the Run. You can't run a Workflow's Agents without the Sandb
 
 A program the Step started, often a build or a test, needed more memory than there was. cdeck ended this Step only. What follows tells you which case you have.
 
-**"It reached its limit"**: the Step used more than one Step may, 8 GB unless you changed it. If your build needs that much, raise **Memory per step** in [Settings](/cdeck/settings/#the-settings-page), then retry. If it shouldn't, look in the Attempt's log for the last command. A test that never stops growing is a usual cause, and a higher limit won't help.
+**"It reached its limit"**: the Step used more than one Step may, 8 GB unless you changed it. If your build needs that much, raise **Memory per step** in [Settings](/cdeck/settings/#the-settings-page), then retry. If it shouldn't, look in the Attempt's log for the last command. A test that never stops growing can be the cause, and a higher limit won't help.
 
 **"The whole machine had no memory left"**: everything that ran needed too much together. Close other programs or [run fewer Steps at once](/cdeck/settings/#how-much-runs-at-once), then retry.
 

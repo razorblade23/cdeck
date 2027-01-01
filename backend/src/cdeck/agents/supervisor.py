@@ -109,6 +109,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import ModuleType
 from typing import Any, cast
@@ -171,16 +172,19 @@ def _enter_scope(
     step_scope: ModuleType, request_path: str, status_path: str, status: dict[str, Any]
 ) -> tuple[Any, int | None]:
     """Write the first status and move into a scope of its own. The scope, None if that can't be
-    done, and the limit that was wanted.
+    done, and the limit that was wanted. A scope that may exist all the same stays named in the
+    status, marked `scope_unsure`, for cdeck to close.
     """
     wanted = _wanted_limit(request_path, step_scope.DEFAULT_LIMIT)
     name = step_scope.new_name()
     status["scope"], status["memory_limit"] = name, wanted
     _write_json(status_path, status)  # before the scope is entered, so that cdeck can close it
-    scope = step_scope.enter(name, wanted)
-    if scope is None:
+    scope, unsure = step_scope.enter(name, wanted)
+    if unsure:
+        status["scope_unsure"] = True
+    elif scope is None:
         status["scope"] = None
-    else:
+    if scope is not None:
         _survive_out_of_memory(scope)
     limit = None if scope is None else scope.limit
     if scope is None or limit != wanted:
@@ -213,24 +217,32 @@ def _end_others(scope: Any) -> None:
         scope.end_others()
 
 
-def _write_outcome(path: str, outcome: dict[str, Any], scope: Any) -> None:
-    """Write how the Attempt ended: `out_of_memory` if the scope ran out of memory, whatever it
-    seemed to end of, unless the user cancelled it. Called once the step's processes have ended,
-    as the Agent may exit before the kill is seen.
+def _for_memory(
+    outcome: dict[str, Any],
+    scope: Any,
+    cancelled: bool,
+    failed: Callable[[str], dict[str, Any]],
+) -> dict[str, Any]:
+    """The outcome to write, given whether the scope ran out of memory. If it did, that is marked
+    as `ran_out_of_memory`, on which cdeck closes the scope, and the step failed for it, as
+    `failed` makes of the message, whatever it seemed to end of, unless the user cancelled it.
     """
     message = None if scope is None else scope.ran_out()
-    if message is not None:
-        if outcome.get("result") == "cancelled":
-            outcome = {**outcome, "scope_failed": True}  # which cdeck still has to close
-        else:
-            outcome = {
-                **outcome,
-                "result": "failed",
-                "reason": "out_of_memory",
-                "message": message,
-                "reset": None,
-            }
-    _write_json(path, outcome)
+    if message is None:
+        return outcome
+    return {**(outcome if cancelled else failed(message)), "ran_out_of_memory": True}
+
+
+def _write_outcome(path: str, outcome: dict[str, Any], scope: Any) -> None:
+    """Write how the Attempt ended. Called once the step's processes have ended, as the Agent may
+    exit before a kill for lack of memory is seen.
+    """
+
+    def failed(message: str) -> dict[str, Any]:
+        memory = {"result": "failed", "reason": "out_of_memory", "message": message, "reset": None}
+        return {**outcome, **memory}
+
+    _write_json(path, _for_memory(outcome, scope, outcome.get("result") == "cancelled", failed))
 
 
 def _sandbox(
@@ -840,12 +852,12 @@ def verify(directory: str, adapter_path: str) -> None:
 
 def _write_verify_outcome(path: str, outcome: dict[str, Any], scope: Any) -> None:
     """As `_write_outcome`, for the commands' outcome: `out_of_memory` holds the message."""
-    message = None if scope is None else scope.ran_out()
-    if message is not None:
-        if outcome.get("cancelled"):
-            outcome = {**outcome, "scope_failed": True}
-        else:
-            outcome = {"out_of_memory": message}
+    outcome = _for_memory(
+        outcome,
+        scope,
+        bool(outcome.get("cancelled")),
+        lambda message: {"out_of_memory": message},
+    )
     _write_json(path, {"format": FORMAT, **outcome})
 
 

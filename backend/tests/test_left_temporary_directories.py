@@ -158,10 +158,13 @@ def test_deleting_the_task_removes_the_directory_of_a_step_whose_supervisor_was_
     run, _ = running(client, claude, tmp_path, task["id"])
     temporary = killed(client, run)
 
+    directory = attempt_directory(run)
+
     deleted(client, task["id"])
 
     assert not temporary.exists()
-    assert not attempt_directory(run).exists()
+    client.app.state.runs.look()  # which closes the scope it left, where it had one, first
+    assert not directory.exists()
 
 
 def test_a_running_steps_directory_survives_looking_and_startup_and_the_step_succeeds(

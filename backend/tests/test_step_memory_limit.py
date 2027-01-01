@@ -42,6 +42,7 @@ from test_verify_steps import (
     stored,
     wait_for_goes,
 )
+from worktree_helpers import deleted
 
 from cdeck.agents import step_scope, supervisor
 from cdeck.agents.registry import CLAUDE_CODE
@@ -333,6 +334,189 @@ def test_a_killed_supervisors_scope_is_closed_with_all_it_left_running(
         assert step_of(get_run(client, run["id"]))["failure_reason"] == "interrupted"
 
 
+# --- when systemd can't be asked -----------------------------------------------------------------
+
+
+def unanswered(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """From here on, no call of systemd by cdeck itself is answered. The calls made."""
+    calls: list[list[str]] = []
+
+    def call(command: list[str]) -> step_scope.Reply:
+        calls.append(command)
+        return step_scope.Reply(timed_out=True)
+
+    monkeypatch.setattr(step_scope, "_call", call)
+    return calls
+
+
+def test_a_scope_that_could_not_be_asked_about_is_closed_once_it_can(
+    client: TestClient,
+    claude: Path,
+    tasks: list[int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    small_limit: None,
+) -> None:
+    hungry_judge(tmp_path, monkeypatch, client)
+    stand_in_claude.script(claude, **passes(claude))
+    run = dispatched(client, tasks[0], "triage")
+    directory = attempt_directory(run)
+    status = status_of(directory)
+    wait_until(lambda: not records.supervisor_alive(status["pid"], directory), seconds=30)
+
+    with monkeypatch.context() as silent:
+        unanswered(silent)
+        failed = finished(client, run["id"])
+    assert step_of(failed)["failure_reason"] == "interrupted"
+    assert not (directory / records.CLOSED_FILE).exists()
+    assert listed(status["scope"])
+
+    client.app.state.runs.look()
+
+    gone(status["scope"])
+    assert records.out_of_memory(directory) == SAID
+
+
+def test_deleting_a_task_asks_systemd_nothing_and_keeps_the_record_until_its_scope_is_closed(
+    client: TestClient,
+    claude: Path,
+    tasks: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    systemd: None,
+) -> None:
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    run = dispatched(client, tasks[0], "triage")
+    directory = attempt_directory(run)
+    status = status_of(directory)
+    os.kill(status["pid"], signal.SIGKILL)
+    wait_until(lambda: not records.supervisor_alive(status["pid"], directory), seconds=20)
+
+    with monkeypatch.context() as silent:
+        calls = unanswered(silent)
+        deleted(client, tasks[0])
+        assert calls == []
+        assert directory.is_dir()
+
+    client.app.state.runs.look()
+
+    gone(status["scope"])
+    assert not directory.exists()
+
+
+def test_an_ordinary_ended_attempt_asks_systemd_nothing(
+    client: TestClient, claude: Path, tasks: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand_in_claude.script(claude, **passes(claude))
+    calls = unanswered(monkeypatch)
+
+    run = dispatched(client, tasks[0], "triage")
+
+    assert finished(client, run["id"])["state"] == "completed"
+    assert calls == []
+
+
+def test_a_reply_lost_after_systemd_took_the_call_still_gives_the_step_its_scope(
+    systemd: None,
+) -> None:
+    script = f"""
+import importlib.util
+spec = importlib.util.spec_from_file_location("s", {step_scope.__file__!r})
+scopes = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(scopes)
+call = scopes._call
+
+def lose_the_reply(command):
+    reply = call(command)
+    return scopes.Reply(timed_out=True) if "StartTransientUnit" in command else reply
+
+scopes._call = lose_the_reply
+name = scopes.new_name()
+scope, left = scopes.enter(name, {LIMIT})
+print(name, scope is not None and scope.name == name and scope.limit == {LIMIT}, left)
+"""
+
+    done = subprocess.run(python(script), capture_output=True, text=True, timeout=30, check=True)
+
+    name, entered, left = done.stdout.split()
+    assert (entered, left) == ("True", "False")
+    gone(name)
+
+
+def test_a_scope_that_may_have_been_made_is_named_for_cdeck_to_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def stub():
+        spec = importlib.util.spec_from_file_location("stub_scope", step_scope.__file__)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.enter = lambda name, limit: (None, True)
+        module.problem = lambda: None
+        return module
+
+    monkeypatch.setattr(supervisor, "_load_step_scope", stub)
+    monkeypatch.setattr(signal, "signal", lambda *args: None)
+    directory = tmp_path / "attempt"
+    records.write_request(directory, {"argv": python("pass"), "limits": {"minutes": 1}})
+    supervisor.run(str(directory), str(ADAPTER))
+    asked: list[str] = []
+
+    def close(name: str, limit: int | None) -> step_scope.Closing:
+        asked.append(name)
+        return step_scope.Closing(done=True)
+
+    monkeypatch.setattr(step_scope, "close", close)
+    status = supervised_status(directory)
+
+    records.clean_up_after_supervisor(directory)
+
+    assert status["scope"] is not None and status["memory_limit"] is None
+    assert asked == [status["scope"]]
+
+
+# --- nothing is left behind ----------------------------------------------------------------------
+
+
+def test_commands_whose_supervisor_is_killed_leave_no_scope(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path, systemd: None
+) -> None:
+    acts(codex, commit={"new": "x"})
+    command = f"echo go >> {tmp_path}/goes; while [ ! -f {tmp_path}/gate ]; do sleep 0.05; done"
+    run = start(client, tmp_path, workflows, flow(command))
+    wait_for_goes(client, tmp_path, 1)
+    directory = Path(stored(client).directory)
+    status = status_of(directory, "verify-status.json")
+
+    os.kill(status["pid"], signal.SIGKILL)
+
+    assert step_of(finished(client, run["id"]))["failure_reason"] == "verify_unavailable"
+    gone(status["scope"])
+
+
+def test_a_step_cancelled_as_it_ran_out_of_memory_leaves_no_scope(
+    client: TestClient, claude: Path, tasks: list[int], tmp_path: Path, small_limit: None
+) -> None:
+    release = tmp_path / "release"
+    stand_in_claude.script(
+        claude,
+        **passes(claude, wait_for=str(release), eat=TWICE, ignore_sigint=True, ignore_sigterm=True),
+    )
+    run = dispatched(client, tasks[0], "triage")
+    wait_for_calls(claude, 1)
+    directory = attempt_directory(run)
+    status = status_of(directory)
+
+    assert client.post(f"/api/runs/{run['id']}/cancel").status_code == 200
+    release.touch()
+    wait_until(lambda: not records.supervisor_alive(status["pid"], directory), seconds=40)
+    outcome = records.read_json(directory, "outcome.json")
+    assert outcome is not None
+    assert (outcome["result"], outcome["ran_out_of_memory"]) == ("cancelled", True)
+    client.app.state.runs.look()
+
+    gone(status["scope"])
+
+
 # --- the supervisor alone ------------------------------------------------------------------------
 
 
@@ -436,7 +620,7 @@ def test_a_step_says_it_has_no_limit_where_the_machine_normally_can(
         assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        module.enter = lambda name, limit: scope
+        module.enter = lambda name, limit: (scope, False)
         module.problem = lambda: None
         return module
 

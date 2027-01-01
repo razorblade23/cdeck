@@ -71,7 +71,7 @@ def no_scope_for_this_process(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def without_scopes():
         module = load()
-        module.enter = lambda name, limit: None
+        module.enter = lambda name, limit: (None, False)
         module.problem = lambda: "Not in the test's own process."
         return module
 

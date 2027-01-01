@@ -86,15 +86,13 @@ def look(ctx: AgentSteps, attempt: Attempt) -> dict[str, Any] | None:
             (directory / STOP_FILE).touch()
         return None
     outcome = outcome or records.read_json(directory, OUTCOME_FILE)
+    records.clean_up_after_supervisor(directory)
     if outcome is None:
-        records.clean_up_after_supervisor(directory)
-        if message := records.out_of_memory(directory, verify=True):
+        if message := records.out_of_memory(directory, records.VERIFY):
             return {"out_of_memory": message}  # not to be started again, to run out again
         if not ours:
             return _START_AGAIN
         return {"unavailable": "The commands were interrupted."}
-    if "out_of_memory" in outcome:
-        records.clean_up_after_supervisor(directory)
     return _START_AGAIN if outcome.get("stopped") else outcome
 
 

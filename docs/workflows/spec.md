@@ -1543,7 +1543,8 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - The scope may use as much memory as [the setting](../sessions.md#memory-per-step) says, 8 GB by default, and no swap.
   The limit is for all processes the step starts together.
   They are in the group `work` of the scope, which has the limit; the supervisor is in the group `supervisor` beside it, so that it outlives them and can say what happened, and the whole scope may use 256 MB more.
-  It is in the Attempt's request (`memory_limit`, in bytes, null if turned off), so a change applies to Attempts that start afterwards, and Verify commands have the limit of their Attempt.
+  It is in the Attempt's request (`memory_limit`, in bytes, null if turned off), so a change applies to Attempts that start afterwards.
+  Verify commands have the limit of their Attempt, except when a Retry or an Accept runs them again, which takes the present setting.
 - If a process of the scope is killed for lack of memory, by the scope's limit or because the whole machine had none left, the Step fails as `out_of_memory`, even if the Agent itself went on.
   The message says which of the two it was, and where the setting is.
   A Cancel made before that wins.
@@ -1552,6 +1553,8 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   What the Agent had used until then is not known in that case.
 - When a step ends, whatever it ended by, everything left in its scope is killed, also a process that made a session of its own.
   If its supervisor was killed, cdeck ends the scope, at the same times as it removes the private directory.
+  Where systemd doesn't answer then, cdeck tries again at later looks, up to 100 times and again when it next starts; a Step that fails meanwhile doesn't say that memory was the cause.
+  The record of a deleted Task's Attempt stays until its scope is closed.
 - Without a systemd user manager that can limit memory (another init, a container, macOS, no user bus), a step runs as it would have without all this, with no limit, and Settings says so.
   A scope that can't be made never fails a step. If that happens where it normally works, the Attempt's log has a line about it.
 - systemd before 253 limits the memory too, but doesn't keep why a scope ended: a step whose supervisor was killed fails there as `interrupted`.

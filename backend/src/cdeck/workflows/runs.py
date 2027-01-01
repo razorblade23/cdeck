@@ -1349,6 +1349,7 @@ class Runs:
         """
         records.reap_children()
         records.retry_removals()
+        records.retry_closings()
         changed = False
         try:
             changed = self._release_stopped()
@@ -1486,14 +1487,12 @@ class Runs:
                 outcome = outcome or records.read_json(directory, "outcome.json")
                 # What its supervisor left, killed or out of memory, is cleaned up before the
                 # lock.
+                records.clean_up_after_supervisor(directory)
                 if outcome is None:
-                    records.clean_up_after_supervisor(directory)
                     message = records.out_of_memory(directory)
                     outcome = _INTERRUPTED
                     if message:
                         outcome = {**_INTERRUPTED, "reason": "out_of_memory", "message": message}
-                elif outcome.get("reason") == "out_of_memory" or outcome.get("scope_failed"):
-                    records.clean_up_after_supervisor(directory)
             lock_out_other_changes(db)
             self._forget_what_is_due()
             db.refresh(run)

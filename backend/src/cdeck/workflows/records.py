@@ -33,14 +33,38 @@ _unremoved: dict[Path, int] = {}
 REMOVAL_RETRIES = 100
 _unremoved_lock = threading.Lock()
 
-# What a supervisor of an Attempt and that of its Verify commands each leave: its status, its
-# outcome, and cdeck's own record that it has closed the scope the supervisor left.
+
+class Supervised(NamedTuple):
+    """The files of one kind of supervisor: its status, its outcome, and cdeck's own record that
+    it has closed the scope the supervisor left.
+    """
+
+    status: str
+    outcome: str
+    closed: str
+
+
 CLOSED_FILE = "scope-closed.json"
 VERIFY_CLOSED_FILE = "verify-scope-closed.json"
-_SUPERVISED = (
-    ("status.json", "outcome.json", CLOSED_FILE),
-    ("verify-status.json", "verify-outcome.json", VERIFY_CLOSED_FILE),
-)
+ATTEMPT = Supervised("status.json", "outcome.json", CLOSED_FILE)
+VERIFY = Supervised("verify-status.json", "verify-outcome.json", VERIFY_CLOSED_FILE)
+
+
+class _Unclosed(NamedTuple):
+    """A scope still to be closed, and how many more times to try."""
+
+    directory: Path
+    supervised: Supervised
+    limit: int | None
+    tries: int
+
+
+# Scopes to be closed at a later look, by name, and the records to remove once theirs are. The
+# lock is held only to read or change these, never while systemd is asked.
+_unclosed: dict[str, _Unclosed] = {}
+_to_discard: set[Path] = set()
+_unclosed_lock = threading.Lock()
+CLOSE_RETRIES = 100
 # Held to close a scope and record what was learnt, so that a second caller finds the record.
 _closing_lock = threading.Lock()
 
@@ -144,69 +168,162 @@ def supervisor_alive(pid: int | None, directory: Path) -> bool:
     return str(directory).encode() in command.split(b"\0")  # a whole argument of it
 
 
-def clean_up_after_supervisor(directory: Path) -> None:
-    """Clean up what the supervisors of this Attempt left, because they were killed or ran out of
-    memory: first close the scope, which ends what is still running in it, then remove the
-    temporary directory. Only what this Attempt's status files name. A failure is logged, not
-    raised, and a removal is tried again (see `retry_removals`).
+def clean_up_after_supervisor(directory: Path, *, ask: bool = True) -> bool:
+    """Clean up what the supervisors of this Attempt left, if anything: first close the scope of
+    one that was killed or ran out of memory, which ends what is still running in it, then remove
+    the temporary directory. Only what this Attempt's status files name. A failure is logged, not
+    raised, and tried again (see `retry_closings` and `retry_removals`). Systemd is asked nothing
+    after an ordinary end. Whether it answered what it was asked; without `ask`, a scope to close
+    is only noted for later.
     """
-    for status_name, outcome_name, closed_name in _SUPERVISED:
+    answered = True
+    for supervised in (ATTEMPT, VERIFY):
         try:
-            status = read_json(directory, status_name) or {}
-            pid = status.get("pid")
-            if not isinstance(pid, int):
-                continue
-            _close_left_scope(directory, status, pid, outcome_name, closed_name)
-            _remove_left_temporary_directory(directory, status, pid)
+            answered &= _close_left_scope(directory, supervised, ask and answered)
+            _remove_left_temporary_directory(directory, supervised)
         except Exception:
             logger.exception("Cleaning up after the supervisor of the step in %s", directory)
+    return answered
 
 
-def _close_left_scope(
-    directory: Path, status: dict[str, Any], pid: int, outcome_name: str, closed_name: str
-) -> None:
-    """Close the scope the status names, once, if the supervisor was killed, or if its outcome
-    says that the scope ran out of memory, after which systemd keeps it until asked. What memory
-    had to do with it is recorded, for whoever looks at the Attempt.
+def discard(directory: Path) -> None:
+    """Remove the record of an Attempt whose supervisor has gone, with what it left. Systemd is
+    asked nothing, as the caller may hold the write lock: a record that names a scope still to be
+    closed is kept until a later look has closed it.
     """
-    name = status.get("scope")
-    if not isinstance(name, str):
-        return
+    to_close = False
+    for supervised in (ATTEMPT, VERIFY):
+        try:
+            if (left := _left_scope(directory, supervised)) is not None:
+                to_close = True
+                _close_later(directory, supervised, *left)
+            _remove_left_temporary_directory(directory, supervised)
+        except Exception:
+            logger.exception("Cleaning up after the supervisor of the step in %s", directory)
+    if to_close:
+        with _unclosed_lock:
+            _to_discard.add(directory)
+    else:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def _left_scope(directory: Path, supervised: Supervised) -> tuple[str, int | None] | None:
+    """The scope these supervisors left for cdeck to close, and its limit: that of one that was
+    killed, or ran out of memory, after which systemd keeps it until asked, or could not tell
+    whether the scope was made. None if there is none.
+    """
+    status = read_json(directory, supervised.status) or {}
+    name, pid = status.get("scope"), status.get("pid")
+    if not isinstance(name, str) or not isinstance(pid, int):
+        return None
+    if (read_json(directory, supervised.closed) or {}).get("scope") == name:
+        return None
+    outcome = read_json(directory, supervised.outcome)
+    if outcome is None:
+        if supervisor_alive(pid, directory):
+            return None
+        outcome = read_json(directory, supervised.outcome)  # written as it ended
+    ordinary = not (status.get("scope_unsure") or (outcome or {}).get("ran_out_of_memory"))
+    if outcome is not None and ordinary:
+        return None
+    limit = status.get("memory_limit")
+    return name, limit if isinstance(limit, int) else None
+
+
+def _close_later(directory: Path, supervised: Supervised, name: str, limit: int | None) -> None:
+    with _unclosed_lock:
+        _unclosed.setdefault(name, _Unclosed(directory, supervised, limit, CLOSE_RETRIES))
+
+
+def _close_left_scope(directory: Path, supervised: Supervised, ask: bool) -> bool:
+    """Close the scope these supervisors left, if any, once. One that could not be closed, or
+    without `ask` was not tried, is left to `retry_closings`. Whether systemd answered.
+    """
     with _closing_lock:
-        if (read_json(directory, closed_name) or {}).get("scope") == name:
-            return
-        outcome = read_json(directory, outcome_name)
-        if outcome is None:
-            if supervisor_alive(pid, directory):
-                return
-            outcome = read_json(directory, outcome_name)  # written as it ended
-        if outcome is not None and not (
-            outcome.get("reason") == "out_of_memory"
-            or "out_of_memory" in outcome
-            or outcome.get("scope_failed")
-        ):
-            return
-        limit = status.get("memory_limit")
-        message = step_scope.close(name, limit if isinstance(limit, int) else None)
-        write_json(directory, closed_name, {"scope": name, "out_of_memory": message})
+        left = _left_scope(directory, supervised)
+        if left is None:
+            return True
+        name, limit = left
+        with _unclosed_lock:
+            if name in _unclosed:
+                return True  # tried at each look
+        closing = _close(directory, supervised, name, limit) if ask else None
+        if closing is None or not closing.done:
+            _close_later(directory, supervised, name, limit)
+        return closing is None or closing.answered
 
 
-def out_of_memory(directory: Path, *, verify: bool = False) -> str | None:
-    """What to tell the user if the scope that cdeck closed after the Attempt's supervisor, or
-    with `verify` its Verify commands', had run out of memory, else None.
+def _close(
+    directory: Path, supervised: Supervised, name: str, limit: int | None
+) -> step_scope.Closing:
+    """Close the scope, and once that is done, record what memory had to do with its end, for
+    whoever looks at the Attempt. `_closing_lock` is held.
     """
-    status_name, _, closed_name = _SUPERVISED[verify]
-    closed = read_json(directory, closed_name) or {}
-    if closed.get("scope") != (read_json(directory, status_name) or {}).get("scope"):
+    closing = step_scope.close(name, limit)
+    # Verify commands started again since have a status that names their own scope.
+    if closing.done and (read_json(directory, supervised.status) or {}).get("scope") == name:
+        record = {"scope": name, "out_of_memory": closing.message}
+        write_json(directory, supervised.closed, record)
+    return closing
+
+
+def retry_closings() -> None:
+    """Try again to close the scopes that could not be, and remove the records that waited for
+    that. Once systemd can't be asked, no more are tried this time, and each still loses a try.
+    """
+    with _closing_lock:
+        with _unclosed_lock:
+            waiting = list(_unclosed.items())
+        answered = True
+        for name, scope in waiting:
+            done = False
+            if answered:
+                try:
+                    closing = _close(scope.directory, scope.supervised, name, scope.limit)
+                    done, answered = closing.done, closing.answered
+                except Exception:
+                    logger.exception("Closing the scope %s", name)
+            with _unclosed_lock:
+                if not done and scope.tries > 1:
+                    _unclosed[name] = scope._replace(tries=scope.tries - 1)
+                    continue
+                del _unclosed[name]
+                if not done:
+                    _to_discard.discard(scope.directory)  # whose record then stays
+                    logger.warning("Could not close the scope %s, which a step left", name)
+    _discard_closed()
+
+
+def _discard_closed() -> None:
+    with _unclosed_lock:
+        held = {scope.directory for scope in _unclosed.values()}
+        closed = _to_discard - held
+        _to_discard.difference_update(closed)
+    for directory in closed:
+        shutil.rmtree(directory, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            directory.parent.rmdir()  # only if empty: the Run's
+
+
+def out_of_memory(directory: Path, supervised: Supervised = ATTEMPT) -> str | None:
+    """What to tell the user if the scope that cdeck closed after the Attempt's supervisor, or
+    that of `supervised`, had run out of memory, else None.
+    """
+    closed = read_json(directory, supervised.closed) or {}
+    if closed.get("scope") != (read_json(directory, supervised.status) or {}).get("scope"):
         return None
     return closed.get("out_of_memory")
 
 
-def _remove_left_temporary_directory(directory: Path, status: dict[str, Any], pid: int) -> None:
+def _remove_left_temporary_directory(directory: Path, supervised: Supervised) -> None:
     """Remove the temporary directory that the supervisor made and left, only if it is named as
     the supervisor names them and the supervisor is gone: never a path found by looking in the
     system's temporary directory, which other programs share.
     """
+    status = read_json(directory, supervised.status) or {}
+    pid = status.get("pid")
+    if not isinstance(pid, int):
+        return
     left = status.get("temporary_directory")
     if not isinstance(left, str):
         return
@@ -249,8 +366,9 @@ def clean_up_after_all_supervisors() -> None:
     except Exception:
         logger.exception("Listing the records of Attempts")
         return
+    asking = True  # not of a systemd that does not answer, for each of many records
     for directory in directories:
-        clean_up_after_supervisor(directory)
+        asking = clean_up_after_supervisor(directory, ask=asking) and asking
 
 
 def read_json(directory: Path, name: str) -> dict[str, Any] | None:

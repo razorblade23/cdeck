@@ -37,6 +37,25 @@ _MANAGER = (
 _WHERE = "The limit is in Settings, under Memory per step."
 
 
+class Reply(NamedTuple):
+    """How a call ended. All defaults: the program could not be run."""
+
+    printed: str | None = None  # what it printed, if it succeeded
+    refused: bool = False  # it ran, and said no
+    timed_out: bool = False  # no answer in time, so what was asked may yet be done
+
+
+class Closing(NamedTuple):
+    """What came of closing a scope. `done`: systemd answered, and it is gone or reset; if not,
+    try again. `answered` is False where systemd could not be asked. `message` is what to tell the
+    user if the scope had run out of memory.
+    """
+
+    done: bool
+    answered: bool = True
+    message: str | None = None
+
+
 class Scope(NamedTuple):
     """The scope this process is in. `limit` is in bytes, None where none is in force."""
 
@@ -81,9 +100,10 @@ def new_name() -> str:
     return f"cdeck-step-{uuid.uuid4().hex}.scope"
 
 
-def enter(name: str, limit: int | None) -> Scope | None:
+def enter(name: str, limit: int | None) -> tuple[Scope | None, bool]:
     """Move this process into a new scope of this name, with the memory limit in bytes, if any.
-    None if that can't be done, and the process then stays where it was.
+    None if that can't be done, and the process then stays where it was; the flag then says
+    whether the scope may exist all the same, for cdeck to close.
     """
     properties = [
         ["PIDs", "au", "1", str(os.getpid())],
@@ -94,45 +114,61 @@ def enter(name: str, limit: int | None) -> Scope | None:
         # Without swap of its own, or a step could go on far past the limit by filling that.
         properties += [["MemoryMax", "t", str(limit + HEADROOM)], ["MemorySwapMax", "t", "0"]]
     # `stop` has systemd end the scope's other processes after a kill, and keep why until asked.
-    # A systemd before 253 knows no such property of a scope, and refuses it.
+    # A systemd before 253 knows no such property of a scope, and refuses it. Only a refusal is
+    # tried again without: after any other failure the unit may exist.
     for policy in ([["OOMPolicy", "s", "stop"]], []):
         wanted = properties + policy
-        made = _call(
+        reply = _call(
             ["busctl", "--user", "call", *_MANAGER, "StartTransientUnit", "ssa(sv)a(sa(sv))"]
             + [name, "fail", str(len(wanted)), *(word for p in wanted for word in p), "0"]
         )
-        if made is not None:
+        if not reply.refused:
             break
-    else:
-        return None
-    deadline = time.monotonic() + MOVE_SECONDS
-    while (cgroup := _own_cgroup()) is None or cgroup.name != name:
-        if time.monotonic() >= deadline:
-            return None
-        time.sleep(0.005)
+    if reply.printed is None and not reply.timed_out:
+        return None, False  # nothing was made, so nothing is waited for
+    cgroup = _moved_to(name)
+    if cgroup is None:
+        # So that it can't be moved later. A stop would end this process if it had been moved, so
+        # look right before.
+        stopped = True
+        if (cgroup := _in_scope(name)) is None:
+            stopped = _systemctl("stop", name) is not None
+            cgroup = _in_scope(name)
+        if cgroup is None:
+            return None, not stopped
     limited = limit is not None and _is_limited(cgroup)
-    return Scope(name, cgroup, limit if limited else None, limited and _divide(cgroup, limit))
+    grouped = limited and _divide(cgroup, limit)
+    return Scope(name, cgroup, limit if limited else None, grouped), False
 
 
-def close(name: str, limit: int | None) -> str | None:
-    """End all that is left in a scope whose supervisor has gone, and have systemd forget it. What
-    to tell the user if it ran out of memory, else None, also if there is no such scope any more.
-    """
+def close(name: str, limit: int | None) -> Closing:
+    """End all that is left in a scope whose supervisor has gone, and have systemd forget it."""
     found = _properties(name)
+    if not found:
+        return Closing(False, answered=False)
     if found.get("LoadState") != "loaded":
-        return None
+        return Closing(True)
     kills, at_limit = 0, False
     if group := found.get("ControlGroup"):  # not yet empty, so systemd may not have noticed a kill
         kills, at_limit = _events(_CGROUPS / group.lstrip("/"))
     _systemctl("kill", "--signal=SIGKILL", name)
     _systemctl("stop", name)
-    found = _properties(name) or found
+    stopped = _properties(name)
+    if not stopped:
+        return Closing(False, answered=False)  # not reset, which would forget why it ended
+    if stopped.get("LoadState") == "loaded":
+        found = stopped
     _systemctl("reset-failed", name)
+    left = _properties(name)
+    if not left:
+        return Closing(False, answered=False)
+    if left.get("LoadState") == "loaded" and left.get("ActiveState") != "inactive":
+        return Closing(False)
     if not kills and found.get("Result") != "oom-kill":
-        return None
+        return Closing(True)
     peak = found.get("MemoryPeak", "")
     at_limit = at_limit or (limit is not None and peak.isdigit() and limit <= int(peak) < 2**64 - 1)
-    return _message(limit if at_limit else None)
+    return Closing(True, message=_message(limit if at_limit else None))
 
 
 def problem() -> str | None:
@@ -206,6 +242,22 @@ def _own_cgroup() -> Path | None:
     return None
 
 
+def _in_scope(name: str) -> Path | None:
+    """This process's cgroup, if it is the scope of this name."""
+    cgroup = _own_cgroup()
+    return cgroup if cgroup is not None and cgroup.name == name else None
+
+
+def _moved_to(name: str) -> Path | None:
+    """The scope's cgroup once systemd has moved this process into it, or None if it hasn't
+    within MOVE_SECONDS.
+    """
+    deadline = time.monotonic() + MOVE_SECONDS
+    while (cgroup := _in_scope(name)) is None and time.monotonic() < deadline:
+        time.sleep(0.005)
+    return cgroup
+
+
 def _is_limited(cgroup: Path) -> bool:
     try:
         return (cgroup / "memory.max").read_text().strip() != "max"
@@ -214,17 +266,16 @@ def _is_limited(cgroup: Path) -> bool:
 
 
 def _properties(name: str) -> dict[str, str]:
-    wanted = "--property=LoadState,Result,MemoryPeak,ControlGroup"
+    wanted = "--property=LoadState,ActiveState,Result,MemoryPeak,ControlGroup"
     shown = _systemctl("show", wanted, name) or ""
     return dict(line.split("=", 1) for line in shown.splitlines() if "=" in line)
 
 
 def _systemctl(*arguments: str) -> str | None:
-    return _call(["systemctl", "--user", *arguments])
+    return _call(["systemctl", "--user", *arguments]).printed
 
 
-def _call(command: list[str]) -> str | None:
-    """What the command printed, or None if it failed or can't be run."""
+def _call(command: list[str]) -> Reply:
     environment = dict(os.environ)
     # Where systemd puts it: cdeck may have been started without it, as by cron.
     environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
@@ -239,6 +290,8 @@ def _call(command: list[str]) -> str | None:
             timeout=CALL_SECONDS,
             check=False,
         )
+    except subprocess.TimeoutExpired:
+        return Reply(timed_out=True)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    return done.stdout if done.returncode == 0 else None
+        return Reply()
+    return Reply(done.stdout) if done.returncode == 0 else Reply(refused=True)
