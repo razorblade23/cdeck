@@ -276,6 +276,12 @@ if comments := re.search(r"issue\(number: (\d+)\) \{\s*comments", query):
     repository["issue"] = {"comments": {"totalCount": len(said), "pageInfo": {"hasNextPage": False}, "nodes": [
         {"author": {"login": who}, "createdAt": f"2026-01-0{day}T10:00:00Z", "lastEditedAt": None,
          "body": text, "isMinimized": False} for day, (who, text) in enumerate(said, 1)]}}
+elif one := re.search(r"\bissue: issue\(number: (\d+)\)", query):  # the one Issue of a Task
+    if issues[one[1]].get("closed"):
+        state = {"state": "CLOSED", "stateReason": "COMPLETED", "closedAt": "2026-01-09T10:00:00Z"}
+    else:
+        state = {"state": "OPEN"}
+    repository["issue"] = node(one[1]) | state
 elif "issues(states: OPEN" in query:
     repository["issues"] = {"pageInfo": {"hasNextPage": False},
                             "nodes": [node(n) for n, issue in issues.items() if not issue.get("closed")]}

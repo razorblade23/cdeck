@@ -94,9 +94,9 @@ def test_a_local_task_has_no_comments_and_asks_github_nothing(
 ) -> None:
     repository = tmp_path / "ledger"
     git.make_repository(repository)
-    project = make_project(client, repository, "ledger", github_repo=REPO)
-    sync(client, project["id"])
-    task = waiting(client, project)
+    ledger = make_project(client, repository, "ledger", github_repo=REPO)
+    sync(client, ledger["id"])
+    task = waiting(client, ledger)
     forget(github)
 
     assert shown(client, task["id"])["comments"] is None

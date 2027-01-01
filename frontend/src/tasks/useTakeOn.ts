@@ -6,7 +6,7 @@ import { useProjects } from '../projects/api'
 import { SHEET_KEY, useAllWorkflows } from '../workflows/api'
 import { useComments, useNotes, type Comments, type Task } from './api'
 import { intakeHolder, readState, sameText, takenMessage, textKey } from './intake'
-import { commentsOfTakeOn, issueNotOpen } from './takeOnComments'
+import { commentsComeWithText, commentsOfTakeOn, issueNotOpen } from './takeOnComments'
 
 export type TakeOnSheet = components['schemas']['TakeOnSheetRead']
 type TakenOn = components['schemas']['TakeOnRead']
@@ -19,10 +19,10 @@ export type Outcome = { message: string; runId: number | null }
  * Take on and Turn down of the Task in the panel (ADR-0082), with the text they are held to.
  *
  * `sheet` is what `GET .../take-on` answers, whose text the panel shows, its Comments included
- * (`comments`). It is read again when
- * what cdeck holds of the Task changes, as live updates bring it: not on every change, as for a
- * Linked Task it asks GitHub. A text other than the one you were shown leaves `state` `changed`,
- * with the buttons off, until you say you have read it (`readAgain`).
+ * (`comments`). It is read again when what cdeck holds of the Task changes, as live updates bring
+ * it: not on every change, as for a Linked Task it asks GitHub. A text other than the one you were
+ * shown leaves `state` `changed`, with the buttons off, until you say you have read it
+ * (`readAgain`).
  */
 export function useTakeOn(task: Task) {
   const queryClient = useQueryClient()
@@ -68,7 +68,7 @@ export function useTakeOn(task: Task) {
   const [notOpen, setNotOpen] = useState(false)
   const closed = issueNotOpen(notOpen, sheet)
   if (closed !== notOpen) setNotOpen(closed)
-  const fromSheet = own && linked && !closed
+  const fromSheet = commentsComeWithText({ own, linked, notOpen: closed })
   const read = own ? sheet.data?.comments : undefined
   const [lastRead, setLastRead] = useState<Comments>()
   if (read && read !== lastRead) setLastRead(read)
@@ -128,8 +128,18 @@ export function useTakeOn(task: Task) {
     inIntake,
     own,
     approved,
-    /** The Comments for the timeline, where they come with the text; else it reads its own. */
-    comments: fromSheet ? comments : undefined,
+    /**
+     * The Comments for the timeline of a Linked Task that can be taken on, whose refetch reads the
+     * text again too; else the timeline reads its own.
+     */
+    comments: own && linked
+      ? {
+          data: comments.data,
+          error: comments.error,
+          isFetching: comments.isFetching,
+          refetch: readGitHubAgain,
+        }
+      : undefined,
     /** The last Comments that came with the text, shown while the timeline reads its own. */
     commentsBefore: lastRead,
     sheet: own ? sheet.data : undefined,

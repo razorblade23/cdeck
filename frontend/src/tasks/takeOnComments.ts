@@ -22,6 +22,18 @@ type SheetQuery = {
 }
 
 /**
+ * Whether the Task's Comments come with the text it is taken on by: it is a Linked Task that can
+ * be taken on by itself (`own`), and that reading is not refused for a closed Issue.
+ */
+export function commentsComeWithText(task: {
+  own: boolean
+  linked: boolean
+  notOpen: boolean
+}): boolean {
+  return task.own && task.linked && !task.notOpen
+}
+
+/**
  * Whether the take-on reading is refused because the Issue is not open, as after it was closed on
  * GitHub and before a Sync. Its Comments can be read all the same, by themselves. Only an answer
  * changes this: `before` holds while a reading is on its way.
@@ -36,14 +48,13 @@ export function issueNotOpen(before: boolean, sheet: SheetQuery): boolean {
  * `earlier` the last that was read, which stays where a later reading fails.
  */
 export function commentsOfTakeOn(
-  sheet: SheetQuery & { refetch: () => unknown },
+  sheet: SheetQuery,
   read: Comments | null | undefined,
   earlier: Comments | undefined,
-): CommentsReading {
+): Omit<CommentsReading, 'refetch'> {
   return {
     data: read ?? earlier,
     error: sheet.error,
     isFetching: sheet.isFetching || sheet.isPending,
-    refetch: () => sheet.refetch(),
   }
 }
