@@ -699,25 +699,22 @@ def test_an_accept_puts_the_kept_record_back_and_has_the_step_run_again(
 def test_the_branch_moves_cdeck_made_are_tolerated_and_others_are_not(at_gate: AtTheGate) -> None:
     task = at_gate.db.get_one(Task, at_gate.run.task_id)
     branch = at_gate.parent.branch
-    directory = str(at_gate.parent.path)
     long_ago = utcnow() - timedelta(days=1)
 
-    def tolerated(old: str, new: str) -> bool | None:
+    def tolerated(old: str, new: str, *passing: tuple[str, str]) -> bool:
         return merging.tolerates_own_moves(
-            at_gate.parent.git,
-            directory,
             at_gate.db,
             task.project_id,
             branch,
             old,
             new,
             long_ago,
-            lambda: False,
+            lambda start, end: (start, end) in passing,
         )
 
     at_gate.step.branch_moves = None
     at_gate.db.flush()
-    assert tolerated("a", "b") is None  # cdeck made no move: the ordinary check decides
+    assert tolerated("a", "b", ("a", "b")) is False  # cdeck made no move
 
     at_gate.step.branch_moves = [
         {"branch": branch, "old": "a", "new": "b", "at": utcnow().isoformat(), "floor": None}
@@ -726,3 +723,4 @@ def test_the_branch_moves_cdeck_made_are_tolerated_and_others_are_not(at_gate: A
     assert tolerated("a", "b") is True
     assert tolerated("a", "c") is False  # it ended elsewhere
     assert tolerated("x", "b") is False  # it did not begin where cdeck's move did
+    assert tolerated("x", "c", ("x", "a"), ("b", "c")) is True  # each other move passes

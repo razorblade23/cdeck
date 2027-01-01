@@ -560,7 +560,7 @@ def test_accepting_a_step_whose_output_also_matches_ask_leaves_the_run_asking(
         task,
         claude,
         tmp_path,
-        lambda: git.make_tag(tmp_path / "repository", "v1"),
+        lambda: git.move_tag(tmp_path / "repository"),
     )
     assert (failed["state"], failed["asking"]) == ("failed", None)
     assert failed["steps"][0]["failure_reason"] == "refs_changed"
@@ -603,7 +603,7 @@ def test_carrying_on_after_an_accept_leaves_the_step_accepted(
         task,
         claude,
         tmp_path,
-        lambda: git.make_tag(tmp_path / "repository", "v1"),
+        lambda: git.move_tag(tmp_path / "repository"),
     )
     run = accept(client, failed["id"]).json()
 

@@ -4,6 +4,8 @@ Status: accepted. Amends ADR-0012, ADR-0013 and ADR-0024.
 
 Amended by [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md): a prompt may name the Project's Parallel work, and a Merge step may have an Agent resolve its Conflict. There are still no path holds.
 
+Amended 2027-01-01: the branch check judges a change by what it did, not by who may have made it. See [the amendment](#amendment-the-branch-check-looks-for-lost-work).
+
 ADR-0012 counted every Agent step under one limit, so a read-only triage waited behind a 40-minute implement. Read-only and file-changing steps now have a limit each, and nothing predicts or holds the paths a step may touch. cdeck instead shows which branches really conflict, when you review.
 
 **A limit for each kind.** In each Project, the Agent step limit (`CDECK_AGENT_STEP_LIMIT`, still 1 by default) now counts only Agent steps that may change files. A new Read-only step limit (`CDECK_READ_ONLY_STEP_LIMIT`, 3 by default) counts Agent steps that may not, and Model steps on Claude. The optional ceiling still covers both kinds across all Projects, and local Attempts keep their own cap (ADR-0028). A Queued Run holds back only newer ones that compete with it, under the same limit or the ceiling. A Run going straight on to its next step may pass older Queued Runs only if that step counts under the same limit as its last one: otherwise it would take a place it never gave up.
@@ -15,6 +17,35 @@ ADR-0012 counted every Agent step under one limit, so a read-only triage waited 
 **The branch check tolerates parallel work.** ADR-0013 fails a file-changing step after which another branch has moved, so two parallel steps that commit would fail each other. A move is now ignored if the branch belongs to another Task that had an Agent step, a Combine step or a Session live during the Attempt, and the move only added commits. A deleted or rewritten branch, a tag, the default branch and an idle Task's branch still fail the step, and you may still Accept.
 
 **Child Runs side by side.** ADR-0024's children ran one at a time only because of the limit. Those that build on no other now run together as far as the limit allows, and the plan Gate says how many that is. Stacked ones still wait for their blocker.
+
+## Amendment: the branch check looks for lost work
+
+The rule above still failed steps for work that had nothing to do with them. A `git pull` in the main checkout moved `main` and failed two parallel steps at once, and a Session that made and removed branches for its subagents failed another Task's step. Between 2026-12-10 and 2027-01-01, 12 Attempts failed this way, about 2.6 hours of Agent time. cdeck can't tell who moved a branch, so it now fails a step only if work could be lost, or if the step's own commits landed on another branch.
+
+For each branch or tag other than the Task's own:
+
+| Change | Result |
+| --- | --- |
+| Branch or tag created | Passes |
+| Branch only gained commits | Passes, whoever owns it |
+| Branch deleted, its commit still on some local branch | Passes |
+| Branch deleted, its commit on no local branch | Fails |
+| Branch rewritten (the new tip doesn't contain the old), of another Task that was busy | Passes |
+| Branch rewritten otherwise: an idle Task's, the default branch or one no Task owns | Fails |
+| Tag moved or deleted | Fails |
+
+**The step's own commits** are those on the Task's branch after the step that were not on it before. An existing branch that gained any of them fails the step, a busy Task's too, unless those commits are also on the default branch of `origin`. That exception is for a step that merged the default branch into its own after a pull. cdeck takes that branch as the repository has it noted (`refs/remotes/origin/HEAD`) and doesn't ask `origin`, because the check runs while the database is locked. Without it there is no exception.
+
+Busy means what it did above. Moves cdeck recorded itself still pass (ADR-0038). What git can't answer counts as a failure. Only the changes that fail the step are listed; the others are shown nowhere. No branch is judged by its name.
+
+What this costs:
+
+- A step that adds commits to another branch without having them on its own goes unnoticed.
+- A step that rewrites a busy Task's branch goes unnoticed.
+- Without an `origin`, or where its default branch isn't noted, a step that merges new commits of the default branch into its own can still fail if the default branch gained them during the step. You may Accept.
+- A branch you delete after a squash merge still fails a step that runs meanwhile, as its own commits are on no branch.
+
+Keeping a step from writing other branches at all, in the Sandbox, was tried with `srt` and turned down. Git's own work in the step broke: `packed-refs.lock` could not be created, commits printed errors, and a rebase left a `CHERRY_PICK_HEAD` behind that blocked the next merge.
 
 ## Considered Options
 
@@ -28,9 +59,7 @@ ADR-0012 counted every Agent step under one limit, so a read-only triage waited 
 
 ## Consequences
 
-- A step that adds commits to a branch another Task is working on at that moment is no longer caught.
-- A step that amends or rebases its own commits can still fail a parallel one, which you may Accept.
-- cdeck keeps no history of Sessions, so one that both began and ended during an Attempt isn't known to have been live. Its commits still fail the step, which you may Accept.
+- cdeck keeps no history of Sessions, so one that both began and ended during an Attempt isn't known to have been live. A branch it rewrote still fails the step, which you may Accept.
 - More steps start at once, so several can start just under the Plan threshold and pass it together. ADR-0017 is unchanged: the hold applies as each step starts, and the limits bound how far it is passed.
 - Changes that merge cleanly but break each other are not found, and neither is uncommitted work.
 - A squash-merged branch can't be told from an unmerged one, so it can be named until its Task reaches Done.

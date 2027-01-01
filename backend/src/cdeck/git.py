@@ -228,6 +228,12 @@ class Git(Protocol):
         """
         ...
 
+    def is_on_a_branch(self, directory: str, commit: str) -> bool:
+        """Whether any local branch contains the commit. Raises GitError if git can't tell, as for
+        a commit the repository lacks.
+        """
+        ...
+
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         """Whether the commit is `tip` or in its history. False for a commit the repository
         lacks.
@@ -263,6 +269,12 @@ class Git(Protocol):
         """Whether the commit is on the default branch of `origin`, as of the default branch the
         repository knows (nothing is fetched). False for a commit the repository lacks, and where
         that branch can't be found out.
+        """
+        ...
+
+    def known_origin_default(self, directory: str) -> str | None:
+        """The commit of the default branch of `origin`, as the repository has both noted: `origin`
+        is not asked. None if there is no `origin`, or none of its branches is noted as that.
         """
         ...
 
@@ -759,6 +771,17 @@ class GitCli:
         except GitError:
             return False
         return bool(listed.strip())
+
+    def is_on_a_branch(self, directory: str, commit: str) -> bool:
+        return not _is_on_no_branch(directory, commit, QUERY_TIMEOUT_SECONDS)
+
+    def known_origin_default(self, directory: str) -> str | None:
+        if not self._has_origin(directory):
+            return None  # what a removed remote left behind says nothing
+        try:
+            return _commit(directory, f"refs/remotes/{REMOTE}/HEAD")
+        except GitError:
+            return None
 
     def default_branch_holds(self, directory: str, commit: str) -> bool:
         try:

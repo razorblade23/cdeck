@@ -624,7 +624,7 @@ def test_a_merge_being_undone_as_cdeck_stopped_is_seen_through(
 ) -> None:
     stopped_in_the_put_back(parent, resolving("a.txt"))
     (parent.path / "a.txt").write_text("left over")  # as if it had not come to this file yet
-    parent.git.make_tag(parent.tmp_path, "since")  # not the Attempt's doing
+    parent.git.move_tag(parent.tmp_path)  # not the Attempt's doing
     assert start(client, parent.task_id).json()["reason"] == "task_has_step_running"
 
     if ending == "cancel":

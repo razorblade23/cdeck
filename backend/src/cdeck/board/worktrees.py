@@ -32,7 +32,7 @@ MAX_SLUG_CHARACTERS = 40
 
 def branch_name(task: Task) -> str:
     """The name for the branch of a new Worktree of the Task: `T-<task number>/<title slug>`,
-    or `T-<task number>` if the slug is empty. `WORKTREE_BRANCH` in `workflows/checks.py` knows it.
+    or `T-<task number>` if the slug is empty.
     """
     return "/".join(part for part in (f"T-{task.number}", _slug(task.title)) if part)
 

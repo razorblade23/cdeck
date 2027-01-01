@@ -4,7 +4,6 @@
 
 from pathlib import Path
 
-import pytest
 import stand_in_claude
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
@@ -31,7 +30,6 @@ from worktree_helpers import directory, removed, switched_on, updated
 
 from cdeck.board import publish_marker, pull_request_body, task_numbers
 from cdeck.board.models import Task
-from cdeck.workflows import checks
 from cdeck.workflows.models import Run, Step
 
 AGENT = {"X-Cdeck-Author": "agent"}
@@ -104,29 +102,6 @@ def test_a_branch_name_another_project_has_taken_is_left_alone(
     assert git.branch_of(directory(session_host)) == f"{name}-2"
     assert git.branches_of(repository)[name] == held
     assert read(client, taken)["worktree_branch"] == name
-
-
-@pytest.mark.parametrize(
-    "branch",
-    [
-        "T-7/draw-the-map",
-        "T-7/draw-the-map-2",
-        "T-7",
-        "T-7-2",
-        "T-7-draw-the-map",  # where a branch `T-7` is in the way
-        "cdeck/T-7-draw-the-map-0a1b2c3d-rescued",
-        "cdeck/7-draw-the-map-0a1b2c3d-autostash",  # of a Worktree made before
-    ],
-)
-def test_making_such_a_branch_is_no_change_of_a_steps_own(branch: str) -> None:
-    assert checks.ref_changes({}, {f"refs/heads/{branch}": "abc"}, None, None) == []
-
-
-@pytest.mark.parametrize(
-    "branch", ["T-7x", "T-x/draw", "feature/T-7/draw", "7-draw", "cdeck/draw", "cdeck/T-7x"]
-)
-def test_making_a_branch_that_only_looks_like_one_is_a_change(branch: str) -> None:
-    assert len(checks.ref_changes({}, {f"refs/heads/{branch}": "abc"}, None, None)) == 1
 
 
 # --- Refusals and merge messages -----------------------------------------------------------

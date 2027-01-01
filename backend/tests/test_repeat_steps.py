@@ -886,7 +886,7 @@ def test_a_step_in_pass_2_that_failed_for_changed_refs_is_accepted_and_the_run_c
     )
     run = dispatched(client, task["id"], "flow")
     until(lambda: client.app.state.runs.look() or len(stand_in_claude.calls(claude)) >= 4)
-    git.make_tag(tmp_path / "repository", "v1")
+    git.move_tag(tmp_path / "repository")
     gate.touch()
     run = finished(client, run["id"], timeout=60)
     assert run["state"] == "failed"

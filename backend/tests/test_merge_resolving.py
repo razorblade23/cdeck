@@ -130,6 +130,7 @@ class Resolving:
         self.origin.mkdir()
         run_git(self.origin, "init", "--bare", "--quiet", "--initial-branch=main")
         run_git(self.repository, "remote", "add", "origin", str(self.origin))
+        run_git(self.repository, "tag", "moved")  # for a test to move, which fails a step
         commit_files(self.repository, base or {"base.txt": "base\n"}, "base")
         run_git(self.repository, "push", "--quiet", "origin", "main")
         run_git(self.repository, "remote", "set-head", "origin", "main")
@@ -1016,7 +1017,7 @@ def test_accept_puts_the_resolution_back_and_verifies_it_again(
     if phase != "verify":
         scene.until(lambda s: len(s["attempts"]) == (1 if phase == "attempt" else 2))
         wait_for_calls(scene.claude, 2 if phase == "attempt" else 3)
-        run_git(scene.repository, "tag", "moved", "main")
+        run_git(scene.repository, "tag", "--force", "moved", "main")
         held.touch()
     done = scene.ended()
     step = failed(scene, done, "refs_changed")
@@ -1088,7 +1089,7 @@ def test_verify_commands_that_cannot_start_fail_the_step_put_back_and_retryable(
         scene.go()
         scene.until(lambda s: s["attempts"])
         wait_for_calls(scene.claude, 2)
-        run_git(scene.repository, "tag", "moved", "main")
+        run_git(scene.repository, "tag", "--force", "moved", "main")
         held.touch()
         assert scene.merge(scene.ended())["failure_reason"] == "refs_changed"
         with monkeypatch.context() as broken:

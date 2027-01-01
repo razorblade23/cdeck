@@ -726,14 +726,15 @@ The bottom of the page, or on a phone its **Failed** or **Cancelled** tab, shows
 - A Child Run that failed with `blockers_conflict` is retried by merging its blockers again from the start (ADR-0049).
   Its `cdeck:blockers` step ("Merging blockers") stays as it ended, with its Attempts; an Agent starts only if a merge still conflicts, and then in a new step, `cdeck:blockers:2` and on, so every try keeps its history.
   After a merge you made by hand in a Session and committed, no Agent runs and no step is added.
-- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed.
+- **Accept these changes and carry on** is offered only where a Step failed solely because of changes to branches or tags other than the Task's own.
   It lists each one's old and new value, counts the Step as succeeded and carries on without running it again.
   cdeck restores nothing.
   For a Combine step an Agent resolved Conflicts for, whose merges were put back as it failed, Accept puts what the Agent resolved back onto the branch, then goes on to the merges that are left and the Gate.
   It is refused, with the reason and nothing changed, if the branch has moved or the Worktree has unfinished work, and it is offered only where the step failed for those branches or tags alone.
   If the Step's result also [asks](#asking), the Run is Asking instead.
-  Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other.
-  A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.
+  Most of what you and other Agents do in the repository meanwhile is not counted: new branches and tags, commits added to any branch (so a `git pull` is fine), and a deleted branch whose commits are still on another one.
+  What fails the step is a branch deleted with commits no other branch has, a moved or deleted tag, a rewritten branch, and a commit of the step itself on another branch.
+  A branch rewritten by another Task of the Project that was busy meanwhile with a step, a Combine step or a Session is not counted either, except that a Session that began and ended during the step is not known.
   On a `cdeck:blockers` step whose Attempt failed only with `refs_changed`, Accept puts back what the Agent resolved, finishes the merges that are left and the Child Run goes on; it is offered exactly when Retry is for that Child Run.
 
 For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue and the Notes as they are now, and they are refused if they change again or the Issue is closed.

@@ -84,21 +84,18 @@ def note_move(
 
 
 def tolerates_own_moves(
-    git: Git,
-    directory: str,
     db: Session,
     project_id: int,
     branch: str,
     old: str,
     new: str,
     since: datetime,
-    is_busy: Callable[[], bool],
-) -> bool | None:
+    passes: Callable[[str, str], bool],
+) -> bool:
     """Whether the branch of another Task, which went from `old` to `new` while a step of this Task
-    ran since `since`, was moved only by cdeck's Combine steps (ADR-0038), put-backs included,
-    and by commits added to it: those between and after cdeck's moves count only where its Task
-    was busy (ADR-0035). None if cdeck made no move of it then, which leaves the question to the
-    ordinary check.
+    ran since `since`, was moved by cdeck's Combine steps (ADR-0038), put-backs included, and
+    otherwise only in ways that `passes(old, new)` lets through: it is asked of each move between
+    and after cdeck's. False if cdeck made no move of it then.
     """
     query = (
         select(Step.branch_moves)
@@ -116,22 +113,14 @@ def tolerates_own_moves(
         key=lambda move: datetime.fromisoformat(move["at"]),
     )
     if not moves:
-        return None
-    at = old
-    try:
-        for move in moves:
-            if at != move["old"] and not (
-                move["old"] is not None
-                and is_busy()
-                and git.commit_contains(directory, move["old"], at)
-            ):
-                return False
-            at = move["new"]
-        return at == new or (
-            at is not None and is_busy() and git.branch_contains(directory, branch, at)
-        )
-    except GitError:
         return False
+    at: str | None = old
+    for move in [*moves, {"old": new, "new": new}]:
+        reached = move["old"]
+        if at != reached and (at is None or reached is None or not passes(at, reached)):
+            return False
+        at = move["new"]
+    return True
 
 
 # --- restart recovery ---------------------------------------------------------------------------

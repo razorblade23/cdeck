@@ -49,6 +49,9 @@ class FakeGit:
         self.branches: dict[tuple[Path, str], str] = {}
         # The commit of each tag, by the repository and the tag's name.
         self.tags: dict[tuple[Path, str], str] = {}
+        # The commit of the default branch of `origin` as the repository has it noted, by the
+        # repository; one left out has no `origin`.
+        self.origin_defaults: dict[Path, str] = {}
         # The repository and branch of each Worktree, by its top directory.
         self.worktrees: dict[Path, tuple[Path, str]] = {}
         self.locked: set[Path] = set()  # Worktrees locked as by `git worktree lock`
@@ -163,9 +166,12 @@ class FakeGit:
         self._files: dict[str, dict[str, bytes]] = {}
 
     def make_repository(self, directory: Path) -> None:
-        """Make the directory the main checkout of a repository with one commit."""
+        """Make the directory the main checkout of a repository with one commit, and a tag `v1` of
+        it, which `move_tag` moves for a test that needs a change that fails a step.
+        """
         directory.mkdir(parents=True, exist_ok=True)
         self._repositories[directory.resolve()] = _Repository(self._new_commit(), set())
+        self.make_tag(directory, "v1")
 
     def remove_repository(self, directory: Path) -> None:
         """Have the directory be in no repository any more."""
@@ -176,15 +182,19 @@ class FakeGit:
         (repository / folder).mkdir(parents=True, exist_ok=True)
         found = self._repositories[repository.resolve()]
         found.folders.add(folder)
-        found.head = self._new_commit()
+        self._commit_on_main(found)
 
     def commit(self, checkout: Path) -> None:
         """Commit on whatever the main checkout or Worktree has checked out."""
         found = self.worktrees.get(checkout.resolve())
         if found is None:
-            self._repositories[checkout.resolve()].head = self._new_commit()
+            self._commit_on_main(self._repositories[checkout.resolve()])
         else:
             self._commit_on_branch(found)
+
+    def _commit_on_main(self, repository: _Repository) -> None:
+        old, repository.head = repository.head, self._new_commit()
+        self._parents[repository.head] = old
 
     def commit_on_branch(self, repository: Path, branch: str) -> None:
         """Commit on the branch though no Worktree has it checked out, as after one was removed."""
@@ -263,6 +273,13 @@ class FakeGit:
     def branch_contains(self, directory: str, branch: str, commit: str) -> bool:
         tip = self.branches.get((self._shared(directory), branch))
         return tip is not None and commit in self._history(tip)
+
+    def is_on_a_branch(self, directory: str, commit: str) -> bool:
+        heads = [tip for ref, tip in self.refs(directory).items() if ref.startswith("refs/heads/")]
+        return any(commit in self._history(tip) for tip in heads)
+
+    def known_origin_default(self, directory: str) -> str | None:
+        return self.origin_defaults.get(self._shared(directory))
 
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         return commit in self._history(tip)
@@ -584,6 +601,12 @@ class FakeGit:
     def make_tag(self, repository: Path, tag: str) -> None:
         root = repository.resolve()
         self.tags[root, tag] = self._repositories[root].head
+
+    def move_tag(self, repository: Path, tag: str = "v1") -> None:
+        """Have the tag name another commit, which fails a step that runs meanwhile (ADR-0035)."""
+        root = repository.resolve()
+        assert (root, tag) in self.tags
+        self.tags[root, tag] = self._new_commit()
 
     def refs(self, directory: str) -> dict[str, str]:
         root = self._shared(directory)

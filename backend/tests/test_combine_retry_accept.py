@@ -187,16 +187,16 @@ def agent_lingers(parent: Parent, path: str) -> None:
     until(lambda: (look(parent)(), file.exists() and file.read_text() == "merged\n")[1])
 
 
-def fail_on_refs(parent: Parent, last: str, tag: str = "v1") -> dict:
+def fail_on_refs(parent: Parent, last: str) -> dict:
     """Have another ref change while the Agent that resolves this file is at work, and the step
     once it has failed for that.
     """
     agent_lingers(parent, last)
-    parent.git.make_tag(parent.tmp_path, tag)
+    parent.git.move_tag(parent.tmp_path)
     (parent.tmp_path / f"on-{last}").touch()
     combine = step_of(settle(parent.client, parent.id, "failed"), "combine")
     assert combine["failure_reason"] == "refs_changed"
-    assert [c["ref"] for c in combine["ref_changes"]] == [f"refs/tags/{tag}"]
+    assert [c["ref"] for c in combine["ref_changes"]] == ["refs/tags/v1"]
     assert combine["can_accept"] is True
     assert is_back(parent)
     return combine
@@ -338,9 +338,9 @@ def test_accept_may_be_needed_for_one_merge_after_the_other(
     parent.conflict(2, "b.txt")
     parent.settled("failed")
     assert retry_run(client, parent.id, {"limits": {"minutes": 20}}).status_code == 200
-    fail_on_refs(parent, "a.txt", "v1")
+    fail_on_refs(parent, "a.txt")
     assert accept(client, parent.id).status_code == 200
-    fail_on_refs(parent, "b.txt", "v2")
+    fail_on_refs(parent, "b.txt")
     assert accept(client, parent.id).status_code == 200
 
     go(client, settle(client, parent.id, "at_gate"))
@@ -400,7 +400,7 @@ def test_accept_is_not_offered_for_refs_along_with_another_problem(
     parent.begin(resolving("a.txt", outcome="cannot_resolve", linger_until=str(carry_on)))
     parent.conflict(1, "a.txt")
     agent_lingers(parent, "a.txt")
-    parent.git.make_tag(parent.tmp_path, "v1")
+    parent.git.move_tag(parent.tmp_path)
     carry_on.touch()
 
     combine = parent.failed()
@@ -418,7 +418,7 @@ def test_accept_is_not_offered_where_git_could_not_keep_the_work(
     parent.conflict(1, "a.txt")
     agent_lingers(parent, "a.txt")
     parent.git.keep_failure = "the disk is full"
-    parent.git.make_tag(parent.tmp_path, "v1")
+    parent.git.move_tag(parent.tmp_path)
     (parent.tmp_path / "on-a.txt").touch()
 
     combine = parent.failed()

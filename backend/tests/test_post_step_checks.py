@@ -72,7 +72,7 @@ def failed_step(run: dict) -> dict:
     return next(s for s in run["steps"] if s["state"] == "failed")
 
 
-def test_a_branch_that_moved_fails_the_step_and_lists_old_and_new(
+def test_a_rewritten_branch_fails_the_step_and_lists_old_and_new(
     client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
 ) -> None:
     write_workflow(workflows, "build", BUILD, projects=parallel["name"])
@@ -82,8 +82,7 @@ def test_a_branch_that_moved_fails_the_step_and_lists_old_and_new(
     old = git.branches_of(repository)["release"]
 
     def move() -> None:
-        git.commit(repository)
-        git.branches[repository.resolve(), "release"] = git.head_of(repository)
+        git.branches[repository.resolve(), "release"] = git._new_commit()
 
     run = run_with_change(client, "build", task, claude, tmp_path, move)
 
@@ -96,16 +95,17 @@ def test_a_branch_that_moved_fails_the_step_and_lists_old_and_new(
     assert change["new"] == git.branches_of(repository)["release"] != old
 
 
-def test_a_new_tag_and_a_deleted_branch_fail_the_step(
+def test_a_moved_tag_and_a_deleted_branch_fail_the_step(
     client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
 ) -> None:
     write_workflow(workflows, "build", BUILD, projects=parallel["name"])
     task = make_task(client, parallel["id"])
     repository = tmp_path / "repository"
     git.make_branch(repository, "doomed")
+    git.commit_on_branch(repository, "doomed")
 
     def damage() -> None:
-        git.make_tag(repository, "v9")
+        git.move_tag(repository)
         git.delete_branch(repository, "doomed")
 
     run = run_with_change(client, "build", task, claude, tmp_path, damage)
@@ -113,7 +113,7 @@ def test_a_new_tag_and_a_deleted_branch_fail_the_step(
     step = failed_step(run)
     assert step["failure_reason"] == "refs_changed"
     changes = {c["ref"]: c for c in step["ref_changes"]}
-    assert changes["refs/tags/v9"]["old"] is None and changes["refs/tags/v9"]["new"]
+    assert changes["refs/tags/v1"]["old"] and changes["refs/tags/v1"]["new"]
     assert changes["refs/heads/doomed"]["old"] and changes["refs/heads/doomed"]["new"] is None
 
 
@@ -216,7 +216,7 @@ def test_refs_and_configuration_together_fail_for_the_configuration_and_offer_no
         task,
         claude,
         tmp_path,
-        lambda: git.make_tag(tmp_path / "repository", "v1"),
+        lambda: git.move_tag(tmp_path / "repository"),
         write_files={"a/.mcp.json": "{}"},
     )
 
@@ -240,7 +240,7 @@ def test_a_step_that_failed_otherwise_keeps_its_reason_and_names_the_ref_change_
     )
     run = dispatched(client, task["id"], "build")
     wait_until_called(claude)
-    git.make_tag(tmp_path / "repository", "v1")
+    git.move_tag(tmp_path / "repository")
     gate.touch()
 
     step = failed_step(finished(client, run["id"]))
@@ -279,7 +279,7 @@ def moved_run(
     write_workflow(workflows, "build", text, projects=parallel["name"])
     task = make_task(client, parallel["id"])
     run = run_with_change(
-        client, "build", task, claude, tmp_path, lambda: git.make_tag(tmp_path / "repository", "v1")
+        client, "build", task, claude, tmp_path, lambda: git.move_tag(tmp_path / "repository")
     )
     assert failed_step(run)["failure_reason"] == "refs_changed"
     return run
@@ -314,7 +314,8 @@ def test_accept_restores_nothing(
 
     accept(client, run["id"])
 
-    assert "v1" in {name for (_, name) in git.tags}
+    moved_to = failed_step(run)["ref_changes"][0]["new"]
+    assert git.tags[(tmp_path / "repository").resolve(), "v1"] == moved_to
 
 
 def test_accept_is_refused_for_a_run_that_did_not_fail(
@@ -349,7 +350,7 @@ def test_accept_is_an_approval_that_checks_the_issue_as_retry_does(
     gate = held_step(claude, tmp_path)
     run = dispatched(client, task["id"], "build", approved_text("issue 1", ""))
     wait_until_called(claude)
-    git.make_tag(working_dir, "v1")
+    git.move_tag(working_dir)
     gate.touch()
     assert finished(client, run["id"])["state"] == "failed"
 
@@ -424,7 +425,7 @@ def test_the_latest_of_two_failed_runs_is_the_one_that_is_accepted(
     (tmp_path / "gate").unlink()
     repository = tmp_path / "repository"
     newer = run_with_change(
-        client, "build", task, claude, tmp_path, lambda: git.make_tag(repository, "v2")
+        client, "build", task, claude, tmp_path, lambda: git.move_tag(repository)
     )
     assert failed_step(newer)["failure_reason"] == "refs_changed"
 
@@ -456,7 +457,7 @@ def test_a_run_begun_while_the_issue_is_read_refuses_the_accept(
     gate = held_step(claude, tmp_path)
     older = dispatched(client, task["id"], "build", text)
     wait_until_called(claude)
-    git.make_tag(working_dir, "v1")
+    git.move_tag(working_dir)
     gate.touch()
     assert finished(client, older["id"])["state"] == "failed"
     read_issue = approval.read_issue
