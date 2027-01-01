@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import stand_in_claude
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished
+from run_helpers import dispatched, finished, retry_run
 from sqlmodel import Session, col, select
 from test_file_changing_steps import BUILD, script, wait_until_called
 from test_post_step_checks import failed_step, run_with_change
@@ -53,8 +54,7 @@ def commit_on(git: FakeGit, other: dict) -> None:
 
 
 def rewrite(git: FakeGit, other: dict) -> None:
-    """Have the other Task's branch name a commit that does not hold what was on it."""
-    git.branches[git.worktrees[Path(other["worktree_path"]).resolve()]] = git._new_commit()
+    git.rewrite_branch(*git.worktrees[Path(other["worktree_path"]).resolve()])
 
 
 def build_while(
@@ -471,6 +471,32 @@ def record_move(client: TestClient, other: dict, old: str, new: str) -> None:
             )
         )
         db.commit()
+
+
+def test_a_commit_of_the_steps_first_attempt_on_the_default_branch_fails_its_retry(
+    client: TestClient, git: FakeGit, parallel: dict, claude: Path, tmp_path: Path
+) -> None:
+    task = make_task(client, parallel["id"], "mine")
+    repository = tmp_path / "repository"
+
+    def commit_and_move_a_tag() -> None:
+        git.commit(Path(task_of(client, task["id"])["worktree_path"]))
+        git.move_tag(repository)
+
+    run = run_with_change(client, "build", task, claude, tmp_path, commit_and_move_a_tag)
+    assert failed_step(run)["failure_reason"] == "refs_changed"
+    (tmp_path / "gate").unlink()
+    gate = script(claude, tmp_path, held=True)
+    calls = len(stand_in_claude.calls(claude))
+    assert retry_run(client, run["id"]).status_code == 200
+    wait_until_called(claude, calls + 1)
+
+    worktree = Path(task_of(client, task["id"])["worktree_path"])
+    git.merge_into_default(repository, git.head_of(worktree))
+    gate.touch()
+
+    again = finished(client, run["id"])
+    assert [c["ref"] for c in failed_step(again)["ref_changes"]] == ["refs/heads/main"]
 
 
 @pytest.mark.parametrize("moved_by", ["cdeck", "someone"])

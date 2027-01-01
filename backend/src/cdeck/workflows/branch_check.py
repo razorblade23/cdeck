@@ -14,7 +14,7 @@ from cdeck.workflows.checks import HEADS
 @dataclass
 class OtherBranches:
     """Judges the branches other than `own_branch`, given the commit of every ref before and after
-    the step, as `Git.refs` has them.
+    an Attempt of the step, as `Git.refs` has them.
     """
 
     git: Git
@@ -22,6 +22,8 @@ class OtherBranches:
     before: dict[str, str]
     after: dict[str, str]
     own_branch: str | None
+    # Its commit as the step's first Attempt began, which may be before `before`.
+    own_before: str | None
     # Whether the branch is that of another Task that was busy meanwhile.
     is_busy: Callable[[str], bool]
     # Whether cdeck's own recorded moves explain how the branch went from one commit to another,
@@ -64,9 +66,12 @@ class OtherBranches:
 
     @cached_property
     def _own_commits(self) -> set[str]:
-        """The commits on the Task's branch now that were not on it before the step."""
+        """The commits the step added to the Task's branch: those on it now that were neither on
+        it before the step nor on any other branch, as where it merged one.
+        """
         own = f"{HEADS}{self.own_branch}"
-        old, new = self.before.get(own), self.after.get(own)
-        if old is None or new is None or old == new:
+        new = self.after.get(own)
+        if self.own_before is None or new is None or self.own_before == new:
             return set()
-        return self.git.commits_between(self.directory, old, new)
+        others = {tip for ref, tip in self.before.items() if ref.startswith(HEADS) and ref != own}
+        return self.git.commits_beyond(self.directory, new, {self.own_before, *others})

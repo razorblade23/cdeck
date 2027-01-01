@@ -33,6 +33,7 @@ class Step:
     busy: set[str] = field(default_factory=set)
     before: dict[str, str] = field(default_factory=dict)
     made: int = 0
+    own_before: str | None = None  # where the step had an Attempt before this one
 
     def commit(self, branch: str) -> str:
         """A commit on the branch, without checking it out."""
@@ -65,6 +66,7 @@ class Step:
             self.before,
             after,
             OWN,
+            self.own_before or self.before[f"refs/heads/{OWN}"],
             lambda branch: branch in self.busy,
             lambda *_: False,
         )
@@ -182,6 +184,28 @@ def test_a_step_that_merged_the_pulled_default_branch_passes(step: Step, tmp_pat
     step.merge("other", "trunk")  # so did another step
 
     assert step.failures() == []
+
+
+def test_steps_that_merge_the_same_commits_of_another_branch_do_not_fail_each_other(
+    step: Step,
+) -> None:
+    git(step.path, "branch", "parent", "trunk")
+    step.commit("parent")  # not pushed, and there before the step
+    step.begins()
+    step.merge(OWN, "parent")
+    step.merge("other", "parent")
+
+    assert step.failures() == []
+
+
+def test_a_commit_of_an_earlier_attempt_of_the_step_is_the_steps_own(step: Step) -> None:
+    step.own_before = step.before[f"refs/heads/{OWN}"]
+    step.commit(OWN)
+    step.begins()  # a Retry or a Verify round
+    step.merge("trunk", OWN)
+    step.commit(OWN)
+
+    assert step.failures() == ["trunk"]
 
 
 def test_a_commit_of_the_steps_own_beside_pulled_ones_still_fails(

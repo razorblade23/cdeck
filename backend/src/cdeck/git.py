@@ -11,7 +11,7 @@ import signal
 import subprocess
 import tempfile
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import IO, Literal, Protocol
 from urllib.parse import urlsplit
@@ -243,6 +243,13 @@ class Git(Protocol):
     def commits_between(self, directory: str, old: str, new: str) -> set[str]:
         """The commits in the history of `new`, itself included, that are not in that of `old`.
         Raises GitError if they can't be read.
+        """
+        ...
+
+    def commits_beyond(self, directory: str, new: str, known: Collection[str]) -> set[str]:
+        """The commits in the history of `new`, itself included, that are in that of none of
+        `known`, of which one the repository lacks is passed over. Raises GitError if they can't
+        be read.
         """
         ...
 
@@ -741,6 +748,10 @@ class GitCli:
 
     def commits_between(self, directory: str, old: str, new: str) -> set[str]:
         return set(_query(directory, "rev-list", f"{old}..{new}").split())
+
+    def commits_beyond(self, directory: str, new: str, known: Collection[str]) -> set[str]:
+        listed = _query(directory, "rev-list", "--ignore-missing", new, "--not", *known)
+        return set(listed.split())
 
     def commits_since(self, directory: str, old: str, new: str) -> list[tuple[str, str]]:
         listed = _query(

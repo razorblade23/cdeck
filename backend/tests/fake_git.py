@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import shutil
-from collections.abc import Callable, Container, Sequence
+from collections.abc import Callable, Collection, Container, Sequence
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path, PurePosixPath
@@ -286,6 +286,9 @@ class FakeGit:
 
     def commits_between(self, directory: str, old: str, new: str) -> set[str]:
         return self._history(new) - self._history(old)
+
+    def commits_beyond(self, directory: str, new: str, known: Collection[str]) -> set[str]:
+        return self._history(new).difference(*(self._history(tip) for tip in known))
 
     def commits_since(self, directory: str, old: str, new: str) -> list[tuple[str, str]]:
         had, found = self._history(old), []
@@ -601,6 +604,10 @@ class FakeGit:
     def make_tag(self, repository: Path, tag: str) -> None:
         root = repository.resolve()
         self.tags[root, tag] = self._repositories[root].head
+
+    def rewrite_branch(self, repository: Path, branch: str) -> None:
+        """Have the branch name a commit that does not hold what was on it."""
+        self.branches[repository.resolve(), branch] = self._new_commit()
 
     def move_tag(self, repository: Path, tag: str = "v1") -> None:
         """Have the tag name another commit, which fails a step that runs meanwhile (ADR-0035)."""

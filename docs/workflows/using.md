@@ -732,7 +732,7 @@ The bottom of the page, or on a phone its **Failed** or **Cancelled** tab, shows
   For a Combine step an Agent resolved Conflicts for, whose merges were put back as it failed, Accept puts what the Agent resolved back onto the branch, then goes on to the merges that are left and the Gate.
   It is refused, with the reason and nothing changed, if the branch has moved or the Worktree has unfinished work, and it is offered only where the step failed for those branches or tags alone.
   If the Step's result also [asks](#asking), the Run is Asking instead.
-  Most of what you and other Agents do in the repository meanwhile is not counted: new branches and tags, commits added to any branch (so a `git pull` is fine), and a deleted branch whose commits are still on another one.
+  Most of what you and other Agents do in the repository meanwhile is not counted: new branches and tags, commits added to any branch (so a `git pull` that only fast-forwards or merges is fine), and a deleted branch whose commits are still on another one.
   What fails the step is a branch deleted with commits no other branch has, a moved or deleted tag, a rewritten branch, and a commit of the step itself on another branch.
   A branch rewritten by another Task of the Project that was busy meanwhile with a step, a Combine step or a Session is not counted either, except that a Session that began and ended during the step is not known.
   On a `cdeck:blockers` step whose Attempt failed only with `refs_changed`, Accept puts back what the Agent resolved, finishes the merges that are left and the Child Run goes on; it is offered exactly when Retry is for that Child Run.

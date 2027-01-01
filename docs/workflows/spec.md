@@ -1555,7 +1555,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   - **Passes:** a new branch or tag; a branch that only gained commits, whoever owns it; a deleted branch whose commit is still on a local branch.
   - **Passes if busy:** a rewritten branch (the new tip doesn't contain the old) that is the `worktree_branch` of another Task in the same Project that was busy during the Attempt.
   - **Fails:** any other rewritten branch, the default branch included; a deleted branch whose commit is on no local branch; a moved or deleted tag.
-  - **Fails, whatever the above says:** an existing branch that gained commits the step added to the Task's branch, unless those are on the default branch of `origin` as the repository has it noted (`refs/remotes/origin/HEAD`; `origin` is not asked).
+  - **Fails, whatever the above says:** an existing branch that gained commits the step added to the Task's branch, in this Attempt or an earlier one, and that were on no branch before, unless those are on the default branch of `origin` as the repository has it noted (`refs/remotes/origin/HEAD`; `origin` is not asked).
   - The moves of a branch that a Combine step made itself, a put-back included, pass (ADR-0038), and the moves between and after them are judged by these rules.
   - What git can't answer counts as a failure. Only the changes that fail the Step are listed on it; the others are shown nowhere.
 

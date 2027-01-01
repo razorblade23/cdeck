@@ -115,6 +115,7 @@ def tolerates_own_moves(
     if not moves:
         return False
     at: str | None = old
+    # The last one is no move of cdeck's: it has the way from cdeck's last to `new` judged too.
     for move in [*moves, {"old": new, "new": new}]:
         reached = move["old"]
         if at != reached and (at is None or reached is None or not passes(at, reached)):

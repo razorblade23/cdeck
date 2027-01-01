@@ -82,7 +82,7 @@ def test_a_rewritten_branch_fails_the_step_and_lists_old_and_new(
     old = git.branches_of(repository)["release"]
 
     def move() -> None:
-        git.branches[repository.resolve(), "release"] = git._new_commit()
+        git.rewrite_branch(repository, "release")
 
     run = run_with_change(client, "build", task, claude, tmp_path, move)
 

@@ -2356,12 +2356,19 @@ class Runs:
                 busy = self._busy_during(db, task, attempt)
             return owner in busy
 
+        first = db.exec(
+            select(Attempt.refs_before)
+            .where(Attempt.step_id == step.id, col(Attempt.refs_before).is_not(None))
+            .order_by(col(Attempt.number))
+        ).first()
+        own = f"{checks.HEADS}{task.worktree_branch}"
         others = OtherBranches(
             self._git,
             directory,
             attempt.refs_before,
             refs,
             task.worktree_branch,
+            (first or {}).get(own) or attempt.refs_before.get(own),
             is_busy,
             lambda branch, old, new, passes: branch_merging.tolerates_own_moves(
                 db, task.project_id, branch, old, new, attempt.started_at, passes

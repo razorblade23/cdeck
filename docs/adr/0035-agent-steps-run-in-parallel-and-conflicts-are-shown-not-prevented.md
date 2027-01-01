@@ -34,7 +34,7 @@ For each branch or tag other than the Task's own:
 | Branch rewritten otherwise: an idle Task's, the default branch or one no Task owns | Fails |
 | Tag moved or deleted | Fails |
 
-**The step's own commits** are those on the Task's branch after the step that were not on it before. An existing branch that gained any of them fails the step, a busy Task's too, unless those commits are also on the default branch of `origin`. That exception is for a step that merged the default branch into its own after a pull. cdeck takes that branch as the repository has it noted (`refs/remotes/origin/HEAD`) and doesn't ask `origin`, because the check runs while the database is locked. Without it there is no exception.
+**The step's own commits** are those on the Task's branch after the step that were on no branch before it: neither on the Task's as the step's first Attempt began, nor on another, as two steps may merge the same one. An existing branch that gained any of them fails the step, a busy Task's too, unless those commits are also on the default branch of `origin`. That exception is for a step that merged the default branch into its own after a pull. cdeck takes that branch as the repository has it noted (`refs/remotes/origin/HEAD`) and doesn't ask `origin`, because the check runs while the database is locked. Without it there is no exception.
 
 Busy means what it did above. Moves cdeck recorded itself still pass (ADR-0038). What git can't answer counts as a failure. Only the changes that fail the step are listed; the others are shown nowhere. No branch is judged by its name.
 
@@ -42,7 +42,7 @@ What this costs:
 
 - A step that adds commits to another branch without having them on its own goes unnoticed.
 - A step that rewrites a busy Task's branch goes unnoticed.
-- Without an `origin`, or where its default branch isn't noted, a step that merges new commits of the default branch into its own can still fail if the default branch gained them during the step. You may Accept.
+- Without an `origin`, or where its default branch isn't noted, a step that merges into its own branch commits the default branch gained during the step can still fail. You may Accept.
 - A branch you delete after a squash merge still fails a step that runs meanwhile, as its own commits are on no branch.
 
 Keeping a step from writing other branches at all, in the Sandbox, was tried with `srt` and turned down. Git's own work in the step broke: `packed-refs.lock` could not be created, commits printed errors, and a rebase left a `CHERRY_PICK_HEAD` behind that blocked the next merge.

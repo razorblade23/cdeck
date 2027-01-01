@@ -44,11 +44,11 @@ A retry approves the Task's text as it is now. Open **Text you approve by retryi
 An Agent may work only on its Task's branch. cdeck compares the other branches and the tags before and after the Step. It fails the Step, even if the work is good, if one of these happened:
 
 - A branch was deleted, and no other branch has its commits.
-- A branch was rewritten, as by a rebase or a reset. Another Task's Agent may do that to its own branch.
+- A branch was rewritten, as by a rebase or a reset. A branch of another Task that was being worked on is left out.
 - A tag was moved or deleted.
 - The Step's own commits are on another branch.
 
-You can work in the same repository meanwhile. A `git pull`, new commits, and new branches or tags don't fail a Step. The page lists each change that did.
+You can work in the same repository meanwhile. A `git pull` that doesn't rebase, new commits, and new branches or tags don't fail a Step. The page lists each change that did.
 
 If you know where they came from, such as your own rebase, press **Accept these changes and carry on**. The Step counts as succeeded and the Run goes on. cdeck doesn't undo any of the changes.
 
