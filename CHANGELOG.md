@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- A step no longer fails because of a git pull or other Agents' branches ([#735](https://github.com/razorblade23/cdeck/pull/735))
 - Notes have Categories and can be marked Superseded, so Agents get only the ones they need ([#734](https://github.com/razorblade23/cdeck/pull/734))
 - Tab does not leave the Terminal input after its Session has ended ([#733](https://github.com/razorblade23/cdeck/pull/733))
 - A refused press still stays if this page never saw the other Continue fresh under way ([#732](https://github.com/razorblade23/cdeck/pull/732))
