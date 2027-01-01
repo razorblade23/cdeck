@@ -23,6 +23,9 @@ you only: an Agent is refused with `agent_forbidden`. A Task that is not in Inta
 `GET /api/tasks/{id}/take-on` is what you read before the press:
 
 - `approved`: the Task's text as it is now, which Take on is held to, as at a Dispatch;
+- `comments`: a Linked Task's [Comments](../comments.md#comments) as `GET /api/tasks/{id}/comments`
+  gives them, with their times and `hidden_count`, from the same reading of GitHub as `approved`,
+  which is where the Task panel gets them; null for a Local Task;
 - `workflow_id` and `workflow_name`: the Workflow that would begin, or null with `no_run_reason`
   saying why none will;
 - `takes_along`: the numbers of the Tasks below it that are taken on with it;

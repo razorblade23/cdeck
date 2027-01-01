@@ -180,13 +180,18 @@ export function useTaskByNumber(projectId: number | null, number: number) {
  */
 export const COMMENTS_KEY = 'comments'
 
-/** The Comments of a Linked Task's Issue, read each time this comes into use, and on `refetch`. */
-export function useComments(taskId: number, issueNumber: number | null) {
+/**
+ * The Comments of a Linked Task's Issue, read each time this comes into use, and on `refetch`.
+ * `before`, read another way, shows until they are.
+ */
+export function useComments(taskId: number, issueNumber: number | null, before?: Comments) {
   return useQuery({
     queryKey: [COMMENTS_KEY, taskId, issueNumber],
     // A Local Task has no Issue, so there is nothing to read.
     queryFn:
       issueNumber === null ? skipToken : () => apiGet<Comments>(`/tasks/${taskId}/comments`),
+    initialData: issueNumber === null ? undefined : before,
+    initialDataUpdatedAt: 0, // read all the same
     gcTime: 0, // forgotten once out of use, so that the next opening starts afresh
     // Tried while the browser reports itself offline too: cdeck may well be reachable.
     networkMode: 'always',

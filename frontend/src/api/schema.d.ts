@@ -5496,6 +5496,7 @@ export interface components {
          */
         TakeOnSheetRead: {
             approved: components["schemas"]["ApprovedText"];
+            comments: components["schemas"]["CommentsRead"] | null;
             /** Workflow Id */
             workflow_id: string | null;
             /** Workflow Name */
