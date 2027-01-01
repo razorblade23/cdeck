@@ -169,7 +169,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **Behaviour:**
 
-- Dialogs don't close on Escape, apart from quick capture, the Merge dialog and the question a refused Workflow save asks, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the last two, which keep Tab inside them (`keepFocusIn`) and return the focus to their button.
+- Dialogs don't close on Escape, apart from quick capture, the Merge dialog and the question a refused Workflow save asks, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the last two, which keep Tab inside them (`keepFocusIn`) and return the focus to their button. Where that button of the Merge dialog is gone or disabled, as after a merge made elsewhere, the focus goes to the line that says how the merge goes or what it came to. That line is there only while a merge is working or has something to say; without it, the focus is dropped.
 - Some places say "Reading…" for loading.
 
 **Consistency:**

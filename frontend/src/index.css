@@ -6664,6 +6664,12 @@ button.run-track-reason[aria-expanded='true'] {
   font-size: 1rem;
 }
 
+/* Merge, under the review notice and in Evidence. The Task panel sizes all its buttons itself. */
+.run-page.fits-phone .merge-button {
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
 /* Its tab: the dock has all the height left. A refusal of an earlier reply stands over a new dock. */
 .run-page.fits-phone > .run-waiting[role='tabpanel']:not([hidden]) {
   flex: 1 1 0;
