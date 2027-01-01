@@ -147,7 +147,12 @@ export function TerminalScreen({
     // one by itself, asking first, as their text needn't show where they lead.
     terminal.loadAddon(new WebLinksAddon())
     copyToClipboard(terminal)
-    handleKeys(terminal, () => newline.current)
+    let over = false // whether there is no Session left to wait for
+    handleKeys(
+      terminal,
+      () => newline.current,
+      () => over,
+    )
     const restoreLastScreen = keepLastScreen(terminal)
     terminal.open(element)
     // Keeps the on-screen keyboard down however the textarea gets the focus. `disableStdin` must
@@ -230,6 +235,7 @@ export function TerminalScreen({
           const status = statusAfter(message, shown)
           onStatus(status)
           if (status.kind === 'reconnecting') return true
+          over = true
           terminal.blur()
           return false
         },

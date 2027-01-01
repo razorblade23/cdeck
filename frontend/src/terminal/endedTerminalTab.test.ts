@@ -248,8 +248,8 @@ const { module } = await runnerImport<{ TerminalScreen: ComponentType<Record<str
 // Only now, as it looks for a window when it loads.
 const { createRoot } = await import('react-dom/client')
 
-/** A Terminal between two buttons, showing its Session live and having the focus. */
-async function showLive(t: TestContext) {
+/** A Terminal between two buttons, still connecting and having the focus. */
+async function show(t: TestContext) {
   const before = page.body.appendChild(new Node('button'))
   const place = page.body.appendChild(new Node('div'))
   const after = page.body.appendChild(new Node('button'))
@@ -272,20 +272,31 @@ async function showLive(t: TestContext) {
   await act(async () => root.render(createElement(QueryClientProvider, { client }, screen)))
   const input = place.all().find((n) => n.attributes['aria-label'] === 'Terminal input')
   assert.ok(input, 'xterm.js has made its input')
-  const socket = Socket.last
-  socket.onmessage?.({ data: new TextEncoder().encode('\x1b[?1049hhello').buffer })
-  await settle()
-  assert.deepEqual(statuses, [null])
   assert.equal(page.activeElement, input)
-  const endSession = async () => {
-    socket.onmessage?.({ data: JSON.stringify({ type: 'ended' }) })
+  const socket = Socket.last
+  /** The server's last word, and the end of the connection. */
+  const close = async (message: object) => {
+    socket.onmessage?.({ data: JSON.stringify(message) })
     socket.onclose?.()
     await settle()
-    assert.deepEqual(statuses, [null, { kind: 'ended' }])
   }
   const focused = () =>
     new Map([[before, 'before'], [input, 'Terminal input'], [after, 'after']]).get(page.activeElement)
-  return { before, input, after, socket, endSession, focused }
+  return { before, input, after, socket, statuses, close, focused }
+}
+
+/** The same, once it shows its Session live. */
+async function showLive(t: TestContext) {
+  const terminal = await show(t)
+  const { socket, statuses, close } = terminal
+  socket.onmessage?.({ data: new TextEncoder().encode('\x1b[?1049hhello').buffer })
+  await settle()
+  assert.deepEqual(statuses, [null])
+  const endSession = async () => {
+    await close({ type: 'ended' })
+    assert.deepEqual(statuses, [null, { kind: 'ended' }])
+  }
+  return { ...terminal, endSession }
 }
 
 test('while the Session is live, Tab and Shift+Tab go to it and the focus stays', async (t) => {
@@ -293,6 +304,13 @@ test('while the Session is live, Tab and Shift+Tab go to it and the focus stays'
   pressTab()
   pressTab(true)
   assert.deepEqual(socket.sent, ['\t', '\x1b[Z'])
+  assert.equal(focused(), 'Terminal input')
+})
+
+test('while it is connecting, Tab does not take the focus away from who is typing', async (t) => {
+  const { focused } = await show(t)
+  pressTab()
+  pressTab(true)
   assert.equal(focused(), 'Terminal input')
 })
 
@@ -331,3 +349,14 @@ test('once the Session has ended, Tab leaves a Terminal that was given the focus
   pressTab()
   assert.equal(focused(), 'after')
 })
+
+for (const reason of ['no_session', 'task_not_found']) {
+  test(`with nothing to connect to (${reason}), Tab leaves the Terminal`, async (t) => {
+    const { input, statuses, close, focused } = await show(t)
+    await close({ type: 'error', reason, message: 'Nothing to show' })
+    assert.deepEqual(statuses, [{ kind: reason }])
+    input.focus()
+    pressTab()
+    assert.equal(focused(), 'after')
+  })
+}
