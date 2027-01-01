@@ -621,7 +621,7 @@ def test_the_verify_commands_get_a_private_cache_directory_in_their_temporary_on
         seen["temporary"] = temporary
         return {}
 
-    def commands(directory: str, request: dict, spec: dict) -> dict:
+    def commands(directory: str, request: dict, spec: dict, scope: object) -> dict:
         cache = Path(seen["temporary"]) / "cache"
         seen["mode"] = cache.stat().st_mode & 0o777
         seen["made"] = [(cache / "npm").is_dir(), (cache / "crates" / "home").is_dir()]

@@ -4,13 +4,27 @@ It runs as a program of its own, apart from cdeck, which starts it and may then 
 without ending the step. It imports only the standard library, and knows nothing of any Agent: the
 Agent's adapter, a module it loads by path, says what to run, how to read what it prints and how
 to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`, it reads
-`request.json` in the directory and writes these beside it, which cdeck reads:
+`request.json` in the directory and writes these beside it, which cdeck reads.
+
+Before it starts anything, it moves itself into a systemd scope of its own (`step_scope.py`,
+ADR-0083) with the request's `memory_limit` in bytes (null for none; a request without the key, as
+an earlier cdeck's, gets the default), keeping its process id. All the step starts is in that
+scope, so a step that runs out of memory is ended alone. Where no scope can be had, the step runs
+as it would without; in an Attempt, a `note` event says so if the machine can normally limit
+memory. Whenever the system killed a process of the scope for lack of memory, and the user did not
+cancel, the outcome is `failed` for `out_of_memory`, with the message of `step_scope`. At every end
+it kills whatever is still in the scope, in a session of its own or not.
+
+The files:
 
 - `status.json`: the process id, the start, the step's private temporary directory
   (`temporary_directory`), whether it takes Steering messages (`steering`), whether its time
   limit can be extended while it runs (`extending`, always true here), and the exit code once
   the Agent has ended. The directory is made, and written here, before the adapter's `build` runs,
-  so that cdeck can remove it if this process is killed and never gets to.
+  so that cdeck can remove it if this process is killed and never gets to. Also the `scope` and
+  the `memory_limit` in force, each null where there is none. Both are written before the scope
+  is entered, so that cdeck can close it if this process is killed; so is `scope` in
+  `verify-status.json`.
 - `raw.jsonl` and `stderr.txt`: what the Agent printed, as it printed it
 - `events.jsonl`: cdeck's own vocabulary of the same, as the adapter's parser gives it
 - `outcome.json`: how the Attempt ended, written last and only once
@@ -95,6 +109,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import ModuleType
 from typing import Any, cast
@@ -134,6 +149,100 @@ def _load(path: str, name: str = "cdeck_step_adapter") -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _load_step_scope() -> ModuleType:
+    """cdeck's module of the scopes, loaded by path as the sandbox module is."""
+    return _load(os.path.join(os.path.dirname(__file__), "step_scope.py"), "cdeck_step_scope")
+
+
+def _wanted_limit(request_path: str, default: int) -> int | None:
+    """The memory limit the request asks for, in bytes, None for none. A request that can't be
+    read is reported by whoever reads it next.
+    """
+    try:
+        with open(request_path, encoding="utf-8") as file:
+            limit = json.load(file).get("memory_limit", default)
+    except Exception:
+        return default
+    return limit if limit is None or type(limit) is int else default
+
+
+def _enter_scope(
+    step_scope: ModuleType, request_path: str, status_path: str, status: dict[str, Any]
+) -> tuple[Any, int | None]:
+    """Write the first status and move into a scope of its own. The scope, None if that can't be
+    done, and the limit that was wanted. A scope that may exist all the same stays named in the
+    status, marked `scope_unsure`, for cdeck to close.
+    """
+    wanted = _wanted_limit(request_path, step_scope.DEFAULT_LIMIT)
+    name = step_scope.new_name()
+    status["scope"], status["memory_limit"] = name, wanted
+    _write_json(status_path, status)  # before the scope is entered, so that cdeck can close it
+    scope, unsure = step_scope.enter(name, wanted)
+    if unsure:
+        status["scope_unsure"] = True
+    elif scope is None:
+        status["scope"] = None
+    if scope is not None:
+        _survive_out_of_memory(scope)
+    limit = None if scope is None else scope.limit
+    if scope is None or limit != wanted:
+        status["memory_limit"] = limit
+        _write_json(status_path, status)
+    return scope, wanted
+
+
+def _survive_out_of_memory(scope: Any) -> None:
+    """After a kill for lack of memory, systemd sends SIGTERM to all that is left in the scope,
+    this process too, which is to live and say what happened. Any other SIGTERM, as at a reboot,
+    ends it.
+    """
+
+    def handle(number: int, frame: object) -> None:
+        if scope.ran_out() is None:
+            signal.signal(number, signal.SIG_DFL)
+            os.kill(os.getpid(), number)
+
+    signal.signal(signal.SIGTERM, handle)
+
+
+def _for_work(scope: Any) -> contextlib.AbstractContextManager[None]:
+    """What is started within this is held to the scope's memory limit."""
+    return contextlib.nullcontext() if scope is None else scope.for_work()
+
+
+def _end_others(scope: Any) -> None:
+    if scope is not None:
+        scope.end_others()
+
+
+def _for_memory(
+    outcome: dict[str, Any],
+    scope: Any,
+    cancelled: bool,
+    failed: Callable[[str], dict[str, Any]],
+) -> dict[str, Any]:
+    """The outcome to write, given whether the scope ran out of memory. If it did, that is marked
+    as `ran_out_of_memory`, on which cdeck closes the scope, and the step failed for it, as
+    `failed` makes of the message, whatever it seemed to end of, unless the user cancelled it.
+    """
+    message = None if scope is None else scope.ran_out()
+    if message is None:
+        return outcome
+    return {**(outcome if cancelled else failed(message)), "ran_out_of_memory": True}
+
+
+def _write_outcome(path: str, outcome: dict[str, Any], scope: Any) -> None:
+    """Write how the Attempt ended. Called once the step's processes have ended, as the Agent may
+    exit before a kill for lack of memory is seen.
+    """
+
+    def failed(message: str) -> dict[str, Any]:
+        memory = {"result": "failed", "reason": "out_of_memory", "message": message, "reset": None}
+        return {**outcome, **memory}
+
+    _write_json(path, _for_memory(outcome, scope, outcome.get("result") == "cancelled", failed))
 
 
 def _sandbox(
@@ -297,8 +406,23 @@ def run(directory: str, adapter_path: str) -> None:
         "started_at": _now(),
         "exit_code": None,
     }
-    _write_json(path("status.json"), status)
+    step_scope = _load_step_scope()
+    scope, wanted = _enter_scope(step_scope, path("request.json"), path("status.json"), status)
+    if wanted is not None and status["memory_limit"] is None and step_scope.problem() is None:
+        # Where the machine never can, the Settings page says so, and a note in every step would
+        # be noise.
+        note = {"at": _now(), "kind": "note", "text": "This step has no memory limit."}
+        with open(path("events.jsonl"), "a", encoding="utf-8") as events:
+            events.write(json.dumps(note) + "\n")
     temporary: str | None = None
+
+    def give_up(outcome: dict[str, Any]) -> None:
+        """End a step that never got to run its Agent."""
+        _end_others(scope)
+        if temporary:
+            shutil.rmtree(temporary, ignore_errors=True)
+        _write_outcome(path("outcome.json"), outcome, scope)
+
     try:
         # Short, as a socket's path has a low length limit, and private: commands may not read
         # /tmp. Recorded at once, so that cdeck can remove it if this process is killed.
@@ -314,30 +438,27 @@ def run(directory: str, adapter_path: str) -> None:
         try:
             request = _with_wrapped_servers(adapter, request, directory, temporary)
         except Exception as error:  # a server never runs uncontained (ADR-0058)
-            shutil.rmtree(temporary, ignore_errors=True)
-            _write_json(path("outcome.json"), _failed(str(error), "mcp_unavailable"))
+            give_up(_failed(str(error), "mcp_unavailable"))
             return
         spec = adapter.build(request, directory, temporary)
         try:
             spec = _wrapped(adapter, request, spec, directory, temporary)
         except Exception as error:  # the Agent never runs uncontained (ADR-0057)
-            shutil.rmtree(temporary, ignore_errors=True)
-            _write_json(path("outcome.json"), _failed(str(error), "sandbox_unavailable"))
+            give_up(_failed(str(error), "sandbox_unavailable"))
             return
         # Said once the adapter is known, so that cdeck knows whether a message could go in.
         status["steering"] = callable(getattr(adapter, "message", None))
         status["extending"] = True
         _write_json(path("status.json"), status)
     except Exception as error:  # whatever it was, the step ends with a reason
-        if temporary:
-            shutil.rmtree(temporary, ignore_errors=True)
-        _write_json(path("outcome.json"), _failed(f"The step could not be set up: {error}"))
+        give_up(_failed(f"The step could not be set up: {error}"))
         return
     try:
-        outcome = _carry_out(directory, adapter, request, spec, status)
+        outcome = _carry_out(directory, adapter, request, spec, status, scope)
     finally:
+        _end_others(scope)
         shutil.rmtree(temporary, ignore_errors=True)
-    _write_json(path("outcome.json"), outcome)
+    _write_outcome(path("outcome.json"), outcome, scope)
 
 
 def _carry_out(
@@ -346,6 +467,7 @@ def _carry_out(
     request: dict[str, Any],
     spec: dict[str, Any],
     status: dict[str, Any],
+    scope: Any,
 ) -> dict[str, Any]:
     """Run the Agent as the adapter's spec says, to its end, and return the outcome."""
 
@@ -361,21 +483,23 @@ def _carry_out(
         open(path("stderr.txt"), "ab") as stderr,
     ):
         try:
-            process = subprocess.Popen(
-                spec["argv"],
-                cwd=spec["cwd"],
-                env=spec["env"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=stderr,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                # A group of its own, to end it and all it starts, and a signal meant for cdeck
-                # is not to reach it.
-                start_new_session=True,
-            )
+            with _for_work(scope):
+                process = subprocess.Popen(
+                    spec["argv"],
+                    cwd=spec["cwd"],
+                    env=spec["env"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=stderr,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    # A group of its own, to end it and all it starts, and a signal meant for cdeck
+                    # is not to reach it.
+                    start_new_session=True,
+                )
         except OSError as error:
+            _end_others(scope)
             _clean_up(spec)
             return _failed(f"The Agent could not be run: {error}")
 
@@ -554,6 +678,8 @@ def _carry_out(
                 ended_by = "time_limit"
             elif os.path.exists(path("cancel")):
                 ended_by = "cancelled"
+            elif scope is not None and scope.ran_out() is not None:
+                ended_by = "stopped"
             elif stop.is_set():
                 ended_by = stop_reason[0]
             if ended_by:
@@ -563,6 +689,7 @@ def _carry_out(
             time.sleep(CHECK_SECONDS)
         # Whatever the step started and left running ends with it.
         _signal_group(process, signal.SIGKILL)
+        _end_others(scope)  # those in a session of their own too
         threads[1].join(timeout=5)
         # What never went in, or went in and was never taken, is Not delivered.
         send_steering(final=True)
@@ -597,28 +724,31 @@ class _Stopped(Exception):
         self.key = key
 
 
-def _stop_asked(directory: str) -> None:
+def _stop_asked(directory: str, scope: Any) -> None:
     for name, key in (("cancel", "cancelled"), ("verify-cancel", "stopped")):
         if os.path.exists(os.path.join(directory, name)):
             raise _Stopped(key)
+    if scope is not None and scope.ran_out() is not None:
+        raise _Stopped("out_of_memory")
 
 
 def _sandboxed(
-    directory: str, argv: list[str], cwd: str, env: dict[str, str], deadline: float
+    directory: str, argv: list[str], cwd: str, env: dict[str, str], deadline: float, scope: Any
 ) -> tuple[int | None, bool, str]:
     """Run one command to its end or the deadline: its exit code (None if it was stopped or
     could not be run), whether it timed out, and the end of what it printed.
     """
     try:
-        process = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        with _for_work(scope):
+            process = subprocess.Popen(
+                argv,
+                cwd=cwd,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
     except OSError as error:
         return None, False, f"It could not be run: {error}"
     kept = bytearray()
@@ -634,7 +764,7 @@ def _sandboxed(
     timed_out = False
     try:
         while process.poll() is None:
-            _stop_asked(directory)
+            _stop_asked(directory, scope)
             if time.monotonic() >= deadline:
                 timed_out = True
                 break
@@ -653,12 +783,12 @@ def _sandboxed(
 
 
 def _verify_commands(
-    directory: str, request: dict[str, Any], spec: dict[str, Any]
+    directory: str, request: dict[str, Any], spec: dict[str, Any], scope: Any
 ) -> dict[str, Any]:
     worktree = request["directory"]
     probe = time.monotonic() + PROBE_SECONDS
     code, timed_out, output = _sandboxed(
-        directory, [*spec["argv"], "sh", "-c", ":"], worktree, spec["env"], probe
+        directory, [*spec["argv"], "sh", "-c", ":"], worktree, spec["env"], probe, scope
     )
     if code != 0:
         why = "It did not start in time." if timed_out else output.strip()[-500:]
@@ -666,7 +796,7 @@ def _verify_commands(
     deadline = time.monotonic() + request["seconds"]
     results = []
     for command in request["commands"]:
-        _stop_asked(directory)
+        _stop_asked(directory, scope)
         result = {**command, "exit_code": None, "timed_out": False, "output": ""}
         results.append(result)
         where = os.path.join(worktree, command["dir"])
@@ -677,7 +807,7 @@ def _verify_commands(
         else:
             argv = [*spec["argv"], "sh", "-c", 'cd -- "$1" && exec sh -c "$2"', "sh"]
             code, timed_out, output = _sandboxed(
-                directory, [*argv, where, command["run"]], worktree, spec["env"], deadline
+                directory, [*argv, where, command["run"]], worktree, spec["env"], deadline, scope
             )
             result.update(exit_code=code, timed_out=timed_out, output=output)
     return {"commands": results}
@@ -690,7 +820,9 @@ def verify(directory: str, adapter_path: str) -> None:
         return os.path.join(directory, name)
 
     status: dict[str, Any] = {"format": FORMAT, "pid": os.getpid(), "started_at": _now()}
-    _write_json(path("verify-status.json"), status)
+    scope, _ = _enter_scope(
+        _load_step_scope(), path("verify-request.json"), path("verify-status.json"), status
+    )
     temporary: str | None = None
     spec: dict[str, Any] = {}
     try:
@@ -705,16 +837,28 @@ def verify(directory: str, adapter_path: str) -> None:
         home = path("verify-home")
         os.makedirs(home, mode=0o700, exist_ok=True)
         spec = _sandbox(request, home, temporary)
-        outcome = _verify_commands(directory, request, spec)
+        outcome = _verify_commands(directory, request, spec, scope)
     except _Stopped as stopped:
         outcome = {stopped.key: True}
     except Exception as error:  # whatever it was, nothing is run outside the sandbox
         outcome = {"unavailable": str(error)}
     finally:
+        _end_others(scope)
         _clean_up(spec)
         if temporary:
             shutil.rmtree(temporary, ignore_errors=True)
-    _write_json(path("verify-outcome.json"), {"format": FORMAT, **outcome})
+    _write_verify_outcome(path("verify-outcome.json"), outcome, scope)
+
+
+def _write_verify_outcome(path: str, outcome: dict[str, Any], scope: Any) -> None:
+    """As `_write_outcome`, for the commands' outcome: `out_of_memory` holds the message."""
+    outcome = _for_memory(
+        outcome,
+        scope,
+        bool(outcome.get("cancelled")),
+        lambda message: {"out_of_memory": message},
+    )
+    _write_json(path, {"format": FORMAT, **outcome})
 
 
 if __name__ == "__main__":

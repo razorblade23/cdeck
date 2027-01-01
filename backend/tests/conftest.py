@@ -53,11 +53,29 @@ from test_sync import REPO, make_synced_project
 from tmux_server import STAND_IN, Tmux, project_dir
 from worktree_helpers import switched_on, updated
 
+from cdeck.agents import supervisor
 from cdeck.agents.registry import CLAUDE_CODE, CODEX, claude_code_agent, codex_agent
 from cdeck.config import Settings
 from cdeck.main import create_app
 
 pytest_plugins = ["heavy_tests"]
+
+
+@pytest.fixture(autouse=True)
+def no_scope_for_this_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test that runs the supervisor in its own process must not move pytest into a systemd
+    scope, whose other processes the supervisor would end. One started as a program, as cdeck
+    starts it, is not affected.
+    """
+    load = supervisor._load_step_scope
+
+    def without_scopes():
+        module = load()
+        module.enter = lambda name, limit: (None, False)
+        module.problem = lambda: "Not in the test's own process."
+        return module
+
+    monkeypatch.setattr(supervisor, "_load_step_scope", without_scopes)
 
 
 @pytest.fixture(autouse=True)

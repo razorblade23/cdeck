@@ -6834,8 +6834,8 @@ button.run-track-reason[aria-expanded='true'] {
   gap: 0.75rem;
 }
 
-/* Wide enough for 100. */
-.page .field > input.percentage-field {
+/* A short number, such as a percentage: wide enough for four digits. */
+.page .field > input.short-number-field {
   width: 7rem;
 }
 

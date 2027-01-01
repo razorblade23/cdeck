@@ -83,6 +83,14 @@ for round_ in scenario.get("steering", []):
     print(json.dumps(echo), flush=True)
     for line in round_.get("lines", []):
         print(line if isinstance(line, str) else json.dumps(line), flush=True)
+if scenario.get("detach"):  # a process in a session of its own, its id written to this file
+    import subprocess
+    detached = subprocess.Popen(["sleep", "60"], start_new_session=True,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    open(scenario["detach"], "w").write(str(detached.pid))
+if scenario.get("eat"):  # a child that takes this many bytes, and no more
+    import subprocess
+    subprocess.run([sys.executable, "-c", f"b'x' * {{scenario['eat']}}"])
 for name in scenario.get("leave_files_after_lines", []):
     open(name, "w").close()
 while scenario.get("linger_until") and not os.path.exists(scenario["linger_until"]):
