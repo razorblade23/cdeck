@@ -8796,6 +8796,11 @@ input.switch:disabled {
   rotate: -90deg;
 }
 
+/* Why a Task was not taken on is shown whole, however long its words. */
+:is(.intake-card, .intake-actions) .card-status {
+  overflow-wrap: anywhere;
+}
+
 .intake-source {
   display: flex;
   flex-wrap: wrap;

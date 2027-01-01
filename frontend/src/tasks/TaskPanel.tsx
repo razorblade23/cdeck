@@ -63,6 +63,8 @@ type Props = {
   /** Why the Task last asked for could not be opened in place of this one. */
   openFailure: string | null
   onClose: () => void
+  /** A press of Take on was accepted. */
+  onTakenOn: () => void
   /** The Task has been deleted here, with whatever was typed in it. */
   onDeleted: () => void
   opening: Opening
@@ -160,6 +162,7 @@ export function TaskPanel({
   loadingAnother,
   openFailure,
   onClose,
+  onTakenOn,
   onDeleted,
   opening,
   moving,
@@ -202,7 +205,7 @@ export function TaskPanel({
       take={take}
       onOpenTask={onOpenTask}
       onRead={() => titleRow.current?.querySelector('h2')?.focus()}
-      onTakenOn={onClose}
+      onTakenOn={onTakenOn}
     />
   )
 

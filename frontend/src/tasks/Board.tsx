@@ -2,6 +2,7 @@ import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
 import { filterBoard, filteredCount, hasCard, staysPut } from './labelFilter'
 import { emptiedIntake, filterIntake, intakeCards } from './intake'
+import { focusInIntake } from './intakeFocus'
 import { IntakeList, IntakeSection } from './IntakeCards'
 import { useIntakeOpen } from './useIntakeOpen'
 import {
@@ -47,7 +48,7 @@ import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen, usePanelPlacement } from '../layout'
 import { pointInRect } from '../panes'
 import { setLeaveGuard } from '../leaveGuard'
-import { STAY, openTerminal, useBackToClose } from '../navigation'
+import { STAY, afterClosing, openTerminal, useBackToClose } from '../navigation'
 import { isBoardPath } from '../routes'
 import { useEscape } from '../shortcuts'
 import { useTouchInput } from '../touch'
@@ -236,6 +237,14 @@ export function Board(props: {
   // The number last pressed in the Blocked view to open a Task, until one is opened another way.
   const pressedInMap = useRef<MapButton | null>(null)
   useFillingPage(openedTask?.id ?? null, fillsPage, pressedInMap)
+  // The Task just taken on, whose Card gets the focus once its panel has closed.
+  const [takenOn, setTakenOn] = useState<{ taskId: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!takenOn) return
+    const focused = focusInIntake(takenOn.taskId)
+    // Once the panel's history entry is left, which puts the scroll position back.
+    afterClosing(() => focused?.scrollIntoView({ block: 'nearest' }))
+  }, [takenOn])
 
   useImperativeHandle(props.ref, () => ({
     openTask: goToTask,
@@ -355,6 +364,17 @@ export function Board(props: {
     if (!openedTask) pressedInMap.current = null
     showPanel(taskId)
     return true
+  }
+
+  /**
+   * A press of Take on was accepted: close the Task, back at Intake, unfolded or its tab chosen.
+   * Opened from the Blocked view, it closes back to that.
+   */
+  function backToIntake(taskId: number) {
+    if (!goToTask(null) || showsMap) return
+    setIntakeOpen(true)
+    setTab('intake')
+    setTakenOn({ taskId })
   }
 
   function openFromMap(taskId: number, pressed: MapButton | null) {
@@ -576,6 +596,7 @@ export function Board(props: {
         loadingAnother={loadingAnother}
         openFailure={openFailure?.taskId === openedTask.id ? openFailure.reason : null}
         onClose={() => goToTask(null)}
+        onTakenOn={() => backToIntake(openedTask.id)}
         onDeleted={() => showPanel(null)}
         opening={opening}
         moving={panelMoving}
