@@ -385,6 +385,7 @@ def create_app(
             app.state.engine, app.state.github, app.state.agents, task_id, note_id
         ),
         watched=settings.session_watch_enabled,
+        stopping=stopping,
     )
     agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()
