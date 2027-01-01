@@ -14,7 +14,7 @@ from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import ChangedDep, GitDep, GitHubDep, RunsDep, SessionDep, SessionHostDep
 from cdeck.routers.dispatch_sheet import merges_without_you
 from cdeck.routers.runs import ApprovedText, RunRead, read_run
-from cdeck.routers.tasks import TaskRead, read_task_by_id
+from cdeck.routers.tasks import CommentsRead, TaskRead, read_task_by_id
 from cdeck.workflows import approval, queue_wait, taking_on, task_text
 from cdeck.workflows.models import Run
 from cdeck.workflows.queue_wait import HeldBy
@@ -27,6 +27,9 @@ class TakeOnSheetRead(BaseModel):
 
     # The Task's text as it is now, which Take on will be held to.
     approved: ApprovedText
+    # A Linked Task's Comments as the timeline shows them, from the same reading of GitHub as
+    # `approved`; None for a Local Task.
+    comments: CommentsRead | None
     # The Workflow that taking the Task on, with triage, begins: Triage while it is untriaged,
     # else its Track's. None where no Run will begin, and `no_run_reason` then says why.
     workflow_id: str | None
@@ -64,14 +67,16 @@ def read_take_on(task_id: int, session: SessionDep, github: GitHubDep, runs: Run
     """
     task = task_lookup.get_task(session, task_id)
     taking_on.check_in_intake(session, task)
-    approved = ApprovedText.from_read(task_text.read(session, github, task, by_number=True))
+    text = task_text.read(session, github, task, by_number=True)
+    read = text.comments_read
     task = task_lookup.get_task(session, task_id)
     found = taking_on.plan(runs, session, task)
     project = get_project(session, task.project_id)
     numbers = sorted(numbers_of(session, found.takes_along).values())
     workflow = found.workflow
     return TakeOnSheetRead(
-        approved=approved,
+        approved=ApprovedText.from_read(text),
+        comments=None if read is None else CommentsRead.from_read(read),
         workflow_id=workflow.id if workflow else None,
         workflow_name=workflow.name if workflow else None,
         no_run_reason=found.no_run_reason,

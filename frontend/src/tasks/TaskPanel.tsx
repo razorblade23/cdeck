@@ -362,6 +362,8 @@ export function TaskPanel({
         repo={project?.github_repo ?? undefined}
         headingIcon="comments"
         whole={take.inIntake}
+        reading={take.comments}
+        readBefore={take.commentsBefore}
         reportUnsaved={reportUnsaved}
       />
     ),

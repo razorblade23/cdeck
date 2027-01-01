@@ -10,8 +10,10 @@ import {
   useMarkNote,
   useNotes,
   type ColumnName,
+  type Comments,
   type Note,
 } from './api'
+import type { CommentsReading } from './takeOnComments'
 import { openRun } from '../navigation'
 import { comingBackSentence } from './comingBack'
 import { categoryName, type CategoryOrPlain } from './noteCategory'
@@ -34,6 +36,7 @@ import { useLeaveGuard } from '../workflows/useLeaveGuard'
  * in its place, and with Notes of two or more Categories there are filters above the list. Notes
  * can be written, edited, marked and deleted here, with files attached, except in Done. The Comments are read when this appears, so render it only
  * where they are to be seen; if they can't be read, that is said here, and the Notes still show.
+ * Those of a Task in Intake may come with its text instead (`reading`), and are then not read here.
  */
 export function Timeline({
   taskId,
@@ -44,6 +47,8 @@ export function Timeline({
   repo,
   headingIcon,
   whole = false,
+  reading,
+  readBefore,
   reportUnsaved,
 }: {
   taskId: number
@@ -64,11 +69,16 @@ export function Timeline({
    * approve.
    */
   whole?: boolean
+  /** The Comments where another reading has them, which **Refresh Comments** then reads again. */
+  reading?: CommentsReading
+  /** Comments read another way before, shown while they are read here. */
+  readBefore?: Comments
   /** Told while a new or edited Note has text that is not saved. */
   reportUnsaved?: UnsavedText['report']
 }) {
   const notes = useNotes(taskId)
-  const comments = useComments(taskId, issueNumber)
+  const alone = useComments(taskId, reading ? null : issueNumber, readBefore)
+  const comments = reading ?? alone
   const linked = issueNumber !== null
   const hidden = comments.data?.hidden_count ?? 0
   const [showEarlier, setShowEarlier] = useState(false)
