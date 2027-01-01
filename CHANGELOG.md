@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Agent steps renew their own login, and a failed login says so ([#738](https://github.com/razorblade23/cdeck/pull/738))
+
 ## 0.2.3 - 2027-01-01
 
 - Merge drawer is slow and blocks when checking Github ([#737](https://github.com/razorblade23/cdeck/pull/737))
