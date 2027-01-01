@@ -165,9 +165,7 @@ def _told_when_later(
     return told
 
 
-def _hold_the_start(
-    git: FakeGit, monkeypatch: pytest.MonkeyPatch, changes_files: bool
-) -> Hold:
+def _hold_the_start(git: FakeGit, monkeypatch: pytest.MonkeyPatch, changes_files: bool) -> Hold:
     """Keep the start of the first step waiting: at the making of its Worktree, or, for a step
     that needs none, at the launch of its supervisor.
     """
