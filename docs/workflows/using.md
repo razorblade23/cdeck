@@ -1358,6 +1358,14 @@ For each limit of the step's Agent it takes the highest that a live Session of t
 A Codex Attempt's reading is the last one in its conversation file.
 A limit past its reset time is ignored, and with nothing known **nothing is held**.
 
+### When the Agent's login fails
+
+A login is renewed by the Agent itself, also in the middle of a step, so you should rarely see this.
+Where it can't be renewed, or there is none, the step fails with "The Agent's login did not work." and the Agent's own message.
+Log in again on cdeck's machine: `/login` in Claude Code, in any Terminal or a [New session](../sessions.md#new-session), or `codex login` for Codex.
+Then [Retry](#a-run-that-failed-or-was-cancelled).
+Logging in doesn't mend every such failure, as where the account itself may not use the Agent: the Agent's message says more.
+
 ### Stopped by Plan limit
 
 An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent.

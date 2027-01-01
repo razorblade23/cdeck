@@ -158,6 +158,10 @@ FAILURE_TEXT = {
     "verify_unavailable": "The Verify commands could not be run in a sandbox.",
     "description_empty": "The step wrote no description of the Pull request.",
     "error_result": "The Agent reported an error.",
+    "login_failed": (
+        "The Agent's login did not work. Log in again in a Terminal on cdeck's machine "
+        "(a New session in cdeck will do), then Retry."
+    ),
     "no_structured_output": "The Agent finished without the structured output the step asks for.",
     "unknown_skill": "The Agent has no such skill.",
     "abandoned_background_work": "The Agent left work running in the background.",

@@ -102,6 +102,32 @@ def test_a_run_that_fails_sends_a_notification(
     assert "structured output" in message["text"]
 
 
+def test_a_login_that_did_not_work_is_said_on_the_step_and_in_the_notification(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = a_task(client, tmp_path)
+    own = "Failed to authenticate: OAuth session expired and could not be refreshed"
+    result = stand_in_claude.result(None, is_error=True, result=own)
+    error = {"type": "assistant", "error": "authentication_failed", "message": {"content": []}}
+    stand_in_claude.script(claude, lines=[stand_in_claude.init(), error, result], exit_code=1)
+
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    told = (
+        "The Agent's login did not work. Log in again in a Terminal on cdeck's machine "
+        f"(a New session in cdeck will do), then Retry. {own}"
+    )
+    [step] = run["steps"]
+    assert (step["failure_reason"], step["failure_message"]) == ("login_failed", told)
+    [message] = sent(push_sender)
+    assert (message["event"], message["text"]) == ("failed", told)
+
+
 def test_a_run_that_completes_sends_nothing(
     client: TestClient,
     tmp_path: Path,

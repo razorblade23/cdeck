@@ -38,8 +38,8 @@ CREDENTIAL_PATHS = {
 # What Claude Code's sandbox hides from the step's commands, in the `~/` form its settings need:
 # those, and the other Agent's login.
 HIDDEN_FROM_COMMANDS = (*CREDENTIAL_PATHS, "~/.codex")
-# What Claude Code needs to reach: its API.
-API_DOMAINS = ("api.anthropic.com", "*.anthropic.com")
+# What Claude Code needs to reach: its API, and where it renews its login.
+API_DOMAINS = ("api.anthropic.com", "*.anthropic.com", "platform.claude.com")
 # Said to the supervisor: it wraps the MCP servers of the request for this adapter (ADR-0058).
 TAKES_MCP_SERVERS = True
 MCP_CONFIG = "mcp.json"
@@ -705,11 +705,33 @@ def judge(
         return outcome("failed", "turn_limit")
     if subtype == "error_max_budget_usd":
         return outcome("failed", "spend_limit")
+    if _login_failed(events, result):
+        return outcome("failed", "login_failed", message=_error_text(result) or _tail(stderr))
     if subtype != "success" or result.get("is_error") or exit_code not in (0, None):
         return outcome("failed", "error_result", message=_error_text(result) or _tail(stderr))
     if request.get("output_schema") and not isinstance(facts["structured_output"], dict):
         return outcome("failed", "no_structured_output")
     return outcome("succeeded")
+
+
+def _login_failed(events: list[dict[str, Any]], result: dict[str, Any]) -> bool:
+    """Whether the Attempt's last turn failed because of the login: its result says so, or the
+    last assistant message of that turn that is no subagent's. Never its text, nor an `api_retry`,
+    which a turn may recover from.
+    """
+    if not result.get("is_error"):
+        return False
+    if result.get("api_error_type") == "authentication_error":
+        return True
+    error = None
+    for event in events:
+        if event is result:
+            break
+        if event.get("type") == "result":
+            error = None
+        elif event.get("type") == "assistant" and event.get("parent_tool_use_id") is None:
+            error = event.get("error")
+    return error == "authentication_failed"
 
 
 def _sum_tokens(results: list[dict[str, Any]]) -> dict[str, int] | None:

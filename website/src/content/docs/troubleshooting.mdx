@@ -107,6 +107,15 @@ srt --settings /tmp/srt-check.json -- echo ok
 
 When it does, retry the Run. You can't run a Workflow's Agents without the Sandbox. Sessions don't use it.
 
+### "The Agent's login did not work."
+
+The Agent is logged out on the machine cdeck runs on, or its login has ended. The Agent's own message follows.
+
+1. Open a [Terminal](/cdeck/sessions/terminal/) on a Session, or start a new one. For Claude Code, type `/login`. For Codex, run `codex login` in a shell on that machine.
+2. Press **Retry** on the Run.
+
+If it fails again right after you logged in, go by the Agent's message. Your account may not have access, for example.
+
 ### "The step ran out of memory."
 
 A program the Step started, often a build or a test, needed more memory than there was. cdeck ended this Step only. What follows tells you which case you have.

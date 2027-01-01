@@ -292,7 +292,7 @@ def test_the_process_declares_what_it_needs_and_a_model_step_may_too(
     assert declared["read"] == [str(package), str(link)]
     # Its login and state, and the one file of the Attempt it writes its last message to.
     assert declared["write"] == [str(tmp_path / "login"), str(tmp_path / "last-message.txt")]
-    assert declared["domains"] == ["chatgpt.com", "api.openai.com"]
+    assert declared["domains"] == ["chatgpt.com", "api.openai.com", "auth.openai.com"]
     assert declared["unix_sockets"] is False  # its sandbox makes no socket
     schema = stepping.needs(
         request(tmp_path / "repository", output_schema={"type": "object"}), str(tmp_path), temporary
@@ -754,6 +754,90 @@ def test_output_that_merely_mentions_a_limit_is_not_one(codex: Path, tmp_path: P
 
     assert done["result"] == "succeeded"
     assert (failed["result"], failed["reason"]) == ("failed", "error_result")
+
+
+# Captured from Codex 0.180.0 with made-up logins, and the other wordings its program holds.
+UNAUTHORIZED = "workspace routing discovery unauthorized (401)"
+NOT_RENEWED = "Your access token could not be refreshed. Please log out and sign in again."
+NO_SESSION = (
+    "Your authentication session could not be refreshed automatically. "
+    "Please log out and sign in again."
+)
+NO_LOGIN = "Error: Not logged in. Run `codex login` or set CODEX_API_KEY."
+NOISE = (
+    "2027-01-01T16:34:31.573033Z ERROR codex_models_manager::manager: failed to refresh available "
+    "models: unexpected status 401 Unauthorized: Your authentication token is not from a valid "
+    "issuer., url: https://chatgpt.com/backend-api/codex/models"
+)
+
+
+def turn_failed(message: str) -> list[dict[str, Any]]:
+    return [
+        {"type": "error", "message": message},
+        {"type": "turn.failed", "error": {"message": message}},
+    ]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        UNAUTHORIZED,
+        NOT_RENEWED,
+        NOT_RENEWED.replace(".", " because your refresh token has expired.", 1),
+        NO_SESSION,
+        "unexpected status 401 Unauthorized: Your authentication token is not from a valid issuer.",
+    ],
+    ids=["unauthorized", "not-renewed", "expired-refresh-token", "no-session", "status-401"],
+)
+def test_a_login_that_did_not_work_is_a_reason_of_its_own(codex: Path, message: str) -> None:
+    reconnecting = {"type": "error", "message": f"Reconnecting... 5/5 ({UNAUTHORIZED})"}
+
+    outcome = judged(STARTED, reconnecting, *turn_failed(message), exit_code=1, stderr=NOISE)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "login_failed")
+    assert outcome["message"] == message
+
+
+def test_never_having_logged_in_is_said_on_standard_error_alone(codex: Path) -> None:
+    stderr = f"Warning: -c/--config for web_search is deprecated.\n{NO_LOGIN}\n"
+
+    outcome = judged(exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "login_failed")
+    assert NO_LOGIN in outcome["message"]
+
+
+def test_standard_errors_401_noise_is_not_a_login_that_did_not_work(codex: Path) -> None:
+    crashed = judged(STARTED, exit_code=1, stderr=NOISE)
+    said_otherwise = judged(STARTED, *turn_failed("tool crashed"), exit_code=1, stderr=NO_LOGIN)
+
+    assert (crashed["result"], crashed["reason"]) == ("failed", "error_result")
+    assert said_otherwise["reason"] == "error_result"
+
+
+def test_a_step_killed_while_it_reconnects_is_interrupted(codex: Path) -> None:
+    reconnecting = {"type": "error", "message": f"Reconnecting... 2/5 ({UNAUTHORIZED})"}
+
+    outcome = judged(STARTED, reconnecting, exit_code=-9)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "interrupted")
+
+
+def test_a_plan_limit_goes_before_a_login_that_did_not_work(codex: Path) -> None:
+    limit = {"type": "error", "message": "You've hit your usage limit (401 Unauthorized)."}
+
+    outcome = judged(STARTED, limit, exit_code=1)
+
+    assert outcome["result"] == "stopped_by_plan_limit"
+
+
+def test_talking_about_logins_is_not_a_login_that_did_not_work(codex: Path) -> None:
+    talk = stand_in_codex.agent_message(f"The page says: {NOT_RENEWED}")
+
+    failed = judged(STARTED, talk, {"type": "error", "message": "tool crashed"}, exit_code=1)
+
+    assert judged(STARTED, talk, DONE)["result"] == "succeeded"
+    assert failed["reason"] == "error_result"
 
 
 def test_a_completed_turn_succeeded_whatever_a_reading_says(codex: Path, tmp_path: Path) -> None:

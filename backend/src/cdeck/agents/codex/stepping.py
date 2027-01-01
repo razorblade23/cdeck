@@ -57,8 +57,8 @@ MCP_FAILED = re.compile(r"required MCP servers failed to initialize: (?P<failure
 # it holds skills and plugins, as with Claude Code's own.
 READABLE_IN_CODEX_HOME = ("skills", "plugins/cache")
 CODEX_HOME = "~/.codex"
-# What Codex needs to reach: its API and the login's.
-API_DOMAINS = ("chatgpt.com", "api.openai.com")
+# What Codex needs to reach: its API, and where it renews its login.
+API_DOMAINS = ("chatgpt.com", "api.openai.com", "auth.openai.com")
 # Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # What an error says when the sandbox, or the proxy that lets it reach some domains, could not
@@ -82,6 +82,14 @@ DENIED_PATCH = re.compile(r"patch rejected:[^\"\\\n]*", re.IGNORECASE)
 
 # What an error Codex prints says when the Plan limit is reached, in Codex's own words.
 USAGE_LIMIT_MESSAGE = re.compile(r"usage limit", re.IGNORECASE)
+# What an error says when the login did not work. Codex gives no more than its words.
+LOGIN_FAILED_MESSAGE = re.compile(
+    r"(access token|authentication session) could not be refreshed"
+    r"|unauthorized \(401\)|401 Unauthorized",
+    re.IGNORECASE,
+)
+# Never logged in, which only standard error says. Its other 401 lines are noise.
+NOT_LOGGED_IN_MESSAGE = re.compile(r"Not logged in")
 
 
 class AdapterError(Exception):
@@ -756,6 +764,9 @@ def judge(
             return outcome("failed", "sandbox_unavailable", message=problem)
         if last is None and (exit_code is None or exit_code < 0 or exit_code in (130, 137, 143)):
             return outcome("failed", "interrupted")
+        error = _error_text(events)
+        if LOGIN_FAILED_MESSAGE.search(error) if error else NOT_LOGGED_IN_MESSAGE.search(stderr):
+            return outcome("failed", "login_failed", message=problem)
         return outcome("failed", "error_result", message=problem)
     if request.get("output_schema") and not isinstance(structured, dict):
         return outcome("failed", "no_structured_output")
