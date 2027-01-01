@@ -178,6 +178,12 @@ class FakeStream {
   close() {}
 }
 Object.assign(globalThis, { EventSource: FakeStream })
+// What the Task panel looks for as well.
+class FakeObserver {
+  observe() {}
+  disconnect() {}
+}
+Object.assign(globalThis, { ResizeObserver: FakeObserver, HTMLElement: Node })
 
 const load = async <T>(path: string) =>
   (
@@ -186,7 +192,7 @@ const load = async <T>(path: string) =>
       logLevel: 'error',
     })
   ).module
-const { section, live } = await (async () => {
+const { section, panel, live, api } = await (async () => {
   const section = await load<{
     PullRequestSection: ComponentType<{
       taskId: number
@@ -194,8 +200,12 @@ const { section, live } = await (async () => {
       unfinishedRun: boolean
     }>
   }>('./PullRequestSection.tsx')
+  const panel = await load<{ TaskPanel: ComponentType<Record<string, unknown>> }>('./TaskPanel.tsx')
   const live = await load<{ useLiveUpdates: () => void }>('../api/useLiveUpdates.ts')
-  return { section, live }
+  const api = await load<{
+    useUpdateTask: (taskId: number) => { mutateAsync: (body: object) => Promise<unknown> }
+  }>('./api.ts')
+  return { section, panel, live, api }
 })()
 // Only now, as it looks for a window when it loads.
 const { createRoot } = await import('react-dom/client')
@@ -237,9 +247,49 @@ const progress = (changes: Record<string, unknown> = {}) => ({
   ...changes,
 })
 
-/** A Task's section with its server, whose answers the test sets. */
-async function open(t: TestContext) {
+const task = (changes: Record<string, unknown> = {}) => ({
+  id: 1,
+  number: 1,
+  project_id: 1,
+  title: 'The title',
+  body: '',
+  column: 'next',
+  agent: 'claude',
+  position: 0,
+  ancestors: [],
+  ancestor_ids: [],
+  ancestor_numbers: [],
+  freed_by_wontfix: [],
+  freed_by_wontfix_numbers: [],
+  children: [],
+  blocked_child_ids: [],
+  blocked_child_numbers: [],
+  blocked_by: [],
+  blocks: [],
+  blocked: false,
+  labels: [],
+  areas: [],
+  handoff_note: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  session_state: null,
+  issue_number: null,
+  issue_url: null,
+  issue_author: null,
+  parent_id: null,
+  has_session: false,
+  has_unfinished_run: false,
+  worktree_path: '/worktrees/one',
+  worktree_branch: 'task-1',
+  worktree_unfinished: false,
+  ...changes,
+})
+
+/** A Task's section, or its whole panel, with its server, whose answers the test sets. */
+async function open(t: TestContext, where: 'section' | 'panel' = 'section') {
   const server = {
+    title: 'The title',
+    task: task(),
     assessment: () => Promise.resolve(Response.json(assessment())),
     progress: progress(),
     branch: true,
@@ -248,6 +298,7 @@ async function open(t: TestContext) {
   const asked = { assessment: 0 }
   const presses: Record<string, unknown>[] = []
   t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') return Promise.resolve(Response.json(server.task))
     if (init?.method === 'POST') {
       presses.push(JSON.parse(String(init.body)))
       const answer = server.merge()
@@ -260,14 +311,17 @@ async function open(t: TestContext) {
     if (url === '/api/tasks/1/merge/progress') {
       return Promise.resolve(Response.json(server.progress))
     }
+    if (url !== '/api/tasks/1/pull-request') {
+      return Promise.resolve(Response.json(url === '/api/sessions' ? [] : null))
+    }
     return Promise.resolve(
       Response.json({
         available: true,
         url: null,
         disabled_reason: server.branch ? null : 'This Task has no Worktree branch.',
         warning: null,
-        title: 'The title',
-        body: '',
+        title: server.title,
+        body: 'The body',
       }),
     )
   })
@@ -280,18 +334,37 @@ async function open(t: TestContext) {
     client.clear()
     page.body.removeChild(container)
   })
+  let update: ReturnType<typeof api.useUpdateTask>
   function App() {
     live.useLiveUpdates()
+    update = api.useUpdateTask(1)
+    if (where === 'panel') {
+      return createElement(panel.TaskPanel, {
+        task: server.task,
+        loadingAnother: false,
+        openFailure: null,
+        onClose() {},
+        onDeleted() {},
+        opening: { pending: null, onOpenSession() {} },
+        moving: { pending: false, onMove() {} },
+        noteDrafts: { get: () => undefined, set() {}, subscribe: () => () => {} },
+        reportUnsaved() {},
+        onOpenTask() {},
+      })
+    }
     return createElement(section.PullRequestSection, {
       taskId: 1,
       hasBranch: true,
       unfinishedRun: false,
     })
   }
-  await act(async () =>
-    root.render(createElement(QueryClientProvider, { client }, createElement(App))),
-  )
-  await settle()
+  const render = async () => {
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client }, createElement(App))),
+    )
+    await settle()
+  }
+  await render()
 
   const find = (name: string, text?: string) =>
     container.find((n) => n.nodeName === name && (text === undefined || n.textContent === text))
@@ -301,6 +374,7 @@ async function open(t: TestContext) {
     asked,
     presses,
     client,
+    render,
     find,
     dialog,
     text: () => container.textContent,
@@ -312,6 +386,10 @@ async function open(t: TestContext) {
     async told(next: ReturnType<typeof progress>) {
       server.progress = next
       await act(async () => streams.at(-1)!.onmessage!())
+      await settle()
+    },
+    async rename(title: string) {
+      await act(async () => void (await update.mutateAsync({ title })))
       await settle()
     },
     async rereadQuietly() {
@@ -512,3 +590,134 @@ for (const [after, how] of [
     assert.match(shown.text(), /Looking at the branch and asking GitHub…/)
   })
 }
+
+const mergedResult = progress({
+  state: 'merged',
+  result: {
+    url: 'https://github.com/o/r/pull/9',
+    head: 'abc',
+    method: 'merge',
+    merge_commit: 'fed',
+    target_branch: null,
+    pushed: false,
+    finished: true,
+    note: null,
+  },
+})
+const withoutWorktree = { column: 'done', worktree_path: null, worktree_branch: null }
+
+test('the Task panel tells the result once the Worktree is gone, and keeps the focus', async (t) => {
+  const shown = await open(t, 'panel')
+  await shown.openDrawer()
+  shown.server.progress = progress({ state: 'working', mode: 'merge-new' })
+  await press(shown.merge()!)
+  const line = page.activeElement
+  assert.equal(line.attributes.role, 'status')
+
+  shown.server.branch = false
+  shown.server.task = task(withoutWorktree)
+  await shown.told(mergedResult)
+  await shown.render()
+
+  assert.match(shown.text(), /The Pull request is merged\./)
+  assert.ok(page.activeElement === line, 'the focus is still on the line')
+  assert.ok(shown.find('A', 'Pull request'))
+  assert.equal(shown.find('BUTTON', 'Merge'), undefined)
+})
+
+test('the Task panel tells the result after a reload, with no Worktree', async (t) => {
+  t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
+  const shown = await open(t, 'panel')
+  shown.server.task = task(withoutWorktree)
+  await shown.render()
+
+  await shown.told(mergedResult)
+
+  assert.match(shown.text(), /The Pull request is merged\./)
+})
+
+test('a field you did not type in follows a re-read, and one you did stays', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+  await type(shown.find('TEXTAREA')!, 'My own words')
+  shown.server.assessment = () =>
+    Promise.resolve(Response.json(assessment({ title: 'Renamed', body: 'Another body' })))
+
+  await shown.rereadQuietly()
+
+  assert.equal(shown.find('INPUT')!.value, 'Renamed')
+  assert.equal(shown.find('TEXTAREA')!.value, 'My own words')
+  await press(shown.merge()!)
+  assert.equal(shown.presses[0].title, 'Renamed')
+  assert.equal(shown.presses[0].body, 'My own words')
+})
+
+test('your own rename throws the read kept away at once, before GitHub has answered', async (t) => {
+  const shown = await open(t)
+  const reading = held()
+  shown.server.assessment = reading.response
+
+  await shown.rename('Renamed') // the Pull request still says the old title
+  await shown.openDrawer()
+
+  assert.equal(shown.merge(), undefined)
+  reading.answer(Response.json(assessment({ title: 'Renamed' })))
+  await settle()
+  assert.equal(shown.find('INPUT')!.value, 'Renamed')
+})
+
+for (const drawer of ['closed', 'open'] as const) {
+  test(`a Task renamed anywhere has the assessment read again, the drawer ${drawer}`, async (t) => {
+    const shown = await open(t)
+    if (drawer === 'open') await shown.openDrawer()
+    shown.server.title = 'Renamed'
+    shown.server.assessment = () =>
+      Promise.resolve(Response.json(assessment({ title: 'Renamed' })))
+
+    await shown.told(progress())
+    if (drawer === 'closed') await shown.openDrawer()
+
+    assert.equal(shown.find('INPUT')!.value, 'Renamed')
+    assert.equal(shown.asked.assessment, 2)
+    await shown.told(progress())
+    assert.equal(shown.asked.assessment, 2, 'once')
+  })
+}
+
+test('Look again keeps the focus while it reads, and gives it to Cancel as it goes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  const shown = await open(t)
+  t.mock.timers.tick(61_000)
+  shown.server.assessment = () => Promise.resolve(new Response(null, { status: 502 }))
+  await shown.openDrawer()
+  const again = shown.find('BUTTON', 'Look again')!
+  again.focus()
+  const reading = held()
+  shown.server.assessment = reading.response
+
+  await press(again)
+
+  assert.ok(page.activeElement === again)
+  assert.equal(disabled(again), true)
+  const asked = shown.asked.assessment
+  await press(again)
+  assert.equal(shown.asked.assessment, asked, 'not read twice at once')
+
+  reading.answer(Response.json(assessment()))
+  await settle()
+
+  assert.equal(shown.find('BUTTON', 'Look again'), undefined)
+  assert.ok(page.activeElement === shown.find('BUTTON', 'Cancel'))
+})
+
+test('Look again with nothing read yet gives the focus to Cancel too', async (t) => {
+  t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
+  const shown = await open(t)
+  shown.server.assessment = () => Promise.resolve(new Response(null, { status: 502 }))
+  await shown.openDrawer()
+  shown.server.assessment = held().response
+
+  await press(shown.find('BUTTON', 'Look again')!)
+
+  assert.ok(page.activeElement === shown.find('BUTTON', 'Cancel'))
+})

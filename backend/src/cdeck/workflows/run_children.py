@@ -139,7 +139,7 @@ def candidates(
             reason = ("claimed", "A Session has a Claim on it.")
         elif node.id in running:
             reason = ("unfinished_run", "It has an unfinished Run.")
-        elif merge_progress.working(db, node.id):
+        elif merge_progress.run_refusal(db, node.id) is not None:
             reason = (merge_progress.IN_PROGRESS, "It is being merged.")
         elif any(c.column != "done" for c in tree.counted_children(node.id)):
             reason = ("has_open_children", "It is a Parent Task with open Child Tasks of its own.")

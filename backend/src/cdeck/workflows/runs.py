@@ -903,7 +903,7 @@ class Runs:
         if task.id in occupancy.unfinished_task_ids(db):
             raise _already_has_a_run()
         assert task.id is not None
-        merge_progress.refuse_while_merging(db, task.id)
+        merge_progress.refuse_run_while_merging(db, task.id)
 
     # --- Cancel --------------------------------------------------------------------------
 
@@ -1025,7 +1025,7 @@ class Runs:
         # What the early decision loaded (Steps, Child Runs) may have changed meanwhile.
         db.expire_all()
         task = get_task(db, run.task_id)
-        merge_progress.refuse_while_merging(db, run.task_id)  # before git is touched
+        merge_progress.refuse_run_while_merging(db, run.task_id)  # before git is touched
         if text is None:  # a Local Task's, read with changes locked out
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
@@ -1045,7 +1045,7 @@ class Runs:
             texts = retrying_children.check_under_lock(db, plan.children, children, child_texts)
             returning = [(child, texts[child.task_id]) for child in plan.children.returning]
             for child, _ in returning:
-                merge_progress.refuse_while_merging(db, child.task_id)
+                merge_progress.refuse_run_while_merging(db, child.task_id)
         self._forget_what_is_due()
         # The failure a Failed Run showed is dealt with. A Run you Cancelled was settled by its
         # Cancel, and a Cancelled Notification sent by something else is never settled, only

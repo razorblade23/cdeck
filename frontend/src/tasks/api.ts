@@ -349,7 +349,11 @@ export function useUpdateTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskUpdate) => apiPatch<Task>(`/tasks/${taskId}`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: () => {
+      // Read ahead with the old title. An open Merge dialog is told by `useReadMergeAhead`.
+      queryClient.removeQueries({ queryKey: [MERGE_ASSESSMENT_KEY, taskId], type: 'inactive' })
+      return queryClient.invalidateQueries({ queryKey: allBoards })
+    },
   })
 }
 
@@ -446,12 +450,29 @@ export function useMergeAssessment(taskId: number) {
   return useQuery({ ...mergeAssessmentQuery(taskId), refetchOnWindowFocus: false })
 }
 
-/** Read the assessment before the dialog is opened, while `wanted`, and keep it a few minutes. */
-export function useReadMergeAhead(taskId: number, wanted: boolean) {
+/**
+ * Read the assessment before the dialog is opened, while `wanted`, and keep it a few minutes. One
+ * with another title or description than `state`, which live updates keep current, is out of date:
+ * it is thrown away, or read again where the dialog shows it.
+ */
+export function useReadMergeAhead(
+  taskId: number,
+  wanted: boolean,
+  state: PullRequestState | undefined,
+) {
   const queryClient = useQueryClient()
+  const { title, body } = state ?? {}
+  useEffect(() => {
+    if (title === undefined) return
+    const queryKey = [MERGE_ASSESSMENT_KEY, taskId]
+    const kept = queryClient.getQueryData<MergeAssessment>(queryKey)
+    if (kept && kept.title === title && kept.body === body) return
+    queryClient.removeQueries({ queryKey, type: 'inactive' })
+    void queryClient.invalidateQueries({ queryKey })
+  }, [queryClient, taskId, title, body])
   useEffect(() => {
     if (wanted) void queryClient.prefetchQuery(mergeAssessmentQuery(taskId))
-  }, [queryClient, taskId, wanted])
+  }, [queryClient, taskId, wanted, title, body])
 }
 
 const mergeProgressKey = (taskId: number) => ['merge-progress', taskId]

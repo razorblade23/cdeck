@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNow } from '../useNow'
 import { useMergeProgress, usePullRequest, useReadMergeAhead } from './api'
 import { MergeDialog } from './MergeDialog'
@@ -19,6 +19,8 @@ type Props = {
   hasBranch: boolean
   /** Whether a Run of a Workflow on the Task is unfinished. */
   unfinishedRun: boolean
+  /** Of the section, where there is anything to show. */
+  style?: CSSProperties
 }
 
 /**
@@ -28,7 +30,7 @@ type Props = {
  * GitHub repo the button merges with git (ADR-0050), and nothing else is offered. A merge is
  * carried out after the dialog has closed: how it goes, and what it came to, is under the button.
  */
-export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) {
+export function PullRequestSection({ taskId, hasBranch, unfinishedRun, style }: Props) {
   const found = usePullRequest(taskId, unfinishedRun, hasBranch)
   const progress = useMergeProgress(taskId)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -37,13 +39,17 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) 
   // A press closed the dialog: the focus goes to the line that says how the merge goes, which
   // stays whatever becomes of the button.
   const [toTold, setToTold] = useState(false)
-  const offer = pullRequestOffer(found.data)
+  // Without the branch, what was last read of it no longer holds.
+  const standing = hasBranch ? found.data : undefined
+  const error = hasBranch ? found.error : null
+  const offer = pullRequestOffer(standing)
   const button = sectionButton(offer, progress.data)
   const state = progress.data?.state
   useDiscardAssessment(taskId, state, dialogOpen)
   useReadMergeAhead(
     taskId,
     state !== undefined && state !== 'working' && button !== null && !button.disabled,
+    standing,
   )
   const working = state === 'working'
   const ended = endedLines(progress.data)
@@ -68,12 +74,12 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) 
       }}
     />
   )
-  const shown = !found.error && button !== null
-  const section = (found.error || shown || telling) && (
-    <div style={{ display: 'grid', gap: 4, justifyItems: 'start', alignContent: 'start' }}>
-      {found.error && (
+  const shown = !error && button !== null
+  const section = (error || shown || telling) && (
+    <div style={{ display: 'grid', gap: 4, justifyItems: 'start', alignContent: 'start', ...style }}>
+      {error && (
         <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-          Could not look for a Pull request: {found.error.message}
+          Could not look for a Pull request: {error.message}
         </p>
       )}
       {shown && (

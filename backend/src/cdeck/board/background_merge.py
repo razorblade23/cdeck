@@ -12,7 +12,13 @@ from collections.abc import Callable
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import merge_progress, merging, pull_requests, task_numbers
+from cdeck.board import (
+    merge_finishes_children,
+    merge_progress,
+    merging,
+    pull_requests,
+    task_numbers,
+)
 from cdeck.board.errors import DomainError, InvalidInput, RuleViolation
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
@@ -46,7 +52,9 @@ def accept(
     # Claimed with changes locked out, before the merge is assessed, so no Run slips in. Not
     # where a Run is unfinished: that one must go on, and the press is refused below.
     claimed = task_id not in occupancy.unfinished_task_ids(db)
-    earlier = merges.claim(task) if claimed else None
+    # Their own Runs don't refuse the merge, but none may begin on them: it would be Cancelled.
+    combined = {c.child_id for c in merge_finishes_children.combined_by(db, task_id)}
+    earlier = merges.claim(task, combined) if claimed else None
     try:
         standing = pull_requests.read_standing(db, task_id)  # ends the transaction
         _check(git, task_id, standing, title, method, expected_head, new_pull_request)

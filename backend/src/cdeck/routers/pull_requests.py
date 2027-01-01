@@ -225,7 +225,7 @@ def resolve_conflict(
     """Begin a Run that has an Agent resolve the Task branch's Conflict with the default branch, and
     tests the result. It pushes and merges nothing.
     """
-    merge_progress.refuse_while_merging(session, task_id)
+    merge_progress.refuse_run_while_merging(session, task_id)
     run_id = resolve_run.begin(runs, session, git, github, host, task_id)
     background.add_task(runs.look)
     return ResolveRead(run_id=run_id)

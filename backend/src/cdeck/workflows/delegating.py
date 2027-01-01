@@ -229,7 +229,7 @@ def _plan_delegation(
                 "child_task_unavailable",
                 f"{name} is in Done or already has an unfinished Run.",
             )
-        if merge_progress.working(db, child_task.id):
+        if merge_progress.run_refusal(db, child_task.id) is not None:
             raise _BadDelegation("child_task_unavailable", f"{name} is being merged.")
         if (reason := unusable_reason(workflow, child_task, project)) is not None:
             raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")

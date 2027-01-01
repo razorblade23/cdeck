@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { keepFocusIn } from '../keepFocusIn'
 import { openRun, useBackToClose } from '../navigation'
@@ -59,6 +59,8 @@ export function MergeDialog({ taskId, onClose }: Props) {
   const busy = merge.isPending || resolving.isPending
   const started = resolving.data?.run_id
   const discard = useDiscardOnClose(taskId)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const focusCancel = useCallback(() => queueMicrotask(() => cancel.current?.focus()), [])
 
   const refused = (error: Error) => {
     discard()
@@ -96,10 +98,11 @@ export function MergeDialog({ taskId, onClose }: Props) {
             assessment={assessment.data}
             waits={waits}
             looking={assessment.isFetching}
-            staleBecause={
-              assessment.isError && !assessment.isFetching ? assessment.error.message : null
-            }
+            // The error stays while it is read again, and with it the button, which may have the focus.
+            staleBecause={assessment.isError ? assessment.error.message : null}
             onLookAgain={() => void assessment.refetch()}
+            cancel={cancel}
+            onFocusLost={focusCancel}
             merging={merge.isPending}
             resolving={resolving.isPending}
             error={merge.error ?? resolving.error}
@@ -145,11 +148,13 @@ export function MergeDialog({ taskId, onClose }: Props) {
               </button>
             )}
             {started === undefined && assessment.error && (
-              <button type="button" onClick={() => void assessment.refetch()}>
-                Look again
-              </button>
+              <LookAgain
+                looking={assessment.isFetching}
+                onPress={() => void assessment.refetch()}
+                onFocusLost={focusCancel}
+              />
             )}
-            <button type="button" autoFocus onClick={close}>
+            <button ref={cancel} type="button" autoFocus onClick={close}>
               {started !== undefined ? 'Close' : 'Cancel'}
             </button>
           </div>
@@ -179,6 +184,41 @@ function useDiscardOnClose(taskId: number): () => void {
   }
 }
 
+/**
+ * Reads the assessment again. `onFocusLost` is called where it has the keyboard focus as it goes:
+ * that is for **Cancel**, and not for Merge, which another Enter would press.
+ */
+function LookAgain({
+  looking,
+  onPress,
+  onFocusLost,
+}: {
+  looking: boolean
+  onPress: () => void
+  onFocusLost: () => void
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const own = button.current
+    // Runs while the button is still in the page, and so still has the focus.
+    return () => {
+      if (own === document.activeElement) onFocusLost()
+    }
+  }, [onFocusLost])
+  return (
+    <button
+      ref={button}
+      type="button"
+      aria-disabled={looking || undefined}
+      onClick={() => {
+        if (!looking) onPress()
+      }}
+    >
+      Look again
+    </button>
+  )
+}
+
 function Assessed({
   taskId,
   assessment,
@@ -186,6 +226,8 @@ function Assessed({
   looking,
   staleBecause,
   onLookAgain,
+  cancel,
+  onFocusLost,
   merging,
   resolving,
   error,
@@ -203,6 +245,8 @@ function Assessed({
   /** Why the last read of it failed; null where it did not. */
   staleBecause: string | null
   onLookAgain: () => void
+  cancel: RefObject<HTMLButtonElement | null>
+  onFocusLost: () => void
   merging: boolean
   /** A press of **Let an Agent resolve it** is under way. */
   resolving: boolean
@@ -213,8 +257,11 @@ function Assessed({
   onClose: () => void
 }) {
   const open = useOpenPullRequest(taskId)
-  const [title, setTitle] = useState(assessment.title)
-  const [body, setBody] = useState(assessment.body)
+  // Null until you type in the field: until then it follows what is read.
+  const [typedTitle, setTitle] = useState<string | null>(null)
+  const [typedBody, setBody] = useState<string | null>(null)
+  const title = typedTitle ?? assessment.title
+  const body = typedBody ?? assessment.body
   const [chosen, setChosen] = useState<string | null>(null)
   const mode = mergeMode(assessment)
   const { warnings: found } = splitFindings(assessment)
@@ -330,11 +377,7 @@ function Assessed({
           <p role="status" className="warning merge-text">
             This couldn't be refreshed, so it may be out of date: {staleBecause}
           </p>
-          {waits && (
-            <button type="button" onClick={onLookAgain}>
-              Look again
-            </button>
-          )}
+          {waits && <LookAgain looking={looking} onPress={onLookAgain} onFocusLost={onFocusLost} />}
         </>
       )}
       {pending && (
@@ -384,7 +427,13 @@ function Assessed({
             {open.isPending ? 'Opening…' : 'Open draft'}
           </button>
         )}
-        <button type="button" autoFocus disabled={merging || resolving} onClick={onClose}>
+        <button
+          ref={cancel}
+          type="button"
+          autoFocus
+          disabled={merging || resolving}
+          onClick={onClose}
+        >
           Cancel
         </button>
       </div>
