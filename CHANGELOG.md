@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Let an Agent step make the public docs' pictures, and humanize the public docs ([#741](https://github.com/razorblade23/cdeck/pull/741))
 - Closing a drawer left open while the Task was merged elsewhere drops the focus to the body ([#740](https://github.com/razorblade23/cdeck/pull/740))
 - The Merge button on the phone Run page is about 27 px tall ([#739](https://github.com/razorblade23/cdeck/pull/739))
 - Agent steps renew their own login, and a failed login says so ([#738](https://github.com/razorblade23/cdeck/pull/738))
