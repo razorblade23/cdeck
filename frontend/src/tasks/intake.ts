@@ -3,6 +3,7 @@
  * whether the text you would take a Task on by is the one on screen.
  */
 
+import { taskNumber } from './taskNumber.ts'
 import type { Task } from './api'
 // The `.ts` extension lets node's test runner load this file.
 import { hasIntakeCard, keyAfter, matchesLabels } from './labelFilter.ts'
@@ -64,10 +65,38 @@ export function filterIntake<T extends Filterable>(
 }
 
 type Said = { author?: string | null; text: string }
-type Approved = { title: string; body?: string | null; comments?: Said[]; notes?: Said[] }
+/** A Note as the approved text has it, or as the timeline reads it. */
+type SaidNote = Said & {
+  id?: number | null
+  category?: string | null
+  superseded_by?: string | null
+  superseded?: { note_id: number | null; task_number: number | null } | null
+}
+type Approved = { title: string; body?: string | null; comments?: Said[]; notes?: SaidNote[] }
 
 const said = (list: readonly Said[] | undefined) =>
   (list ?? []).map((one) => [one.author ?? null, one.text])
+
+/**
+ * As the approved text names it, which the two are compared by: a Note by its number alone, unlike
+ * on the timeline (`noteMarks.supersededBy`), where its Task is needed to reach it.
+ */
+function supersededBy({ superseded_by, superseded }: SaidNote): string | null {
+  if (superseded_by) return superseded_by
+  if (!superseded) return null
+  if (superseded.note_id != null) return `Note ${superseded.note_id}`
+  return taskNumber(superseded.task_number!)
+}
+
+/** Their Category and Superseded mark belong to the Notes' text (ADR-0084). */
+const saidNotes = (list: readonly SaidNote[] | undefined) =>
+  (list ?? []).map((one) => [
+    one.author ?? null,
+    one.text,
+    one.id ?? null,
+    one.category ?? null,
+    supersededBy(one),
+  ])
 
 /** Tells one text from another: all of what a Take on approves. */
 export function textKey(approved: Approved): string {
@@ -75,7 +104,7 @@ export function textKey(approved: Approved): string {
     approved.title,
     approved.body ?? '',
     said(approved.comments),
-    said(approved.notes),
+    saidNotes(approved.notes),
   ])
 }
 
@@ -86,11 +115,11 @@ export function textKey(approved: Approved): string {
 export function sameText(
   approved: Approved,
   comments: readonly Said[] | undefined,
-  notes: readonly Said[] | undefined,
+  notes: readonly SaidNote[] | undefined,
 ): boolean {
   return (
-    JSON.stringify([said(approved.comments), said(approved.notes)]) ===
-    JSON.stringify([said(comments as Said[] | undefined), said(notes as Said[] | undefined)])
+    JSON.stringify([said(approved.comments), saidNotes(approved.notes)]) ===
+    JSON.stringify([said(comments as Said[] | undefined), saidNotes(notes)])
   )
 }
 

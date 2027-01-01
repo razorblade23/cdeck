@@ -66,7 +66,9 @@ One that can't be used stays in the list, disabled, with its reason:
   Naming `{{ task }}` or `{{ issue }}` in a Step's text does not count: both give a Local Task's own text;
 - it has a Step that changes files, and [Parallel Sessions](../worktrees.md) are off for the Project.
 
-Picking one opens a sheet with the outline of its Steps and the **text you approve**: the Task's title, body, [Notes](../comments.md) with who wrote each and, for a Linked Task, the Issue's visible Comments.
+Picking one opens a sheet with the outline of its Steps and the **text you approve**: the Task's title, body, [Notes](../comments.md) with each one's number, [Category](../comments.md#categories-and-superseded-notes) and who wrote it and, for a Linked Task, the Issue's visible Comments.
+A Superseded Note is folded to one line that says what superseded it and that it is left out: no Step is given it.
+A Category or mark changed between reading and Dispatching is refused as changed text is.
 Anyone, an Agent included, may have written that text, so read it.
 It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden.
 **Dispatch** begins the Run with exactly that text and opens its [page](#the-run-page).
@@ -162,9 +164,9 @@ No Notification is sent when it starts.
 Once its first Step has begun no blocker stops the Run, and a Retry never looks at them.
 
 **What it holds.**
-It keeps the Task's text, Notes and Workflow file as they were when you Dispatched, however long it waits.
+It keeps the Task's text, Notes (with their Categories and marks) and Workflow file as they were when you Dispatched, however long it waits.
 To give it newer text, Cancel it and Dispatch again.
-Its page says so if the Task's text, Notes or Issue Comments have changed since, as a Gate does (or that this can't be told, where the Issue can't be read), and that doesn't stop it.
+Its page says so if the Task's text, Notes, their Categories or marks, or Issue Comments have changed since, as a Gate does (or that this can't be told, where the Issue can't be read), and that doesn't stop it.
 
 **An older branch.**
 A Task that already has a branch keeps it, and cdeck merges nothing into it.
@@ -919,13 +921,13 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 
 | Step | What you can edit |
 | --- | --- |
-| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
-| Model step | prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
+| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, [**Only Notes of some Categories**](#the-notes-settings), `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
+| Model step | [**Only Notes of some Categories**](#the-notes-settings), prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
 | Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
 | Notify step | its message |
 | Gate | its message and answers |
 | Issue step | the comment |
-| Task step | the labels to add, the labels to remove and the Note |
+| Task step | the labels to add, the labels to remove, the Note, [its Category and whether it supersedes](#the-notes-settings) |
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
 | Delegate step | **Child Tasks from**, chosen among the Task steps before it on every path; **Workflow of the Child Runs**, chosen among the Workflow ids; **Approved by**, chosen among the Gates before it on every path; and whether an Agent may [resolve the Conflicts](#a-delegate-steps-conflicts) its Child Runs meet. Delegate can be added in **Add Step**, written with the three fields empty |
 | Join step | **Waits for**, chosen among the Delegate steps before it on every path. Join can be added in **Add Step**, written with the field empty |
@@ -951,6 +953,16 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 - Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view.
   So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
+
+#### The Notes settings
+
+- **Only Notes of some Categories**, on an Agent or Model step, is the file's [`notes`](spec.md#the-notes-a-step-is-given-adr-0084).
+  Ticking it writes every Category, for you to untick those to leave out; unticking it takes `notes` out, so that the step gets every current Note.
+  With every Category unticked the step is given only your Notes and Carry-over Notes, which it always gets.
+- **Category of the Note**, on a Task step, is **Plain** unless chosen.
+  With a Category there is **Supersedes earlier Notes of this Category** ([the two keys](spec.md#a-task-steps-category-and-supersedes)).
+  Choosing **Plain** takes both keys out.
+  The card shows both.
 
 #### Offered values
 
@@ -1303,7 +1315,7 @@ trigger:
   Where the picker offers a Label that a live Trigger names, it says which Workflow adding it begins.
 - If the Task already has the Label from an Agent, cdeck or the copy of its Issue's labels, the Labels list offers **Make it yours (begins the Workflow)**: one action that makes it yours and fires.
   A Label that is already yours does nothing; remove it and add it again to run again.
-- The Run holds the title and body as cdeck held them when you added the Label, and leaves out Comments and Notes written or edited after that.
+- The Run holds the title and body as cdeck held them when you added the Label, and leaves out Comments and Notes written or edited after that, and ignores Superseded marks set after it.
   For a Linked Task the Issue is read as the Run begins: if its title or body were edited since, no Run begins and the Card's note says why.
 - Several Labels added each get a Run, which [queue](#queued-runs) in the order added.
   A restart between adding a Label and its Run beginning loses nothing and begins one Run.

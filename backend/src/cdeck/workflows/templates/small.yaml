@@ -121,8 +121,11 @@ steps:
   - id: post-brief
     type: task
     note: "{{ brief.brief }}"
+    category: brief
+    supersedes: true
   - id: implement
     type: agent
+    notes: [spec, brief, decision, research, plain]
     skill: mattpocock-skills:implement
     model: sonnet
     thinking: high
@@ -192,6 +195,7 @@ steps:
       {{ task }}
 
       ## Agent brief
+      This brief wins over any earlier brief in the Task.
       {{ brief.brief }}
 
       ## What the user said during this Run
@@ -228,6 +232,7 @@ steps:
       # One plain pass against the brief. From Pass 2 on it settles its own list.
       - id: review
         type: agent
+        notes: [spec, brief, decision, research, plain]
         changes_files: false
         model: sonnet
         thinking: high
@@ -337,6 +342,7 @@ steps:
           ## Task
           {{ task }}
           ## Agent brief
+          This brief wins over any earlier brief in the Task.
           {{ brief.brief }}
           ## What the user said during this Run
           {{ your_words }}
@@ -370,6 +376,7 @@ steps:
       # see the head of this file.
       - id: page-check
         type: agent
+        notes: [spec, brief, decision, research, plain]
         when: { value: review.page_check, in: [needed] }
         changes_files: false
         model: sonnet
@@ -439,6 +446,7 @@ steps:
           ## Task
           {{ task }}
           ## Agent brief
+          This brief wins over any earlier brief in the Task.
           {{ brief.brief }}
           ## What the user said during this Run
           {{ your_words }}
@@ -465,6 +473,7 @@ steps:
       # No Gate before it: the Track you trust an Agent with includes fixing what its review finds.
       - id: fix
         type: agent
+        notes: [spec, brief, decision, research, plain]
         changes_files: true
         grants: [python, node, tests]
         limits: { minutes: 60, usd: 10 }
@@ -506,6 +515,7 @@ steps:
           ## Task
           {{ task }}
           ## Agent brief
+          This brief wins over any earlier brief in the Task.
           {{ brief.brief }}
           ## What the user said during this Run
           {{ your_words }}
@@ -528,6 +538,7 @@ steps:
     type: task
     when: { value: polish.met, in: [false] }
     note: "{{ review.note }}\n\n{{ review.findings }}\n\n{{ page-check.findings }}"
+    category: report
   - id: overrule
     type: gate
     when: { value: polish.met, in: [false] }
@@ -554,6 +565,7 @@ steps:
   # behaviour. The tests and Verify commands are what guard it.
   - id: tidy
     type: agent
+    notes: [spec, brief, decision, research, plain]
     when: { value: review.tidy_ups, in: [some] }
     model: sonnet
     grants: [python, node, tests]
@@ -634,6 +646,7 @@ steps:
   # description holds the summaries of the steps that changed files.
   - id: describe
     type: agent
+    notes: [spec, brief, decision, research, plain]
     skill: mattpocock-skills:pr
     model: haiku
     keep_model: true

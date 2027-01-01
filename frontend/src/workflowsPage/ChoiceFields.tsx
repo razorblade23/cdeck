@@ -46,6 +46,8 @@ type ChoicesProps = {
   chosen: string[]
   /** The edits that tick or untick an option, where its place in the list is not all. */
   edit?: (option: string, ticked: boolean) => Edit[]
+  /** What an option is called, where that is not the word the file writes. */
+  name?: (option: string) => string
   /** What is said beside an option. */
   note?: (option: string) => string | null
   /** What is said where there is nothing to list. */
@@ -54,7 +56,7 @@ type ChoicesProps = {
 
 /** A list of the file whose items are chosen among those there are. */
 export function ChoicesField(props: ChoicesProps) {
-  const { source, path, label, options, chosen, edit, note, empty } = props
+  const { source, path, label, options, chosen, edit, note, empty, name } = props
   const { edits, disabled, problem } = useControl(source, path)
   const listed = [...new Set([...options, ...chosen])]
   const found = errorAt(source.error, path)
@@ -78,7 +80,7 @@ export function ChoicesField(props: ChoicesProps) {
                 )
               }
             />
-            {option}
+            {name ? name(option) : option}
             {note && <FieldProblem reason={note(option)} />}
           </label>
           {option === invalid && <FieldError source={source} />}

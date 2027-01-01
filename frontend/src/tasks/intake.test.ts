@@ -78,7 +78,7 @@ const approved = {
   title: 'T',
   body: 'B',
   comments: [{ author: 'octocat', text: 'hello' }],
-  notes: [{ author: 'user', text: 'a note' }],
+  notes: [{ author: 'user', text: 'a note', id: 1 }],
 }
 const comments = [{ author: 'octocat', text: 'hello', created_at: 'x' }]
 const notes = [{ author: 'user', text: 'a note', id: 1 }]
@@ -89,6 +89,17 @@ test('the text on screen is the approved text only with the same Comments and No
   assert.equal(sameText(approved, comments, [{ author: 'agent', text: 'a note' }]), false)
   // A Local Task has no Comments to read.
   assert.equal(sameText({ ...approved, comments: [] }, undefined, notes), true)
+})
+
+test('a Note whose Category or Superseded mark differs is another text', () => {
+  const marked = { ...notes[0], category: 'spec', superseded_by: 'T-9' }
+  const text = { ...approved, notes: [marked] }
+  const superseded = { note_id: null, task_number: 9 }
+  const shown = { ...notes[0], category: 'spec', superseded }
+  assert.equal(sameText(text, comments, [shown]), true)
+  assert.equal(sameText(text, comments, [{ ...shown, category: 'brief' }]), false)
+  assert.equal(sameText(text, comments, [{ ...shown, superseded: null }]), false)
+  assert.notEqual(textKey(text), textKey(approved))
 })
 
 test('any part of the text changes its key', () => {

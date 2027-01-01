@@ -18,7 +18,7 @@ A Task step keeps a result on the Run's own Task: it adds and removes Labels, wr
 
 ## When to use one
 
-What an Agent returns stays on the Run page. Use a Task step when it should be on the Task, where you and the next Run will see it. A new Run reads the Task's Notes through `{{ task }}`. A Session isn't given them: its Agent sees the Notes if it runs [`cdeck task show`](/cdeck/sessions/task-command/#read-one).
+What an Agent returns stays on the Run page. Use a Task step when it should be on the Task, where you and the next Run will see it. A new Run reads the Task's current Notes through `{{ task }}`. A Session starts with a list of them, and its Agent reads one with [`cdeck task show`](/cdeck/sessions/task-command/#read-one).
 
 It writes in cdeck only, and nothing on GitHub. To answer someone on the Issue, use an [Issue step](/cdeck/steps/issue/). To hear about a result without keeping it, use a [Notify step](/cdeck/steps/notify/).
 
@@ -35,6 +35,22 @@ Labels are written out in the file. `{{ }}` isn't filled in there, so an Agent c
 A Label set this way doesn't start another Workflow, even one that has a Trigger for it. Only a Label you add yourself does that.
 
 A Note can hold values of earlier Steps. It is shown as written by cdeck, with a link to the Run. Retrying the Step doesn't add it twice.
+
+### Say what the Note is for
+
+Give the Note a [Category](/cdeck/how-it-fits-together/#notes-on-a-task), so that you and later Steps can pick it out:
+
+```yaml
+- id: keep
+  type: task
+  note: "{{ plan.plan }}"
+  category: spec
+  supersedes: true
+```
+
+`category` is `spec`, `brief`, `decision`, `research` or `report`. Without it the Note is plain. `supersedes: true` marks the Task's earlier current Notes of the same Category as Superseded, so that a second Run leaves one spec that holds. It marks Notes by Agents and cdeck, never yours, and needs a `category`.
+
+In the editor these are **Category of the Note** and **Supersedes earlier Notes of this Category**.
 
 ## Creating Child Tasks from a list
 

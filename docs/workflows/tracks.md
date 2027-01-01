@@ -298,7 +298,8 @@ notifies. The Desk lists a Run At this Gate with the old and new Track (`track_f
 
 ### The Carry-over Note
 
-When Triage's Run ends by setting the Assessment, cdeck writes a Note on the Task, by `cdeck`,
+When Triage's Run ends by setting the Assessment, cdeck writes a Note on the Task, by `cdeck`
+and of the [Category](../comments.md#categories-and-superseded-notes) `carry-over`,
 which the Follow-on Run holds ([ADR-0059](../adr/0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md)).
 It opens with a fixed line telling Agents to treat what follows as settled and not ask it again,
 only about what is new or naming the Answer they revisit and why (worded for Triage as "Answered
@@ -326,7 +327,9 @@ change it.
 The Run page of a Run that ended with an Assessment shows its Track, the rule that matched and the reason, and links the
 ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
 before it, plus the Notes that Run wrote, and no other Note added since: not yours, a Session's or
-an outside Agent's. Over a chain the Notes add up (ADR-0059). It records its Track, the Assessment,
+an outside Agent's. Over a chain the Notes add up (ADR-0059), except that a Note which one of the
+chain's own Notes has [superseded](../comments.md#categories-and-superseded-notes) is left out, also
+where the Run before it held it (ADR-0084). It records its Track, the Assessment,
 what set it (`triage` for a Task that was untriaged) and which Run's Approval it carries over. If
 the Task became Blocked during the Run before it, the follow-on Run waits in the Queue for the
 blockers, as a Dispatch does (see [Queued Runs](using.md#queued-runs)). If the Track's Workflow is

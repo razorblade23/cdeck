@@ -67,7 +67,7 @@ If the Agent finds that the Task isn't large, it says so, and [the Run can move 
 
 ## The two approvals
 
-**The spec.** It is in the output of the Step `spec`, on the Run page. It begins with a **Goal**, what is different for whom afterwards, and ends with what is out of scope. The review later judges the work against this text, so read it as that. On `go`, cdeck adds it to the Task as a Note and an Agent splits it.
+**The spec.** It is in the output of the Step `spec`, on the Run page. It begins with a **Goal**, what is different for whom afterwards, and ends with what is out of scope. The review later judges the work against this text, so read it as that. On `go`, cdeck adds it to the Task as a **Spec** Note, which supersedes an earlier spec, and an Agent splits it.
 
 **The Child Tasks.** The Gate shows each one with its full text, which says the Goal of the whole and what that part leaves alone. The Agent that builds it gets that text and not the spec, so what is missing there will be missing in the code. Your `go` creates them and approves a Run on each.
 

@@ -4,22 +4,35 @@ A Linked Task's is its Issue's title, body and Comments, as GitHub has them, and
 Task's is its title, body and Notes, all read from cdeck, so nothing is read from GitHub for it.
 """
 
+from collections.abc import Collection
 from dataclasses import replace
 from typing import Any
 
 from sqlmodel import Session
 
 from cdeck.board import notes, task_numbers
-from cdeck.board.models import Task
+from cdeck.board.models import Note, Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.github import GitHub
 from cdeck.workflows import approval, rendering
 from cdeck.workflows.models import Run
 
 
-def notes_of(db: Session, task_id: int) -> tuple[tuple[str, str], ...]:
-    """The Task's Notes, oldest first, as (author, text)."""
-    return tuple((note.author, note.text) for note in notes.list_notes(db, task_id))
+def held_note(db: Session, note: Note) -> approval.HeldNote:
+    """The Note as it is now, as a Run holds it."""
+    # A Note is named by its number alone here, unlike in `cli.note_lines`: this is part of the
+    # text you approve, which the browser compares, and no Step is given a Superseded Note to open.
+    superseded_by = None
+    if note.superseded_by_note_id is not None:
+        superseded_by = f"Note {note.superseded_by_note_id}"
+    elif note.superseded_by_task_id is not None:
+        superseded_by = task_numbers.name_of(db, note.superseded_by_task_id)
+    return approval.HeldNote(note.author, note.text, note.id, note.category, superseded_by)
+
+
+def notes_of(db: Session, task_id: int) -> tuple[approval.HeldNote, ...]:
+    """The Task's Notes, oldest first, Superseded ones included."""
+    return tuple(held_note(db, note) for note in notes.list_notes(db, task_id))
 
 
 def issue_moved(run: Run, task: Task) -> bool:
@@ -75,8 +88,10 @@ def held_text(text: approval.TaskText) -> dict[str, Any]:
     }
 
 
-def held(db: Session, run: Run) -> str:
-    """The Task's text as the Run holds it, which is what `{{ task }}` shows."""
+def held(db: Session, run: Run, categories: Collection[str] | None = None) -> str:
+    """The Task's text as the Run holds it, which is what `{{ task }}` shows. `categories` narrows
+    its Notes, as `rendering.task_text` says.
+    """
     if run.issue_number is not None:
         heading, title, body = f"Issue #{run.issue_number}", run.issue_title, run.issue_body
     else:
@@ -86,7 +101,7 @@ def held(db: Session, run: Run) -> str:
             run.task_body,
         )
     return rendering.task_text(
-        heading, title, body, run.task_notes, run.issue_comments, assessment_line(run)
+        heading, title, body, run.task_notes, run.issue_comments, assessment_line(run), categories
     )
 
 

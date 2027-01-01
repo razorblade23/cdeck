@@ -496,6 +496,43 @@ def test_comments_and_notes_written_or_edited_after_the_label_are_left_out(
     assert [n["text"] for n in stored.task_notes or []] == ["note before"]
 
 
+def test_a_note_marked_after_the_label_is_held_as_current_with_its_category_as_it_is_now(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    task = task_of(client, project, 1)
+    for text in ("replacement", "marked before", "marked after", "marked anew"):
+        assert client.post(f"/api/tasks/{task['id']}/notes", json={"text": text}).status_code < 300
+    ids = {n["text"]: n["id"] for n in client.get(f"/api/tasks/{task['id']}/notes").json()}
+    for text in ("marked before", "marked after", "marked anew"):
+        body = {"superseded_by_note_id": ids["replacement"], "category": "spec"}
+        assert client.patch(f"/api/notes/{ids[text]}/mark", json=body).status_code == 200
+    with Session(client.app.state.engine) as db:
+        db.get(Note, ids["marked after"]).superseded_at = datetime.now(UTC) + timedelta(hours=1)
+        db.commit()
+    # Superseded before the Label, and pointed at another Note after it.
+    later = datetime.now(UTC) + timedelta(hours=1)
+    monkeypatch.setattr("cdeck.board.note_marks.utcnow", lambda: later)
+    body = {"superseded_by_note_id": ids["marked before"]}
+    assert client.patch(f"/api/notes/{ids['marked anew']}/mark", json=body).status_code == 200
+
+    add(client, task["id"], "needs-triage")
+
+    [run] = runs_of(client, project)
+    stored = held(client, run["id"])
+    assert [(n["text"], n["category"], n["superseded_by"]) for n in stored.task_notes] == [
+        ("replacement", None, None),
+        ("marked before", "spec", f"Note {ids['replacement']}"),
+        ("marked after", "spec", None),
+        ("marked anew", "spec", f"Note {ids['marked before']}"),
+    ]
+
+
 def test_an_issue_edited_since_cdeck_held_its_text_does_not_begin_the_run_and_the_card_says_why(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:

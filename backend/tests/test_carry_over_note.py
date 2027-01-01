@@ -65,6 +65,8 @@ def test_triage_that_asked_writes_a_note_for_the_first_track(
     ended = finished(client, run["id"])
 
     [text] = carry_over(client, ended["follow_on"]["run_id"])
+    written = client.get(f"/api/tasks/{task['id']}/notes").json()
+    assert [n["category"] for n in written if n["text"] == text] == ["carry-over"]
 
     assert text == (
         "Answered while this Task was triaged as small. Treat these as settled: don't ask them "

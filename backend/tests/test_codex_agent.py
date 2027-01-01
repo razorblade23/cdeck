@@ -232,7 +232,7 @@ def test_the_default_model_of_claude_is_not_passed_to_codex(
     started(client, task["id"], agent=CODEX)
 
     assert session_host.launches[-1].model is None
-    assert session_host.launches[-1].conversation == NewConversation(None, "Task: t")
+    assert session_host.launches[-1].conversation == NewConversation(None, "Task T-1: t")
     body = client.get(f"/api/tasks/{task['id']}").json()
     assert body["has_conversation"] is False  # until the Session reports its id (#404)
     session_host.end(task["id"])

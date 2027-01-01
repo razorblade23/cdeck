@@ -20,7 +20,7 @@ The work is collected on one branch, pushed to `origin`.
 2. **Put the result on the shared branch, without a Pull request to `main`.** Once the user has agreed to a decision, or a slice's tests pass, commit it and run `git push origin HEAD:<shared branch>`. If the push is refused, another Session was first: fetch, merge and push again, never with force. Where the building is [stacked](#stacked-when-it-is-too-large-to-review-at-once), a slice goes there by a Pull request instead.
 3. **Finish the Task** when its work is on the shared branch. It doesn't wait for the Pull request.
 
-What a ticket only found out goes in its Note, as before.
+What a ticket only found out goes in its Note, as before: `--category research`, or `decision` for what was settled.
 
 ### Runs
 

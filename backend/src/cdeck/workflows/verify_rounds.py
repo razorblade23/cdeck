@@ -9,6 +9,7 @@ functions that take the `AgentSteps`
 instance, as in `merge_step.fixing`.
 """
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -192,8 +193,12 @@ def spent(attempt: Attempt) -> int:
     return (attempt.verify_round or {}).get("number", 0)
 
 
-def prompt(db: Session, run: Run, step: Step, before: Attempt) -> str:
-    """What the round's Agent is told about the Attempt `before` it, whose verifying failed."""
+def prompt(
+    db: Session, run: Run, step: Step, before: Attempt, categories: Collection[str] | None = None
+) -> str:
+    """What the round's Agent is told about the Attempt `before` it, whose verifying failed.
+    `categories` is the step's `notes`, as for its own prompt.
+    """
     directory = Path(before.directory)
     outcome = records.read_json(directory, verifying.OUTCOME_FILE) or {}
     # The cap is on what the failed commands printed: what the passing ones did takes none of it.
@@ -215,7 +220,7 @@ The work on a Task is done, but cdeck's check of it failed. Fix what failed.
 
 ## The Task
 
-{task_text.held(db, run)}
+{task_text.held(db, run, categories)}
 
 ## The last summary
 

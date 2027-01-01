@@ -52,6 +52,7 @@ CLEANED = {
     "findingtask.run_id",
     "findingtask.task_id",
     "note.run_id",
+    "note.superseded_by_task_id",
     "note.task_id",
     "pendinglink.task_id",
     "projectdraft.task_id",
@@ -90,6 +91,7 @@ NOT_A_TASK_OR_RUN_ID = {
     "attempt.conversation_id",
     "dismissal.project_id",
     "idea.project_id",
+    "note.superseded_by_note_id",  # a Note's id
     "projectdraft.project_id",
     "run.workflow_id",
     "starterskill.project_id",
@@ -183,6 +185,14 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
     ]
     # These stay too, but a column that refers to the deleted Task or its Run is emptied.
     changed: list[SQLModel] = [
+        Note(
+            task_id=OTHER,
+            author="agent",
+            text="old",
+            superseded_by_task_id=DELETED,
+            superseded_marked_by="agent",
+            superseded_at=utcnow(),
+        ),
         Task(id=CHILD, project_id=1, title="child", position=1, parent_id=DELETED),
         _run(
             OTHER_RUN,

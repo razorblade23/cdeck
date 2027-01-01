@@ -237,12 +237,14 @@ def test_a_reply_to_the_questions_gets_a_new_run(
     github.comment(REPO, 1, "Version 2.1, and I expected no crash.", author="reporter")
     returns(claude, "wontfix")
 
+    [asked] = client.get(f"/api/tasks/{task['id']}/notes").json()
+
     visible = github.comments(REPO, 1).visible
     approved = approved_text(
         "It crashes",
         "Help.",
         [{"author": c.author, "text": c.body} for c in visible],
-        notes=[{"author": "cdeck", "text": QUESTIONS}],
+        notes=[{"author": "cdeck", "text": QUESTIONS, "id": asked["id"]}],
     )
     second = dispatched(client, task["id"], "triage", approved)
     second = finished(client, second["id"])

@@ -99,6 +99,7 @@ def test_merging_anyway_notes_what_was_merged_past_and_makes_no_task(
 
     [note] = notes_of(client, ran)
     assert note["text"].startswith("Merged anyway at ")
+    assert (note["category"], note["superseded"]) == ("report", None)
     assert found["reason"] in note["text"]
     assert "- look #1: Total is wrong\n- look #2: A name" in note["text"]
     assert "`prove.result` did not show the commit as tested either." in note["text"]

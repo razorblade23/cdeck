@@ -12,6 +12,7 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/c
 import type { components } from '../api/schema'
 import { deleteTaskPath, type DeleteConfirmations } from './deleteTask'
 import type { Models } from './modelChoices'
+import type { CategoryOrPlain } from './noteCategory'
 import type { MergeAssessment, MergeResult, PullRequestState, ResolveStarted } from './pullRequest'
 import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
@@ -41,6 +42,7 @@ export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
 export type Note = components['schemas']['NoteRead']
+export type NotesComingBack = components['schemas']['NotesComingBack']
 export type Comments = components['schemas']['CommentsRead']
 export type SwapDestination = Exclude<BoardColumnName, 'now'>
 
@@ -203,10 +205,16 @@ export function useNotes(taskId: number) {
   })
 }
 
+/** The Superseded Notes that deleting the Task would make current again, read when asked. */
+export function notesComingBack(taskId: number) {
+  return apiGet<NotesComingBack>(`/tasks/${taskId}/notes-coming-back`)
+}
+
 export function useAddNote(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (text: string) => apiPost<Note>(`/tasks/${taskId}/notes`, { text }),
+    mutationFn: (body: { text: string; category?: CategoryOrPlain }) =>
+      apiPost<Note>(`/tasks/${taskId}/notes`, body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
@@ -215,8 +223,48 @@ export function useEditNote() {
   const queryClient = useQueryClient()
   return useMutation({
     // `from` is the text the edit began with: files added to the Note since are kept.
-    mutationFn: ({ id, text, from }: { id: number; text: string; from: string }) =>
-      apiPatch<Note>(`/notes/${id}`, { text, text_from: from }),
+    // Without a `category` the Note keeps its own.
+    mutationFn: ({
+      id,
+      text,
+      from,
+      category,
+    }: {
+      id: number
+      text: string
+      from: string
+      category?: CategoryOrPlain
+    }) => apiPatch<Note>(`/notes/${id}`, { text, text_from: from, category }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+/**
+ * Mark a Note as Superseded by a Note, or by a Task of its Project named by its number, or, with
+ * `current`, take the mark off. Neither shows the Note as edited.
+ */
+export function useMarkNote(projectId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      id,
+      by,
+    }: {
+      id: number
+      by: { noteId: number } | { taskNumber: number } | { current: true }
+    }) => {
+      const body =
+        'current' in by
+          ? by
+          : 'noteId' in by
+            ? { superseded_by_note_id: by.noteId }
+            : {
+                superseded_by_task_id: (
+                  await apiGet<Task>(`/projects/${projectId}/tasks/by-number/${by.taskNumber}`)
+                ).id,
+              }
+      return apiPatch<Note>(`/notes/${id}/mark`, body)
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }

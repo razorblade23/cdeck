@@ -100,7 +100,7 @@ A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
 In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`when`](#steps-that-run-only-when-needed-adr-0080) it runs.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; [`findings:`](#findings-adr-0070-adr-0075); `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; [`findings:`](#findings-adr-0070-adr-0075); `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); [`notes`](#the-notes-a-step-is-given-adr-0084); and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -114,7 +114,7 @@ In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`wh
   Only that one is loaded, so it can't call your other personal skills, and it wins over a plugin's skill of the same bare name.
   The repository's own `.claude/skills` are not loaded.
 - **model:** one prompt to a model and one structured answer, with no tools (ADR-0028).
-  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, [`keep_model`](#keeping-a-steps-model-adr-0078), `limits` of `minutes` only (30 by default), `fails_on`, `ask`, `assess` and [`findings`](#findings-adr-0070-adr-0075), which act as on an Agent step.
+  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, [`keep_model`](#keeping-a-steps-model-adr-0078), `limits` of `minutes` only (30 by default), `fails_on`, `ask`, `assess`, [`findings`](#findings-adr-0070-adr-0075) and [`notes`](#the-notes-a-step-is-given-adr-0084), which act as on an Agent step.
   It has no `skill`, `changes_files`, `grants`, or `usd` and `turns` limits, Later Steps read `{{ <step>.<field> }}` of its output as of an Agent step's.
   - `backend: <name>` names a [Backend](../setup.md#backends) set in cdeck's Settings, never an address, so a file the web writes can't send text anywhere.
     Left out, the step runs on Claude.
@@ -129,7 +129,7 @@ In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`wh
 - **issue:** `comment`, required: posts a comment on the Task's Issue so that a reporter can be asked for something, and does nothing else (ADR-0010, ADR-0036).
   It needs an Issue, so a file with one is refused on a Local Task.
   A file whose Issue step still has `add`, `remove` or `create`, which it had before ADR-0036, is invalid, and its error shows the Task step to write instead; see [Moving your own Workflow files](using.md#moving-your-own-workflow-files).
-- **task:** records the Run's results in cdeck, on the Run's own Task: `add` and `remove` (Labels, literal) and `note` (text that may name values of earlier steps), at least one of the three, and nothing else; or `create`, which does nothing else (see [Creating Child Tasks](#creating-child-tasks-adr-0036)).
+- **task:** records the Run's results in cdeck, on the Run's own Task: `add` and `remove` (Labels, literal) and `note` (text that may name values of earlier steps), at least one of the three, and with a `note`, [`category` and `supersedes`](#a-task-steps-category-and-supersedes); or `create`, which does nothing else (see [Creating Child Tasks](#creating-child-tasks-adr-0036)).
   It works on Local and Linked Tasks alike and reads and writes nothing on GitHub.
   What it writes is cdeck's: a Label has the origin `cdeck` and a Note the author `cdeck`, each with the Run that wrote it (a Note also the step), shown in the Labels list and the timeline with a link to the Run, and named `cdeck` in `{{ task }}`, `cdeck task show` and `cdeck task export`.
   Being cdeck's, they begin no Run through a Trigger.
@@ -236,6 +236,19 @@ Once a model is chosen, the Dispatch sheet names the Workflow's marked steps ("T
 Dispatch has no second choice that overrides them.
 The `resolve`, `fix_checks` and `verify` blocks don't take the key; a `verify.model` wins over the Dispatch choice anyway.
 
+### A Task step's `category` and `supersedes`
+
+A Task step with a `note` may say what the Note is for ([ADR-0084](../adr/0084-a-note-has-a-category-and-can-be-superseded.md)):
+
+- `category`: one of `spec`, `brief`, `decision`, `research` or `report` ([Categories](../comments.md#categories-and-superseded-notes)). `continuation` and `carry-over` are cdeck's own and are refused, as is any other word. Without it the Note is plain.
+- `supersedes: true`: marks the Task's earlier current Notes of the same Category by Agents or cdeck as Superseded by the new one, as a mark by cdeck. Your Notes are never marked. It needs a `category`.
+
+The marks are made with the Note, in one go with the step's success.
+A step carried out again after a restart or a Retry, or in a later Pass of a Repeat, writes no second Note and so marks nothing.
+
+The shipped files note the spec as `spec` (`breakdown`) and the brief as `brief` (`small`), each with `supersedes: true`, and what still blocks after the last review Pass as `report`.
+Triage's questions get no Category.
+
 ### Verify commands
 
 `verify:` is an optional block of an Agent step that changes files, naming its Verify commands, which cdeck runs after the step's Agent has finished (ADR-0052).
@@ -304,7 +317,7 @@ It is an Attempt like any other: it waits for a place under the Agent step limit
 
 cdeck writes its prompt, which holds:
 
-- the Task's text;
+- the Task's text, its Notes narrowed by the step's [`notes`](#the-notes-a-step-is-given-adr-0084);
 - the last summary: the previous round's, or for the first round the work Attempt's (the `summary` of its output, else what its Agent said last);
 - each failed command's `run`, `dir`, exit code and the end of its output (the last 200 lines of each, about 20 KB in all, in the commands' order; a command past that is listed without output);
 - the uncommitted files;
@@ -1314,9 +1327,13 @@ An Ollama step runs no commands, so it needs no cache.
   It may name only a Step certain to have run.
   Lists render one item per line.
   The Task's text appears only where `{{ task }}` is written.
-  It is the title, the body, the Notes (each marked `Note by the user`, `Note by an Agent` or `Note by cdeck`) and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
+  It is the title, the body, the current Notes and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
+  Each Note is headed with its number, its [Category](../comments.md#categories-and-superseded-notes) (none for a plain one) and who wrote it, such as `Note 241 (brief) by an Agent`.
+  A Superseded Note is never shown, yours included, and the text then ends with what was left out, such as `Not shown: 1 superseded`.
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
-  A Run holds all of it as approved: Notes added later are not in it.
+  A Run holds all of it as approved, each Note with its number, Category and mark: Notes added later are not in it, and a Category or mark changed later does not change it.
+  A Run that began before cdeck held those shows its Notes without number or Category.
+  An Agent or Model step may narrow the Notes with [`notes`](#the-notes-a-step-is-given-adr-0084).
   The four context names are described under [Context for Model steps](#context-for-model-steps), `history` under [The history](#the-history), `parallel_work` under [Parallel work](#parallel-work), `open_tasks` under [Open Tasks](#open-tasks), and `your_words` under [Your words](#your-words).
   `your_words` may stand only in the `prompt` of an Agent or Model step: anywhere else makes the file invalid.
 
@@ -1334,6 +1351,20 @@ Let the service take one Run at a time instead. Keep its container running at a 
 The step needs a Grant for the `IP:port` of the server and of the service, and no Docker access, which no step should have.
 Tell the Agent in its prompt to wait and try again on `409`, and to return an outcome that `fails_on` names if the service stays busy, so that you can Retry the step.
 The wait counts against the step's `minutes`, so allow for a whole test by another Run on top of the step's own.
+
+### The Notes a step is given (ADR-0084)
+
+`notes`, on an Agent or Model step, is a list of [Categories](../comments.md#categories-and-superseded-notes), with `plain` for Notes without one, such as `notes: [spec, brief, plain]`.
+`{{ task }}` and `{{ issue }}` then show only the current Notes of those Categories, in that step only: its prompt, and the prompt of its own [Verify rounds](#verify-rounds).
+Without `notes` the step gets every current Note, as do a Gate's message and any prompt of a step without the setting, such as one that resolves a Conflict.
+A `notes` on a step whose prompt never writes `{{ task }}` is allowed and matters only to its Verify rounds.
+
+- Your Notes and Carry-over Notes are always shown, whatever the list says, so `notes: []` leaves only those.
+- Superseded Notes are never shown.
+- The text ends with how many Notes were left out, of each Category, such as `Not shown: 1 spec, 2 reports, 1 superseded`.
+
+The shipped steps that implement, review or fix, the Page check and the step that writes the Pull request's description have `notes: [spec, brief, decision, research, plain]`.
+Triage and the steps that write a brief or a spec have none.
 
 ### MCP servers (ADR-0058)
 
@@ -1425,6 +1456,7 @@ The Run holds the title and body as cdeck held them when you added the Label.
 For a Linked Task the Issue is read as the Run begins: if its title or body differ, no Run begins and the Card's note says so (`issue_changed`).
 If the Issue can't be read then, the firing waits for the next Sync or start, and taking the Label off before that takes it back (`label_gone`).
 The Run leaves out Comments created or edited after the Label was added, and Notes written or edited after it.
+It also holds as current a Note that was Superseded only after the Label was added, while one Superseded before it stays so, though its mark was changed since; each Note's Category is the one it has as the Run begins.
 A firing whose Issue can't be read stays and is tried again at the next Sync or start.
 
 In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled: false` to switch it off; one per file, no other keys.
@@ -1434,7 +1466,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - **Approval** is your Dispatch, your Take on of a Task in Intake or, for a Trigger, a Label you added yourself in cdeck (ADR-0013, ADR-0036, ADR-0082).
   A Take on is held to the text as a Dispatch is, and is recorded on the Run it begins, which a Retry keeps.
   It carries over after Triage only to a Track that [starts when taken on](tracks.md#start-when-taken-on) ([Take on](using.md#take-on-and-turn-down)).
-  A Dispatched Run gets the Task's title, body, Notes and, for a Linked Task, the Issue's visible Comments as you were shown them, is refused if they changed before cdeck read them (a Local Task's too: a request without the text is refused, as for a Linked one), and keeps that copy.
+  A Dispatched Run gets the Task's title, body, Notes (with each one's Category and Superseded mark) and, for a Linked Task, the Issue's visible Comments as you were shown them, is refused if they changed before cdeck read them (a Local Task's too: a request without the text is refused, as for a Linked one), and keeps that copy.
   A triggered Run gets the title and body as cdeck held them when you added the Label, and the Comments and Notes written before it (see [Triggers](#triggers-adr-0036-adr-0018)).
 - In a Run, only an Issue step writes to GitHub, and only a comment, and a Sync follows it (ADR-0010, ADR-0036, ADR-0003).
   The other writes to GitHub are the draft Pull request that only you open, by hand (ADR-0020; see [Opening a Pull request](../worktrees.md#opening-a-pull-request)), and the merge, by your press or by a [Merge step](#merging-adr-0042) the Project allows.

@@ -19,6 +19,7 @@ import { usePanelPlacement, usePanes } from '../layout'
 import type { PanelPlacement } from '../panes'
 import { useProjectColourStyle, useProjects } from '../projects/api'
 import {
+  notesComingBack,
   unfinishedWorkRefusal,
   useDeleteTask,
   useLinkTask,
@@ -28,6 +29,7 @@ import {
 } from './api'
 import { Timeline } from './Timeline'
 import { ClampedBody } from './ClampedBody'
+import { comingBackSentence } from './comingBack'
 import { ContinueFresh } from './ContinueFresh'
 import { CopyableText } from './CopyableText'
 import { FoldRow } from './Fold'
@@ -173,7 +175,13 @@ export function TaskPanel({
   const [editing, setEditing] = useState(false)
   const titleRow = useRef<HTMLDivElement>(null)
   // The question about a Parent Task's Child Tasks, while it is being asked.
-  const [askingChildren, setAskingChildren] = useState<string | null>(null)
+  const [askingChildren, setAskingChildren] = useState<{
+    question: string
+    comingBack: { keep: string; delete: string }
+  } | null>(null)
+  // While the Notes a deletion would bring back are read, and why they could not be.
+  const [askingNotes, setAskingNotes] = useState(false)
+  const [notesError, setNotesError] = useState<string | null>(null)
   const linked = task.issue_number !== null
   const agent = useAgentName(task.agent)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
@@ -203,17 +211,36 @@ export function TaskPanel({
     titleRow.current?.querySelector('button')?.focus()
   }
 
-  function confirmDelete() {
+  async function confirmDelete() {
+    setAskingNotes(true)
+    setNotesError(null)
+    let comingBack
+    try {
+      const found = await notesComingBack(task.id)
+      comingBack = {
+        keep: comingBackSentence(found.keep),
+        delete: comingBackSentence(found.delete),
+      }
+    } catch (error) {
+      setNotesError(`Could not check which Notes would be current again: ${(error as Error).message}`)
+      return
+    } finally {
+      setAskingNotes(false)
+    }
     const dismissal = linked
       ? ` Issue #${task.issue_number} will be dismissed: Sync will not bring it back.`
       : ''
     const running = task.has_session === true
     const stopping = running ? ` Its Session will be stopped, which ends ${agent}.` : ''
-    const question = `Delete "${task.title}"?${stopping}${dismissal} This cannot be undone.`
+    const asked = `Delete "${task.title}"?${stopping}${dismissal}`
     // A Parent Task asks what becomes of its Child Tasks in the same breath.
-    if (task.children.length > 0) setAskingChildren(question)
+    if (task.children.length > 0) {
+      setAskingChildren({ question: `${asked} This cannot be undone.`, comingBack })
+      return
+    }
+    const question = `${asked}${comingBack.keep} This cannot be undone.`
     // Confirmed only if warned: a Session not known of here makes the delete be refused.
-    else if (window.confirm(question)) deleteTask(running, false)
+    if (window.confirm(question)) deleteTask(running, false)
   }
 
   /**
@@ -343,11 +370,12 @@ export function TaskPanel({
     delete: (
       <div className="panel-delete">
         {deleteError && <p role="alert">{deleteError}</p>}
+        {notesError && <p role="alert">{notesError}</p>}
         <button
           type="button"
           data-variant="danger"
           onClick={confirmDelete}
-          disabled={remove.isPending}
+          disabled={remove.isPending || askingNotes}
         >
           <Icon name="trash" />
           Delete
@@ -399,7 +427,8 @@ export function TaskPanel({
         {runs.dialog}
         {askingChildren !== null && (
           <DeleteParentDialog
-            question={askingChildren}
+            question={askingChildren.question}
+            comingBack={askingChildren.comingBack}
             childCount={task.children.length}
             hasParent={task.parent_id != null}
             onCancel={() => setAskingChildren(null)}

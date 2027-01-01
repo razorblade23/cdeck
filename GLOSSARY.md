@@ -36,6 +36,14 @@ _Avoid_: Triage state, status
 A message on a Task, kept in cdeck, by you, an Agent, or cdeck for what a Run's Task step wrote. It never goes to GitHub, and a Task may have many.
 _Avoid_: Comment (which is on an Issue), Handoff note (a Task has only one)
 
+**Category**:
+What a Note is for, from a list that is the same in every Project. A Note has at most one, and one without is a **plain Note**. They are spec, brief, decision, research (what an experiment, a prototype, an investigation or a diagnosis found), report (what was done), continuation and carry-over. It says nothing of who wrote the Note. Two of them, the Continuation Note's and the Carry-over Note's, only cdeck gives.
+_Avoid_: Kind (which is a Task's), type, Label (which is on a Task), finding for research (a Finding is a review's)
+
+**Superseded**:
+Said of a Note that another Note or a Task of the same Project has taken the place of, and which the mark names. Its text stays as it was, and the mark can be taken off. A Note that is not Superseded is **current**. An Agent can't mark a Note of yours.
+_Avoid_: Outdated, obsolete, archived, resolved
+
 **Parent Task**:
 A Task that holds Child Tasks and shows how many of them are in Done. It may itself be a Child Task. A Child Task in Intake under a Parent Task that is not does not count, as open or at all, until taken on.
 _Avoid_: Epic, group

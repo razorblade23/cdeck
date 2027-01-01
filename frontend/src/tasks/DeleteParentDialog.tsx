@@ -5,6 +5,8 @@ import { useBackToClose } from '../navigation'
 type Props = {
   /** The question about the Task itself, as asked for a Task with no Child Tasks. */
   question: string
+  /** The sentence naming the Notes that come back, for each choice; empty where none do. */
+  comingBack: { keep: string; delete: string }
   /** How many Child Tasks it has of its own. */
   childCount: number
   /** Whether the Task has a parent, which the Child Tasks then pass to. */
@@ -17,7 +19,14 @@ type Props = {
  * Deleting a Parent Task: keep its Child Tasks, which is the default, or delete them, and all
  * below them, too.
  */
-export function DeleteParentDialog({ question, childCount, hasParent, onConfirm, onCancel }: Props) {
+export function DeleteParentDialog({
+  question,
+  comingBack,
+  childCount,
+  hasParent,
+  onConfirm,
+  onCancel,
+}: Props) {
   const dialogProps = useDialogProps()
   const [children, setChildren] = useState<'keep' | 'delete'>('keep')
   useBackToClose(onCancel)
@@ -70,6 +79,11 @@ export function DeleteParentDialog({ question, childCount, hasParent, onConfirm,
             </small>
           </span>
         </label>
+        {comingBack[children] && (
+          <p role="status" style={{ margin: 0 }}>
+            {comingBack[children].trim()}
+          </p>
+        )}
         <div style={{ display: 'flex', gap: 6 }}>
           <button type="submit" data-variant="danger">
             Delete

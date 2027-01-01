@@ -88,7 +88,7 @@ steps:
       when: { answer: [go] }
       otherwise: "You answered {{ spec-gate.answer }}: the spec was not noted and nothing was planned."
 
-  - { id: post-spec, type: task, note: "{{ spec.spec }}" }
+  - { id: post-spec, type: task, note: "{{ spec.spec }}", category: spec, supersedes: true }
 
   - id: decompose
     type: agent
@@ -206,7 +206,7 @@ steps:
         ask: { when: { outcome: [needs_info] }, questions: questions }
 
   # What still blocks after the third Pass, and a page nobody could see, wait for you.
-  - { id: stuck-note, type: task, when: { value: polish.met, in: [false] }, note: "{{ review.findings }} ..." }
+  - { id: stuck-note, type: task, when: { value: polish.met, in: [false] }, note: "{{ review.findings }} ...", category: report }
   - id: overrule
     type: gate
     when: { value: polish.met, in: [false] }

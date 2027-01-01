@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useDialogProps } from "../dialogProps";
 import { DispatchModelPicker } from "../tasks/ModelPicker";
-import { noteByWhom } from "../tasks/timeline";
 import type { DispatchModel } from "../tasks/modelChoices";
 import { openRun, useBackToClose } from "../navigation";
 import { useDispatch, useSheet, useTrackRun, type ApprovedTaskText } from "./api";
@@ -10,6 +9,7 @@ import {
   useDispatchSheetTarget,
   type SheetTarget,
 } from "./overlays";
+import { ApprovedNotes } from "./ApprovedNotes";
 import { keptModelsLine } from "./keepModel";
 import { heldNote, mergeApprovalLine } from "./runSummary";
 import { outlineRows } from "./stepLines";
@@ -180,7 +180,7 @@ export function ApprovedText({ approved }: { approved: ApprovedTaskText | null }
         This is the Task's text, including its Notes and any Issue Comments,
         which anyone or any Agent may have written. Dispatching approves it
         exactly as it is here. If it changes first, nothing starts, and Notes
-        added later are not in the Run.
+        added later are not in the Run. Superseded Notes are left out.
       </p>
       <pre className="run-plain" aria-label="Title">
         {approved.title}
@@ -188,14 +188,7 @@ export function ApprovedText({ approved }: { approved: ApprovedTaskText | null }
       <pre className="run-plain" aria-label="Body">
         {approved.body || "(no body)"}
       </pre>
-      {approved.notes?.map((note, index) => (
-        <figure key={`note-${index}`} className="run-comment" aria-label="Note">
-          <figcaption>
-            Note by {noteByWhom(note)}
-          </figcaption>
-          <pre className="run-plain">{note.text}</pre>
-        </figure>
-      ))}
+      <ApprovedNotes notes={approved.notes} />
       {approved.comments?.map((comment, index) => (
         <figure key={index} className="run-comment" aria-label="Comment">
           <figcaption>{comment.author ?? "unknown author"}</figcaption>

@@ -16,6 +16,7 @@ from cdeck.board import (
     ideas,
     labels,
     linking,
+    note_marks,
     notes,
     sessions,
     sync,
@@ -47,6 +48,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.sessions import SessionStates
 from cdeck.board.task_numbers import numbers_of
 from cdeck.db import lock_out_other_changes
+from cdeck.note_category import Category, CategoryOrPlain
 from cdeck.routers import desk
 from cdeck.routers.agent_rules import (
     agent_may,
@@ -251,23 +253,59 @@ class CommentsRead(BaseModel):
     hidden_count: int
 
 
+class NoteRef(BaseModel):
+    note_id: int
+    task_id: int
+    task_number: int
+
+
+class SupersededRead(BaseModel):
+    note_id: int | None  # the Note that superseded it; None where a Task did
+    task_id: int  # the superseding Task, or the Task of the superseding Note
+    task_number: int
+    marked_by: note_marks.NoteAuthor
+    marked_at: datetime
+
+
 class NoteRead(BaseModel):
     id: int
     task_id: int
     task_number: int
-    author: notes.NoteAuthor
+    author: note_marks.NoteAuthor
     text: str
     created_at: datetime
     edited_at: datetime | None  # None until it is edited
     run_id: int | None = None  # the Run whose Task step wrote it, for cdeck's own
+    category: Category | None  # None for a plain Note
+    superseded: SupersededRead | None  # None for a current Note
+    supersedes: list[NoteRef]  # the Notes this one superseded, current again once it is deleted
 
 
 class NoteWrite(BaseModel):
     text: str
+    category: CategoryOrPlain | None = None
+    # Notes that the new one supersedes. If one can't be marked, nothing is saved.
+    supersedes: list[int] | None = None
 
 
-class NoteEdit(NoteWrite):
+class NoteEdit(BaseModel):
+    text: str
     text_from: str | None = None  # the text the edit began with
+    category: CategoryOrPlain | None = None  # None leaves it, `plain` takes it off
+
+
+class NoteMarkWrite(BaseModel):
+    category: CategoryOrPlain | None = None  # None leaves it, `plain` takes it off
+    superseded_by_note_id: int | None = None  # one of the two, or neither
+    superseded_by_task_id: int | None = None
+    current: bool | None = None  # true takes the Superseded mark off
+
+
+class NotesComingBack(BaseModel):
+    """The Superseded Notes that deleting a Task would make current again."""
+
+    keep: list[NoteRef]  # where its Child Tasks are kept
+    delete: list[NoteRef]  # where they are deleted with it
 
 
 class TaskCreate(BaseModel):
@@ -357,8 +395,52 @@ class TaskUpdate(BaseModel):
 
 
 def _read_notes(db: Session, found: Sequence[Note]) -> list[NoteRead]:
-    numbers = numbers_of(db, [note.task_id for note in found])
-    return [NoteRead(**note.model_dump(), task_number=numbers[note.task_id]) for note in found]
+    ids = [note.id for note in found]
+    superseding = [n.superseded_by_note_id for n in found if n.superseded_by_note_id is not None]
+    task_of = dict(
+        db.exec(select(Note.id, Note.task_id).where(col(Note.id).in_(superseding))).all()
+    )
+    older = db.exec(
+        select(Note).where(col(Note.superseded_by_note_id).in_(ids)).order_by(col(Note.id))
+    ).all()
+    numbers = numbers_of(
+        db,
+        [
+            *(n.task_id for n in [*found, *older]),
+            *(n.superseded_by_task_id for n in found),
+            *task_of.values(),
+        ],
+    )
+
+    def superseded(note: Note) -> SupersededRead | None:
+        if not note_marks.is_superseded(note):
+            return None
+        task_id = note.superseded_by_task_id
+        if note.superseded_by_note_id is not None:
+            task_id = task_of[note.superseded_by_note_id]
+        return SupersededRead(
+            note_id=note.superseded_by_note_id,
+            task_id=task_id,
+            task_number=numbers[task_id],
+            marked_by=note.superseded_marked_by,
+            marked_at=note.superseded_at,
+        )
+
+    return [
+        NoteRead(
+            **note.model_dump(),
+            task_number=numbers[note.task_id],
+            superseded=superseded(note),
+            supersedes=[
+                _note_ref(old, numbers) for old in older if old.superseded_by_note_id == note.id
+            ],
+        )
+        for note in found
+    ]
+
+
+def _note_ref(note: Note, numbers: dict[int, int]) -> NoteRef:
+    return NoteRef(note_id=note.id, task_id=note.task_id, task_number=numbers[note.task_id])
 
 
 def _derived_fields(
@@ -686,7 +768,51 @@ def get_notes(task_id: int, session: SessionDep):
     dependencies=[agent_may("it may add Notes")],
 )
 def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: RequestAuthor):
-    return _read_notes(session, [notes.add_note(session, task_id, body.text, author)])[0]
+    note = notes.add_note(
+        session,
+        task_id,
+        body.text,
+        author,
+        category=body.category,
+        supersedes=body.supersedes or (),
+    )
+    return _read_notes(session, [note])[0]
+
+
+@router.get("/tasks/{task_id}/notes-coming-back", response_model=NotesComingBack)
+def notes_coming_back(task_id: int, session: SessionDep):
+    task = tasks.read_task(session, task_id)
+    tree = task_tree.TaskTree.load(session, [task.project_id])
+    keep = note_marks.coming_back(session, task_ids=[task_id])
+    delete = note_marks.coming_back(session, task_ids=[task_id, *tree.descendants(task_id)])
+    numbers = numbers_of(session, [note.task_id for note in [*keep, *delete]])
+    return NotesComingBack(
+        keep=[_note_ref(note, numbers) for note in keep],
+        delete=[_note_ref(note, numbers) for note in delete],
+    )
+
+
+@router.get("/notes/{note_id}", response_model=NoteRead)
+def get_note(note_id: int, session: SessionDep):
+    return _read_notes(session, [notes.read_note(session, note_id)])[0]
+
+
+@router.patch(
+    "/notes/{note_id}/mark",
+    response_model=NoteRead,
+    dependencies=[agent_may("it may mark Notes, within the rules of board.note_marks")],
+)
+def mark_note(note_id: int, body: NoteMarkWrite, session: SessionDep, author: RequestAuthor):
+    note = notes.mark_note(
+        session,
+        note_id,
+        author,
+        category=body.category,
+        superseded_by_note_id=body.superseded_by_note_id,
+        superseded_by_task_id=body.superseded_by_task_id,
+        current=bool(body.current),
+    )
+    return _read_notes(session, [note])[0]
 
 
 @router.patch(
@@ -695,7 +821,7 @@ def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: Request
     dependencies=[user_only("edit a Note")],
 )
 def edit_note(note_id: int, body: NoteEdit, session: SessionDep):
-    note = notes.edit_note(session, note_id, body.text, body.text_from)
+    note = notes.edit_note(session, note_id, body.text, body.text_from, body.category)
     return _read_notes(session, [note])[0]
 
 

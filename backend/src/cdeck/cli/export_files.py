@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from cdeck import note_author
+from cdeck.cli import note_lines
 
 MARKER_PREFIX = "# written by cdeck task export: "
 _MARKER = re.compile(r"^# written by cdeck task export: T-([0-9]+)$")
@@ -109,11 +109,11 @@ def render(task: dict[str, Any], notes: list[dict[str, Any]]) -> str:
     if notes:
         parts.append("## Notes")
         for note in notes:
-            who = note_author.words(note["author"])
-            when = f"{_time(note['created_at'])}"
-            if note["edited_at"]:
-                when += f", edited {_time(note['edited_at'])}"
-            parts.append(f"### {who}, {when}\n\n{note['text'].strip()}")
+            heading = note_lines.heading(note, time_of_edit=True)
+            mark = note_lines.superseded_by(note)
+            if mark is not None:
+                heading += f", {mark}"
+            parts.append(f"### {heading}\n\n{note['text'].strip()}")
     return "\n\n".join(parts) + "\n"
 
 

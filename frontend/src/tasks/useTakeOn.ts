@@ -43,7 +43,7 @@ export function useTakeOn(task: Task) {
     task.track,
     task.blocked_by,
     task.children,
-    notes.data?.map((note) => [note.author, note.text]),
+    notes.data?.map((note) => [note.author, note.text, note.category, note.superseded]),
     said?.map((comment) => [comment.author, comment.text]),
     project && [project.tracks, project.triage_workflow],
     workflows.data?.map((workflow) => [workflow.id, workflow.usable]),

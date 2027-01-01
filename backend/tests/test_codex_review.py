@@ -124,6 +124,7 @@ def test_what_the_pasted_steps_are(tmp_path: Path, name: str) -> None:
     assert {k: v for k, v in find.items() if k not in ("prompt", "output")} == {
         "id": "find",
         "type": "agent",
+        "notes": ["spec", "brief", "decision", "research", "plain"],
         "when": {"value": "polish.pass", "in": [1]},
         "changes_files": False,
         "agent": "codex",

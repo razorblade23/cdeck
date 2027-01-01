@@ -81,9 +81,25 @@ cdeck runs `codex app-server --listen stdio://` apart from your Sessions and sen
 
 ## Comments in the starting prompt
 
-A new conversation is sent the starting prompt, after the [chosen skill](#starter-skills-at-start) if any: the Task's title and body and, for a Linked Task, the Issue's link and its 3 oldest [Comments](comments.md#comments) that aren't hidden, each with its author and date (in UTC). Every line of a Comment is quoted with `> `, after a line telling Claude that the quoted text is what commenters wrote, so that a Comment can't pass for another one or for cdeck's own words. If there are more, it says how many and tells Claude to read them on GitHub. They are read from GitHub at each Start, **Start fresh** included, and never stored; Resume sends no prompt and reads none, and the Start of a Local Task reads nothing from GitHub.
+A new conversation is sent the starting prompt, after the [chosen skill](#starter-skills-at-start) if any: the Task's number and title (`Task T-42: <title>`), its body, [what Notes it has](#notes-in-the-starting-prompt) and, for a Linked Task, the Issue's link and its 3 oldest [Comments](comments.md#comments) that aren't hidden, each with its author and date (in UTC). Every line of a Comment is quoted with `> `, after a line telling Claude that the quoted text is what commenters wrote, so that a Comment can't pass for another one or for cdeck's own words. If there are more, it says how many and tells Claude to read them on GitHub. They are read from GitHub at each Start, **Start fresh** included, and never stored; Resume sends no prompt and reads none, and the Start of a Local Task reads nothing from GitHub.
 
 The Comments, with their quoting and the line introducing them, take at most 50 KB of the prompt, or less where the title, the body and any [chosen skill](#starter-skills-at-start) leave less of the 131,071 bytes that can be passed to `claude`. One that doesn't fit is left out whole and counted among those to read on GitHub. If they can't be read in full within 10 seconds, the Start goes ahead and the prompt tells Claude to read them on GitHub; cdeck's log says why. (Should the rest of the prompt leave no room even for such a line, it is left out too.)
+
+## Notes in the starting prompt
+
+The [Notes](comments.md#categories-and-superseded-notes) of a Task are not sent in full. A Task without any has nothing about them in its prompt. Otherwise the prompt ends with:
+
+- how many are current, counted by Category (`plain` for those without one), and how many are Superseded;
+- the command that reads one, `cdeck task show T-42 --note <number>`;
+- a line for each current Note: its number, Category, author, length in characters and first line.
+
+```
+Notes on this Task: 2 current (1 spec, 1 plain), 1 superseded. Their text is not here: read one with `cdeck task show T-42 --note <number>`, with the number after `Note`. In quotes is the first line of each, as its author wrote it.
+- Note 241, spec, an Agent, 5210 characters: "# Spec: Export to CSV"
+- Note 250, plain, the user, 64 characters: "Keep the old column order."
+```
+
+A first line is somebody's words, so it is put in quotes (with `"` and `\` escaped), stripped of control and formatting characters and cut after 120 characters. The whole takes at most 8 KiB, and no more than is left after the Task's text within what the Agent takes; it is taken before the Comments get their share. If not every current Note fits, the newest are listed and a line says how many older ones are not. If not even the opening line fits, with the one that counts those left out, nothing is said.
 
 ## Settings
 
@@ -248,7 +264,7 @@ Claude Code reports nothing as you interrupt it with Escape, so after an interru
 
 Then **Continued from the Continuation Note.** stands under the button (`done`) until the next press or the Session's end.
 
-A press types cdeck's own prompt for a handoff into the Session, the same for every Project. It asks for the goal and where the work stands, what you asked for in your own words with your corrections and rules, what was decided, what didn't work, the next steps, uncommitted changes, the skills in use (to be loaded again first) and the background work still running, with times given as clock times. A half-typed draft of yours is kept, over all three things cdeck types. If you have stashed a draft yourself, the pane is too narrow to tell, or [the Agent asks for input meanwhile](#typing-into-the-session), it isn't sent and the press is refused with the reason. The reply to that prompt becomes a Note by the Agent, whole, if it opens with the line `# Continuation Note` and says something below it. Older ones stay.
+A press types cdeck's own prompt for a handoff into the Session, the same for every Project. It asks for the goal and where the work stands, what you asked for in your own words with your corrections and rules, what was decided, what didn't work, the next steps, uncommitted changes, the skills in use (to be loaded again first) and the background work still running, with times given as clock times. It asks the Agent to refer to Notes on the Task by their numbers. A half-typed draft of yours is kept, over all three things cdeck types. If you have stashed a draft yourself, the pane is too narrow to tell, or [the Agent asks for input meanwhile](#typing-into-the-session), it isn't sent and the press is refused with the reason. The reply to that prompt becomes a Note by the Agent, whole, if it opens with the line `# Continuation Note` and says something below it. It has the [Category](comments.md#categories-and-superseded-notes) `continuation`. Older ones stay, and cdeck marks the current ones as Superseded by the new one.
 
 Writing the handoff has no time limit. It stops with the reason under the button, saves no Note and leaves the Session as it is, when:
 
@@ -266,7 +282,7 @@ Writing the handoff has no time limit. It stops with the reason under the button
 
 cdeck clears the conversation once the main turn has been over for a second. Claude Code reports what ended in the background within a tenth of a second after a turn, which begins the next one, and what cdeck types into a turn could answer a permission prompt of it. While a turn is under way it waits, without a time limit, until you press **Cancel**.
 
-The prompt to the fresh conversation is what a Start sends for the Task, with a Linked Task's Comments read as a Start reads them and without a Starter skill, then the whole Note, then [what came in since](#what-comes-in-meanwhile), then a few lines that say to go on from the Note, that the conversation was cleared, not to start the background work listed there again, and that its results still arrive and are the Agent's own.
+The prompt to the fresh conversation is what a Start sends for the Task, with a Linked Task's Comments read as a Start reads them and without a Starter skill (its [list of Notes](#notes-in-the-starting-prompt) leaves out the Continuation Note), then the whole Note, then [what came in since](#what-comes-in-meanwhile), then a few lines that say to go on from the Note, that the conversation was cleared, not to start the background work listed there again, and that its results still arrive and are the Agent's own.
 
 It stops with the Note saved and nothing cleared (`stopped`, with the `note_id`), and the reason says so, when:
 
@@ -310,7 +326,7 @@ If the prompt doesn't get through after the conversation was cleared, the progre
 | `not_confirmed` | The Agent didn't report it in time. Look in the Terminal before you send it again. |
 | `cdeck_failed` | cdeck failed to send it. |
 
-It sends the same kind of prompt, without a handoff and a clear, with the Task's newest Note by the Agent that opens with the heading. `POST /api/tasks/{id}/continue-fresh/send-note` does it, and is refused with `nothing_to_send` unless the progress is `note_not_sent`, with `mid_turn` or `needs_input` while the Agent is at work or waits for you, so that a queued prompt isn't sent twice, and with `no_note` if the Note was deleted.
+It sends the same kind of prompt, without a handoff and a clear, with the Task's newest current `continuation` Note. The heading only tells whether a reply is a handoff. `POST /api/tasks/{id}/continue-fresh/send-note` does it, and is refused with `nothing_to_send` unless the progress is `note_not_sent`, with `mid_turn` or `needs_input` while the Agent is at work or waits for you, so that a queued prompt isn't sent twice, and with `no_note` if there is no current one, as it was marked as Superseded or deleted. The reason shown says to take its mark off, if it is still on the Task.
 
 It passes on [the same things](#what-comes-in-meanwhile), and waits for a turn under way as before. The offer goes once a prompt is sent in that conversation after the failure: if it is the one with the Note after all, the progress reads `done`, and otherwise it is gone. That holds too if you send one while cdeck puts its prompt together, which is then not typed. A report of background work doesn't count.
 

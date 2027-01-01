@@ -710,7 +710,7 @@ def test_a_failure_of_cdecks_own_stops_it_with_a_reason(
         def fail(*args: object) -> None:
             raise RuntimeError("boom")
 
-        monkeypatch.setattr(notes, "add_note", fail)
+        monkeypatch.setattr(notes, "add_continuation_note", fail)
     session_host.begin_turn(task_id, HANDOFF_PROMPT)
     session_host.end_turn(task_id, HANDOFF)
 

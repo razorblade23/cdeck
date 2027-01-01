@@ -29,13 +29,31 @@ You aren't there to watch an Agent step. If you want to talk the work through, s
 
 ## What the Agent gets
 
-**Your prompt.** The Agent knows about the Task only what the prompt says. Write `{{ task }}` where you want the Task's text: its title, body and Notes, and on a Task linked to a GitHub Issue the Comments too. It is the text as it was when the Run began.
+**Your prompt.** The Agent knows about the Task only what the prompt says. Write `{{ task }}` where you want the Task's text: its title, body and current Notes, and on a Task linked to a GitHub Issue the Comments too. It is the text as it was when the Run began.
 
 **Values of earlier Steps**, such as `{{ plan.plan }}`. Each Step starts a new conversation, so an Agent that builds knows the plan only if you pass it on.
 
 **A skill**, if you name one with `skill:`. The skill is invoked first and your prompt follows it. Claude Code finds the skills of your enabled plugins and those in `~/.claude/skills`, but not the ones in the repository's own `.claude/skills`.
 
 Files you attached to the Task can be read as well. Claude Code also loads the repository's `CLAUDE.md`.
+
+## Give a Step only some Notes
+
+A Task collects Notes, and not every Step needs all of them. `notes` lists the [Categories](/cdeck/how-it-fits-together/#notes-on-a-task) that `{{ task }}` shows in this Step:
+
+```yaml
+- id: build
+  type: agent
+  notes: [spec, brief, decision, research, plain]
+  prompt: |
+    Build this.
+
+    {{ task }}
+```
+
+`plain` stands for Notes without a Category. Keep it in the list, as a Note can easily be written without one. Your own Notes and Carry-over Notes are always given, whatever the list says, and Superseded Notes never. The text ends with how many were left out, such as `Not shown: 2 reports, 1 superseded`.
+
+Without `notes` the Step gets every current Note, which suits a Step that writes a spec or a brief. In the editor, tick **Only Notes of some Categories**.
 
 ## Changing files, or only reading
 
