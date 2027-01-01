@@ -1,5 +1,5 @@
 """Take on and Turn down (ADR-0082): the two ways you take a Task out of Intake, both for you
-only.
+only. Also reading ahead, which the page asks for as Intake is opened.
 """
 
 from fastapi import APIRouter, Depends

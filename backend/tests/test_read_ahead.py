@@ -158,12 +158,13 @@ def test_a_take_on_runs_while_reading_ahead_is_held_up(
     project: dict,  # noqa: F811
     intake: dict[int, int],
 ) -> None:
-    *ahead, _, last = intake
+    *others, last = intake
     approved = shown(client, intake[last])["approved"]
-    holds = [github.hold_issue_reads(number) for number in ahead]
+    # All the others, which is as many as there are places for Take ons.
+    holds = [github.hold_issue_reads(number) for number in others]
     try:
         ask(client, project["id"])
-        assert all(hold.reached.wait(10) for hold in holds)
+        assert all(hold.reached.wait(10) for hold in holds[:AT_ONCE])
 
         assert press(client, intake[last], approved, triage=False).status_code == 202
         carried_out()
