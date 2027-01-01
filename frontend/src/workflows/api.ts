@@ -1,9 +1,16 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import { discardDraftMutation } from './discardDraft'
 import { clearSent, steerDraftName } from './runDrafts'
 import { FILE_KEY } from './fileRequests'
 import type { DispatchModel } from '../tasks/modelChoices'
+import { saveTask, writeSaved } from '../tasks/savedAnswers'
 import {
   acceptRun,
   answerRun,
@@ -130,6 +137,18 @@ export function useSheet(taskId: number, workflowId: string) {
   })
 }
 
+/**
+ * A Run a request answered with shows at once. All else is read again behind it, as a Run changes
+ * its Task, the Cards and the lists of Runs.
+ */
+function saveRun(queryClient: QueryClient, run: Run) {
+  const queryKey = ['runs', run.id]
+  return writeSaved(queryClient, () => queryClient.setQueryData(queryKey, run), {
+    cancel: [queryKey],
+    reread: [[]],
+  })
+}
+
 /** What `▷ Run` would do for each Task of a Project, read from the picked files now. */
 export function useTrackPicks(projectId: number) {
   return useQuery({
@@ -148,7 +167,7 @@ export function useTrackRun(taskId: number) {
       /** The chosen model with its Agent, or null (or left out) for Default. */
       model?: DispatchModel | null
     }) => runOnTrack(taskId, vars),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
   })
 }
 
@@ -162,7 +181,7 @@ export function useDispatch(taskId: number) {
       /** The chosen model with its Agent, or null (or left out) for Default. */
       model?: DispatchModel | null
     }) => dispatchRun(taskId, vars),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
   })
 }
 
@@ -185,7 +204,7 @@ export function useBeginRunChildren(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: RunChildrenStart) => beginRunChildren(taskId, vars),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
   })
 }
 
@@ -208,7 +227,7 @@ export function useBeginRunNext(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { taskIds: number[]; digest: string }) => beginRunNext(projectId, vars),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: () => void queryClient.invalidateQueries(),
   })
 }
 
@@ -235,7 +254,20 @@ export function useDismissTriggerNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (noteId: number) => apiDelete(`/trigger-notes/${noteId}`),
-    onSettled: () => queryClient.invalidateQueries(),
+    onSuccess: (_, noteId) =>
+      writeSaved(
+        queryClient,
+        () =>
+          queryClient.setQueriesData<TriggerNote[]>(
+            {
+              predicate: ({ queryKey }) =>
+                queryKey[0] === 'projects' && queryKey[2] === 'trigger-notes',
+            },
+            (notes) => notes?.filter((note) => note.id !== noteId),
+          ),
+        { cancel: [['projects']], reread: [[]] },
+      ),
+    onError: () => void queryClient.invalidateQueries(),
   })
 }
 
@@ -271,7 +303,7 @@ export function useCancelRun(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => apiPost<Run>(`/runs/${runId}/cancel`, undefined),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
   })
 }
 
@@ -314,7 +346,7 @@ export function useRetry(runId: number) {
       approved: ApprovedTaskText | null
       children?: { [taskId: string]: ApprovedTaskText }
     }) => retryRun(runId, vars),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
   })
 }
 
@@ -341,7 +373,7 @@ export function useAccept(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { approved: ApprovedTaskText | null }) => acceptRun(runId, vars),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
   })
 }
 
@@ -350,7 +382,7 @@ export function useAnswer(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: components['schemas']['RunAnswer']) => answerRun(runId, vars),
-    onSuccess: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
   })
 }
 
@@ -363,7 +395,8 @@ export function useReplyToAsking(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: AskingReply) => replyToAsking(runId, vars),
-    onSettled: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
+    onError: () => void queryClient.invalidateQueries(),
   })
 }
 
@@ -443,8 +476,11 @@ export function useSteer(runId: number, attemptId: number) {
     mutationKey,
     mutationFn: (text: string) => steerRun(runId, { attemptId, text }),
     // Here, not given to `mutate`: that one doesn't run once the page is gone.
-    onSuccess: (_, text) => clearSent(runId, steerDraftName(attemptId), text),
-    onSettled: () => queryClient.invalidateQueries(),
+    onSuccess: (run, text) => {
+      clearSent(runId, steerDraftName(attemptId), text)
+      return saveRun(queryClient, run)
+    },
+    onError: () => void queryClient.invalidateQueries(),
   })
   return { ...steer, sending }
 }
@@ -454,8 +490,8 @@ export function useExtendTime(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { attemptId: number; minutes: number }) => extendRun(runId, vars),
-    onSuccess: (run) => queryClient.setQueryData(['runs', runId], run),
-    onSettled: () => queryClient.invalidateQueries(),
+    onSuccess: (run) => saveRun(queryClient, run),
+    onError: () => void queryClient.invalidateQueries(),
   })
 }
 
@@ -464,6 +500,11 @@ export function useResumeAttempt(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (attemptId: number) => resumeAttempt(runId, attemptId),
-    onSettled: () => queryClient.invalidateQueries(),
+    // The answer is the Task, which now has a Session.
+    onSuccess: async (task) => {
+      await saveTask(queryClient, task)
+      void queryClient.invalidateQueries()
+    },
+    onError: () => void queryClient.invalidateQueries(),
   })
 }

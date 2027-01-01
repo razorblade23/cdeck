@@ -8,8 +8,9 @@ change as links do, which is why a path is checked again when a Step is about to
 """
 
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 from cdeck.data_dir import config_directory, data_directory
@@ -99,6 +100,9 @@ class ReadPathPolicy:
 
     def problem(self, path: str) -> str | None:
         """Why a Step may not be given this path, as written in the file, or None if it may."""
+        return self._problem(path, self._locations)
+
+    def _problem(self, path: str, locations: Callable[[], list["_Protected"]]) -> str | None:
         if not (path == "~" or path.startswith(("~/", "/"))):
             return "it must be an absolute path, `~` or start with `~/`."
         if _GLOB_CHARACTERS.intersection(path):
@@ -106,7 +110,7 @@ class ReadPathPolicy:
         forms = _forms(os.path.expanduser(path))
         if forms is None:
             return "it can't be resolved."
-        for protected in self._locations():
+        for protected in locations():
             for form in forms:
                 if any(form[: len(root)] == root for root in protected.allowed):
                     continue
@@ -121,9 +125,11 @@ class ReadPathPolicy:
 
     def refused_grant(self, grants: Mapping[str, Any], names: Iterable[str]) -> RefusedPath | None:
         """The first read path refused among these Grants, or None."""
+        # Resolved once for all the paths of this check, being most of what it costs.
+        locations = cache(self._locations)
         for name in names:
             for index, path in enumerate(grants.get(name, {}).get("read", [])):
-                if (problem := self.problem(path)) is not None:
+                if (problem := self._problem(path, locations)) is not None:
                     message = f"Grant {name!r} may not read {path!r}: {problem}"
                     return RefusedPath(name, index, message)
         return None
@@ -152,7 +158,7 @@ def _protected(location: str, allowed: Sequence[str] = ()) -> _Protected:
     expanded = os.path.expanduser(location)
     # An exception is not itself resolved: a link there must not allow what it leads to. It is
     # taken as written, and under what the protected directory resolves to.
-    roots = (expanded, os.path.realpath(expanded))
+    roots = (expanded, os.path.realpath(expanded)) if allowed else ()
     return _Protected(
         location,
         # Joined to the cwd so that a relative `HOME` can't leave a location without any form.
@@ -169,7 +175,8 @@ def _forms(path: str) -> frozenset[Parts] | None:
     if not os.path.isabs(path) or "\0" in path:
         return None
     try:
-        resolved = (os.path.realpath(path), os.path.realpath(os.path.normpath(path)))
+        # Once where the two are the same text, which most are.
+        resolved = [os.path.realpath(form) for form in {path, os.path.normpath(path)}]
     except (OSError, ValueError):
         return None
     return frozenset(_parts(form) for form in (path, *resolved))

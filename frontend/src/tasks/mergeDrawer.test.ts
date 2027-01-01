@@ -326,6 +326,11 @@ async function open(t: TestContext, where: 'section' | 'panel' = 'section') {
     )
   })
 
+  // How far the clock has been moved on, as the live updates time their reads by it.
+  let later = 0
+  const now = Date.now
+  t.mock.method(Date, 'now', () => now() + later)
+
   const container = page.body.appendChild(new Node('div'))
   const root = createRoot(container as unknown as Element)
   const client = new QueryClient()
@@ -383,8 +388,10 @@ async function open(t: TestContext, where: 'section' | 'panel' = 'section') {
       await press(find('BUTTON', 'Merge')!)
       assert.ok(dialog(), 'the drawer is open')
     },
+    /** The server says that something changed, long enough after the last time to be read at once. */
     async told(next: ReturnType<typeof progress>) {
       server.progress = next
+      later += 1_000
       await act(async () => streams.at(-1)!.onmessage!())
       await settle()
     },

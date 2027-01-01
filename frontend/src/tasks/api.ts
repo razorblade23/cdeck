@@ -23,6 +23,16 @@ import {
   type PullRequestState,
   type ResolveStarted,
 } from './pullRequest'
+import {
+  forgetNote,
+  forgetTask,
+  rereadBoards,
+  saveNote,
+  saveSyncStatus,
+  saveTask,
+  type SwapMade,
+  writeSaved,
+} from './savedAnswers'
 import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
 import { uploadFile } from '../uploads/uploadFile'
@@ -229,7 +239,7 @@ export function useAddNote(taskId: number) {
   return useMutation({
     mutationFn: (body: { text: string; category?: CategoryOrPlain }) =>
       apiPost<Note>(`/tasks/${taskId}/notes`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: (note) => saveNote(queryClient, note),
   })
 }
 
@@ -249,7 +259,7 @@ export function useEditNote() {
       from: string
       category?: CategoryOrPlain
     }) => apiPatch<Note>(`/notes/${id}`, { text, text_from: from, category }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: (note) => saveNote(queryClient, note),
   })
 }
 
@@ -279,7 +289,7 @@ export function useMarkNote(projectId: number) {
               }
       return apiPatch<Note>(`/notes/${id}/mark`, body)
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: (note) => saveNote(queryClient, note),
   })
 }
 
@@ -287,7 +297,7 @@ export function useDeleteNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: number) => apiDelete(`/notes/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: (_, id) => forgetNote(queryClient, id),
   })
 }
 
@@ -321,7 +331,7 @@ export function useCreateTask(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskCreate) => apiPost<Task>(`/projects/${projectId}/tasks`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: (task, body) => saveTask(queryClient, task, body),
   })
 }
 
@@ -341,9 +351,13 @@ export function useAttachFiles() {
       const failed = await uploadInOrder(files, (file) =>
         uploadFile(`/tasks/${taskId}/files`, file, query),
       )
-      // Which show the new body or Note. A Note's is waited for, so that it is not edited as it was.
-      const refetched = queryClient.invalidateQueries({ queryKey: allBoards })
-      if (noteId !== undefined) await refetched
+      // Which show the new body or Note. A Note's Notes are waited for, as an upload answers with
+      // neither and the Note is not to be edited as it was; the boards are not waited for.
+      rereadBoards(queryClient)
+      if (noteId !== undefined) {
+        const notes = { queryKey: [...allBoards, 'notes', taskId] }
+        await queryClient.refetchQueries(notes, { cancelRefetch: false })
+      }
       return failed
     },
     [queryClient],
@@ -354,7 +368,7 @@ export function useUpdateTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskUpdate) => apiPatch<Task>(`/tasks/${taskId}`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: (task) => saveTask(queryClient, task),
   })
 }
 
@@ -368,17 +382,28 @@ export function useSetHandoffNote(
   return useMutation({
     mutationFn: (text: string) => apiPut<Task>(`/tasks/${taskId}/handoff-note`, { text }),
     onSuccess: async (task, text) => {
-      await queryClient.invalidateQueries({ queryKey: allBoards })
+      await saveTask(queryClient, task)
       onSaved(task, text)
     },
   })
 }
 
-/** The Track follows from the Assessment, and so does what `▷ Run` would begin. */
-function invalidateAfterAssessment(queryClient: QueryClient) {
+/**
+ * The Track follows from the Assessment, and so does what `▷ Run` would begin, which the answer
+ * doesn't say: the Task's pick is dropped, so that none is offered until it is read again.
+ */
+function saveAssessment(queryClient: QueryClient, task: Task) {
+  const picks = ['projects', task.project_id, 'track-picks']
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: allBoards }),
-    queryClient.invalidateQueries({ queryKey: ['projects'] }),
+    saveTask(queryClient, task),
+    writeSaved(
+      queryClient,
+      () =>
+        queryClient.setQueryData<{ task_id: number }[]>(picks, (found) =>
+          found?.filter((pick) => pick.task_id !== task.id),
+        ),
+      { cancel: [picks], reread: [['projects']] },
+    ),
   ])
 }
 
@@ -392,7 +417,7 @@ export function useSetAssessment(taskId: number) {
       areas: string[]
       reason?: string | null
     }) => apiPut<Task>(`/tasks/${taskId}/assessment`, body),
-    onSuccess: () => invalidateAfterAssessment(queryClient),
+    onSuccess: (task) => saveAssessment(queryClient, task),
   })
 }
 
@@ -400,8 +425,8 @@ export function useSetAssessment(taskId: number) {
 export function useClearAssessment(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => apiDelete(`/tasks/${taskId}/assessment`),
-    onSuccess: () => invalidateAfterAssessment(queryClient),
+    mutationFn: () => apiDelete<Task>(`/tasks/${taskId}/assessment`),
+    onSuccess: (task) => saveAssessment(queryClient, task),
   })
 }
 
@@ -427,11 +452,14 @@ export function useOpenPullRequest(taskId: number) {
   return useMutation({
     mutationFn: (body: { title: string; body: string }) =>
       apiPost<PullRequestState>(`/tasks/${taskId}/pull-request`, body),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: allBoards }),
-        queryClient.invalidateQueries({ queryKey: ['pull-request', taskId] }),
-      ]),
+    onSuccess: (state) => {
+      const pullRequest = ['pull-request', taskId]
+      return writeSaved(
+        queryClient,
+        () => queryClient.setQueriesData({ queryKey: pullRequest }, state),
+        { cancel: [allBoards, pullRequest], reread: [allBoards, pullRequest] },
+      )
+    },
   })
 }
 
@@ -506,20 +534,22 @@ export function useResolveConflict(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => apiPost<ResolveStarted>(`/tasks/${taskId}/merge/resolve`, {}),
-    onSuccess: () => queryClient.invalidateQueries(),
+    // Not waited for: the dialog says from the answer that the Run has begun.
+    onSuccess: () => void queryClient.invalidateQueries(),
   })
 }
 
 /**
- * Refetches the boards once a request has been answered. A success waits for the fresh boards. A
- * refusal doesn't, so its reason shows at once: a refetch can be slow to give up, as on an archived
- * Project's board.
+ * How a request that changes a Task ends: what it answered with shows at once, and the boards are
+ * read again behind it, as they are after a refusal, which can mean that what is shown is out of
+ * date. Neither is waited for.
  */
-function useRefetchBoardsWhenSettled() {
+function useTaskSave() {
   const queryClient = useQueryClient()
-  return (_data: unknown, error: Error | null) => {
-    const refetch = queryClient.invalidateQueries({ queryKey: allBoards })
-    return error ? undefined : refetch
+  return {
+    onSuccess: (task: Task, sent?: unknown) =>
+      saveTask(queryClient, task, typeof sent === 'object' ? (sent as SwapMade) : undefined),
+    onError: () => rereadBoards(queryClient),
   }
 }
 
@@ -530,12 +560,13 @@ function useRefetchBoardsWhenSettled() {
  * Runs only once `runsAnswered` names them all (see `askingAboutRuns`). A refusal's message says why.
  */
 export function useDeleteTask(taskId: number) {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (confirmations: DeleteConfirmations) =>
       apiDelete(deleteTaskPath(taskId, confirmations)),
-    // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
-    onSettled: refetchBoards,
+    onSuccess: () => forgetTask(queryClient, taskId),
+    // So the board shows a Session it didn't know of and the next try warns.
+    onError: () => rereadBoards(queryClient),
   })
 }
 
@@ -544,12 +575,14 @@ export function useDeleteTask(taskId: number) {
  * unfinished work is refused (see `unfinishedWorkRefusal`). A refusal's message says why.
  */
 export function useRemoveWorktree(taskId: number) {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const save = useTaskSave()
   return useMutation({
     mutationFn: (discardUnfinished: boolean) =>
-      apiDelete(`/tasks/${taskId}/worktree${discardUnfinished ? '?discard_unfinished=true' : ''}`),
-    // Also after a refusal, so the board shows a Session or a removal it didn't know of.
-    onSettled: refetchBoards,
+      apiDelete<Task>(
+        `/tasks/${taskId}/worktree${discardUnfinished ? '?discard_unfinished=true' : ''}`,
+      ),
+    // A refusal too has the boards read, which may know of a Session or a removal.
+    ...save,
   })
 }
 
@@ -566,34 +599,46 @@ export function unfinishedWorkRefusal(error: unknown): string | null {
 
 /** Link a Local Task to an open Issue. A refusal's message says why. */
 export function useLinkTask(taskId: number) {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const save = useTaskSave()
   return useMutation({
     mutationFn: (issueNumber: number) =>
       apiPost<Task>(`/tasks/${taskId}/link`, { issue_number: issueNumber }),
-    // Also after a refusal, which can mean the board shown here is out of date.
-    onSettled: refetchBoards,
+    ...save,
   })
 }
 
 /** Start or Resume a Session for a Task, or open a New session. A refusal's message says why. */
 export function useOpenSession() {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const save = useTaskSave()
   return useMutation({
     mutationFn: (request: OpenSessionRequest) => {
       const { path, body } = requestTarget(request)
       return apiPost<Task>(path, body)
     },
-    onSettled: refetchBoards,
+    ...save,
   })
 }
 
 /** Stop a Task's Session. One that has already ended is not an error. */
 export function useStopSession() {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const save = useTaskSave()
   return useMutation({
     mutationFn: (taskId: number) => apiPost<Task>(`/tasks/${taskId}/stop`, undefined),
-    onSettled: refetchBoards,
+    ...save,
   })
+}
+
+/**
+ * For the three requests of Continue fresh, which answer with nothing: how it goes is in the list of
+ * live Sessions, so a success waits for the reread, or the button would offer the same press again.
+ * A refusal doesn't, so its reason shows at once.
+ */
+function useRefetchBoardsWhenSettled() {
+  const queryClient = useQueryClient()
+  return (_data: unknown, error: Error | null) => {
+    const refetch = queryClient.invalidateQueries({ queryKey: allBoards })
+    return error ? undefined : refetch
+  }
 }
 
 /** Press Continue fresh on the Task's live Session. How it goes is in the list of live Sessions. */
@@ -625,10 +670,11 @@ export function useCancelContinueFresh(taskId: number) {
 
 /** "Sync now". A failed Sync arrives as `last_error` in the result, not as a failed request. */
 export function useSyncProject(projectId: number) {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => apiPost<SyncStatus>(`/projects/${projectId}/sync`, undefined),
-    onSettled: refetchBoards,
+    onSuccess: (status) => saveSyncStatus(queryClient, projectId, status),
+    onError: () => rereadBoards(queryClient),
   })
 }
 
@@ -641,7 +687,6 @@ export const BOTTOM = Number.MAX_SAFE_INTEGER
  */
 export function useMoveTask(projectId: number | null, allDone = false, withChildren = false) {
   const queryClient = useQueryClient()
-  const refetchBoards = useRefetchBoardsWhenSettled()
   const key = boardViewKey(projectId, allDone, withChildren)
   return useMutation({
     // Tried while the browser reports itself offline too, so that it fails, rather than waits
@@ -657,10 +702,11 @@ export function useMoveTask(projectId: number | null, allDone = false, withChild
       }
       return { previous }
     },
+    onSuccess: (task, sent) => saveTask(queryClient, task, sent),
     onError: (_error, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous)
+      rereadBoards(queryClient)
     },
-    onSettled: refetchBoards,
   })
 }
 
@@ -677,7 +723,7 @@ export function useModels() {
 /** Add one of cdeck's own Labels to a Task, or take one off, as your own act. */
 export function useTaskLabels(taskId: number) {
   const queryClient = useQueryClient()
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
+  const onSuccess = (task: Task) => saveTask(queryClient, task)
   const add = useMutation({
     // `runsAnswered`: the Runs you agreed to Cancel, after a refusal for Queued Runs (`wontfix`).
     mutationFn: ({ name, runsAnswered }: { name: string; runsAnswered?: number[] }) =>
@@ -686,7 +732,7 @@ export function useTaskLabels(taskId: number) {
   })
   const remove = useMutation({
     mutationFn: (name: string) =>
-      apiDelete(`/tasks/${taskId}/labels?name=${encodeURIComponent(name)}`),
+      apiDelete<Task>(`/tasks/${taskId}/labels?name=${encodeURIComponent(name)}`),
     onSuccess,
   })
   return { add, remove }
@@ -708,7 +754,7 @@ export function useSetParent(taskId: number) {
   return useMutation({
     mutationFn: (parentId: number | null) =>
       apiPut<Task>(`/tasks/${taskId}/parent`, { parent_id: parentId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    onSuccess: (task) => saveTask(queryClient, task),
   })
 }
 
@@ -742,15 +788,15 @@ export function useBlockerChoices(taskId: number) {
 export function useReleaseClaim(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => apiDelete(`/tasks/${taskId}/claim`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    mutationFn: () => apiDelete<Task>(`/tasks/${taskId}/claim`),
+    onSuccess: (task) => saveTask(queryClient, task),
   })
 }
 
 /** Add and remove the blockers of a Task, as your own act. The server refuses a loop and the like. */
 export function useTaskBlockers(taskId: number) {
   const queryClient = useQueryClient()
-  const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
+  const onSuccess = (task: Task) => saveTask(queryClient, task)
   const add = useMutation({
     mutationFn: (blockerId: number) =>
       apiPost<Task>(`/tasks/${taskId}/blockers`, { blocker_id: blockerId }),
@@ -759,7 +805,7 @@ export function useTaskBlockers(taskId: number) {
   const remove = useMutation({
     // `runsAnswered`: the Runs you agreed to start, after a refusal for Queued Runs.
     mutationFn: ({ blockerId, runsAnswered }: { blockerId: number; runsAnswered?: number[] }) =>
-      apiDelete(
+      apiDelete<Task>(
         `/tasks/${taskId}/blockers/${blockerId}`,
         runsAnswered ? { runs_answered: runsAnswered } : undefined,
       ),

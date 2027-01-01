@@ -38,6 +38,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version.
   The Workflows tab lists every file (`GET /api/workflows`, each with its `name` and its `file_name`, extension and all), [grouped by Project](using.md#the-workflows-tab); a Task's **Run another Workflow…** lists those that name its Project or whose `projects` can't be read.
   Files are read afresh whenever they are needed, and a Run keeps the copy it began with.
+  What follows from a file's text alone (parsing it and checking it against the schema) is done once for each text, in memory; what also looks at settings, other Workflow files or paths is checked at every read.
 - A file whose YAML can't be made into data, such as one with an impossible date, a value that contains itself through an anchor, or nesting too deep, is invalid like any other, with an error saying so.
 - The web may write these files ([ADR-0022](../adr/0022-the-web-may-write-workflow-files.md)), only in this directory and only under names allowed above:
   - `GET /api/workflow-files/{id}` gives the file's text (with `\n` newlines), a version of its bytes, its error and, if it can't be saved, why: a name that isn't allowed, or text that isn't UTF-8 (then no text is given).

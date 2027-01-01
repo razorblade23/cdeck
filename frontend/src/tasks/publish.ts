@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPost } from '../api/client'
 import type { Task } from './api'
+import { rereadBoards, saveTask } from './savedAnswers'
 import { previewOutdated, type PublishPreview } from './publishPreview'
 
 const previewKey = (taskId: number) => ['board', 'task', taskId, 'publish-preview']
@@ -20,10 +21,11 @@ export function usePublishTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (digest: string) => apiPost<Task>(`/tasks/${taskId}/publish`, { digest }),
-    onSettled: (_data, error) => {
+    onSuccess: (task) => saveTask(queryClient, task),
+    onError: (error) => {
       // After a refusal because the Task changed, the preview is read again to be shown.
       if (previewOutdated(error)) void queryClient.invalidateQueries({ queryKey: previewKey(taskId) })
-      return queryClient.invalidateQueries({ queryKey: ['board'] })
+      rereadBoards(queryClient)
     },
   })
 }
