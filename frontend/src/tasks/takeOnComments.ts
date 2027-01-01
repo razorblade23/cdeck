@@ -45,7 +45,8 @@ export function issueNotOpen(before: boolean, sheet: SheetQuery): boolean {
 
 /**
  * The take-on reading as the timeline shows its Comments. `read` is what it carries, and
- * `earlier` the last that was read, which stays where a later reading fails.
+ * `earlier` the last that was read, which stays where a later reading fails. A reading made
+ * because the Task changed, with the one before still shown, is not said to be loading.
  */
 export function commentsOfTakeOn(
   sheet: SheetQuery,
@@ -55,6 +56,6 @@ export function commentsOfTakeOn(
   return {
     data: read ?? earlier,
     error: sheet.error,
-    isFetching: sheet.isFetching || sheet.isPending,
+    isFetching: sheet.isPending || (sheet.isFetching && !sheet.isPlaceholderData),
   }
 }

@@ -49,4 +49,7 @@ test('the Comments are loading until the reading has answered, and while it read
   assert.equal(commentsOfTakeOn({ ...answered, isPending: true }, undefined, undefined).isFetching, true)
   assert.equal(commentsOfTakeOn({ ...answered, isFetching: true }, read('a'), undefined).isFetching, true)
   assert.equal(commentsOfTakeOn(answered, read('a'), undefined).isFetching, false)
+  // Read again because the Task changed, as by a new Note: the Comments just stay.
+  const behind = { ...answered, isFetching: true, isPlaceholderData: true }
+  assert.equal(commentsOfTakeOn(behind, read('a'), undefined).isFetching, false)
 })
