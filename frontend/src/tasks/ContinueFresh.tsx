@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import {
   useCancelContinueFresh,
@@ -17,7 +17,8 @@ import { useForgetEndedRefusals } from './continueFreshRefusals'
  * doing, with **Cancel** until the conversation is being cleared, and after a Note that didn't get through
  * it sends it again. The Session's Context use stands after the buttons, while it is known. An Agent
  * that doesn't support Continue fresh has that figure alone. Keyboard focus on Cancel moves to the
- * button beside it as Cancel goes. Key it by the Task.
+ * button beside it as Cancel goes. The buttons are gone while the Sessions can't be read; focus that
+ * was on one of them is on that button again once they can. Key it by the Task.
  */
 export function ContinueFresh({ taskId }: { taskId: number }) {
   const sessions = useLiveSessions().data?.list
@@ -28,7 +29,7 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   const send = useSendContinuationNote(taskId)
   const offer = useContinueFreshOffer().data
   useForgetEndedRefusals(sessions, taskId, press, cancel, send)
-  const keptFocus = useFocusFromCancel()
+  const keptFocus = useKeptFocus(!!sessions)
   if (session && wasUnderWay !== isUnderWay(session)) setWasUnderWay(isUnderWay(session))
   // Sessions that can't be listed say nothing of whether this one has ended.
   const view = sessions ? continueFreshView(session, wasUnderWay) : null
@@ -105,21 +106,50 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   )
 }
 
-/** Gives `main` the keyboard focus where `cancel` has it as it is taken out of the page. */
-function useFocusFromCancel() {
-  const main = useRef<HTMLButtonElement>(null)
+/**
+ * Gives `main` the keyboard focus where it or `cancel` has it as it is taken out of the page, as
+ * soon as `main` is there to take it. `listed` says whether the Sessions could be read: if they
+ * could and there is no `main`, there is none to wait for. Nor is it given once the user has focused
+ * or pressed something else meanwhile, even if that left the focus on the page's body.
+ */
+function useKeptFocus(listed: boolean) {
+  const button = useRef<HTMLButtonElement>(null)
   const lost = useRef(false)
-  // Its clean-up runs while Cancel is still in the page, and so still has the focus. It must stay
-  // the same function, or each drawing would run it.
-  const cancel = useCallback((element: HTMLButtonElement) => {
+  // A clean-up runs while its button is still in the page, and so still has the focus. `noteLossOf`
+  // and `main` must stay the same functions, or each drawing would run them.
+  const noteLossOf = useCallback((element: HTMLButtonElement) => {
     return () => {
       if (element.contains(document.activeElement)) lost.current = true
     }
   }, [])
+  const main = useCallback(
+    (element: HTMLButtonElement) => {
+      button.current = element
+      const noteLoss = noteLossOf(element)
+      return () => {
+        noteLoss()
+        button.current = null
+      }
+    },
+    [noteLossOf],
+  )
+  useEffect(() => {
+    const forget = () => {
+      lost.current = false
+    }
+    // Capturing, so that nothing on the page can keep them from here.
+    document.addEventListener('focusin', forget, true)
+    document.addEventListener('pointerdown', forget, true)
+    return () => {
+      document.removeEventListener('focusin', forget, true)
+      document.removeEventListener('pointerdown', forget, true)
+    }
+  }, [])
   useLayoutEffect(() => {
-    if (!lost.current) return
+    if (!lost.current || (!button.current && !listed)) return
     lost.current = false
-    main.current?.focus({ preventScroll: true })
+    // Never from what the user has moved to since.
+    if (document.activeElement === document.body) button.current?.focus({ preventScroll: true })
   })
-  return { main, cancel }
+  return { main, cancel: noteLossOf }
 }
