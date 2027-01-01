@@ -25,6 +25,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy.orm import load_only
 from sqlmodel import Session, col, select
 
 from cdeck.agents.ollama import stepping
@@ -363,6 +364,7 @@ def running_line(db: Session, run_ids: Iterable[int]) -> tuple[str | None, str |
     """
     found = db.exec(
         select(Attempt, Step.run_id)
+        .options(load_only(Attempt.state, Attempt.activity_line, Attempt.activity_at))
         .join(Step, col(Step.id) == col(Attempt.step_id))
         .where(
             col(Step.run_id).in_(list(run_ids)),

@@ -7,6 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel
+from sqlalchemy.orm import load_only
 from sqlmodel import Session as Db
 from sqlmodel import col, select
 
@@ -27,12 +28,12 @@ from cdeck.workflows.models import (
     live,
 )
 from cdeck.workflows.queue_wait import HeldBy
-from cdeck.workflows.run_lookup import TRACK_GATE_KEY
+from cdeck.workflows.run_lookup import TRACK_GATE_KEY, latest_of_each_task
 from cdeck.workflows.runs import (
     asking_attempt,
     reached_file_changing_step,
-    waiting_gate,
 )
+from cdeck.workflows.step_kinds import holds_at_gate_types
 
 router = APIRouter(tags=["desk"])
 
@@ -163,19 +164,50 @@ def needs_you(run: Run, task: Task) -> bool:
 
 
 def _latest_runs(db: Db) -> list[tuple[Run, Task, Project]]:
-    """Each Task's latest Run with its Task and Project, the Project being not archived."""
-    rows = db.exec(
-        select(Run, Task, Project)
-        .join(Task, col(Task.id) == col(Run.task_id))
-        .join(Project, col(Project.id) == col(Task.project_id))
-        .where(col(Project.archived).is_(False))
-        .order_by(col(Run.id))
+    """Each Task's latest Run with its Task and Project, the Project being not archived. One
+    that Completed and whose Task is Done is left out: no section shows it, and they are nearly
+    all the Runs there are.
+    """
+    latest = latest_of_each_task()
+    return list(
+        db.exec(
+            select(Run, Task, Project)
+            .join(latest, latest.c.id == col(Run.id))
+            .join(Task, col(Task.id) == col(Run.task_id))
+            .join(Project, col(Project.id) == col(Task.project_id))
+            .where(
+                col(Project.archived).is_(False),
+                (col(Run.state) != "completed") | (col(Task.column) != "done"),
+            )
+            .order_by(latest.c.first)
+        )
     )
-    return list({run.task_id: (run, task, project) for run, task, project in rows}.values())
+
+
+# Built once: building it for each Run costs more than the read it narrows.
+_STEP_COLUMNS = load_only(
+    Step.run_id,
+    Step.key,
+    Step.position,
+    Step.type,
+    Step.state,
+    Step.replaced,
+    Step.waiting_for,
+    Step.waiting_reset,
+)
 
 
 def _steps(db: Db, run: Run) -> list[Step]:
-    return list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+    """The Run's Steps with the columns the Desk reads: not their definitions and outputs, which
+    are large. A column left out is read when asked for, for that one Step.
+    """
+    query = (
+        select(Step)
+        .options(_STEP_COLUMNS)
+        .where(Step.run_id == run.id)
+        .order_by(col(Step.position))
+    )
+    return list(db.exec(query))
 
 
 def _last_step_key(steps: list[Step]) -> str | None:
@@ -185,8 +217,16 @@ def _last_step_key(steps: list[Step]) -> str | None:
 
 def _children(db: Db, run: Run) -> list[ChildRunItem]:
     items = []
-    for child, task in db.exec(
-        select(Run, Task)
+    for child in db.exec(
+        select(
+            col(Run.id),
+            col(Run.task_id),
+            col(Task.number).label("task_number"),
+            col(Run.task_title),
+            col(Run.state),
+            col(Run.parent_run_id),
+            col(Run.blocked_by_run_id),
+        )
         .join(Task, col(Task.id) == col(Run.task_id))
         .where(Run.parent_run_id == run.id)
         .order_by(col(Run.id))
@@ -195,8 +235,8 @@ def _children(db: Db, run: Run) -> list[ChildRunItem]:
         items.append(
             ChildRunItem(
                 run_id=child.id,
-                task_id=task.id,
-                task_number=task.number,
+                task_id=child.task_id,
+                task_number=child.task_number,
                 task_title=child.task_title,
                 state=child.state,
                 step_key=_last_step_key(steps),
@@ -216,7 +256,10 @@ def _runs_needing_you(
         if not unready and not needs_you(run, task):
             continue
         steps = _steps(db, run)
-        parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
+        parent_title = None
+        if run.parent_run_id is not None:
+            query = select(Run.task_title).where(Run.id == run.parent_run_id)
+            parent_title = db.exec(query).first()
         change = _track_change(run, steps)
         asking = asking_attempt(db, run)
         items.append(
@@ -225,7 +268,7 @@ def _runs_needing_you(
                 children=_children(db, run),
                 has_questions=asking is not None,
                 parent_run_id=run.parent_run_id,
-                parent_task_title=parent.task_title if parent else None,
+                parent_task_title=parent_title,
                 track_from=change["from_track"] if change else None,
                 track_to=change["to_track"] if change else None,
                 dropped_blocker_id=run.dropped_blocker_id,
@@ -260,11 +303,27 @@ def _needs_you_since(db: Db, run: Run, asking: tuple[Step, Attempt] | None) -> d
     """When a Run that needs you began to. `asking` is the Step and Attempt of an Asking one."""
     if asking is not None:
         since = asking[1].finished_at
-    elif gate := waiting_gate(db, run):
-        since = gate[0].started_at
+    elif run.state == "at_gate":
+        since = _gate_reached(db, run) or run.finished_at
     else:
         since = run.finished_at
     return None if since is None else as_utc(since)
+
+
+def _gate_reached(db: Db, run: Run) -> datetime | None:
+    """When the Run At a Gate reached it. Not `waiting_gate`, which loads every Step whole to
+    fill in the Gate's message.
+    """
+    query = (
+        select(Step.started_at)
+        .where(
+            Step.run_id == run.id,
+            col(Step.type).in_(holds_at_gate_types()),
+            Step.state == "waiting",
+        )
+        .order_by(col(Step.position))
+    )
+    return db.exec(query).first()
 
 
 def _track_change(run: Run, steps: list[Step]) -> dict | None:
@@ -331,6 +390,7 @@ def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProg
 def _running_agent_attempt(db: Db, run: Run) -> Attempt | None:
     query = (
         select(Attempt)
+        .options(load_only(Attempt.started_at, Attempt.limits))
         .join(Step, col(Step.id) == col(Attempt.step_id))
         .where(
             Step.run_id == run.id,

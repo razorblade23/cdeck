@@ -1,24 +1,24 @@
 """What the Dispatch sheet and the Card show of Runs, beyond what the Runs themselves hold."""
 
-from collections import Counter
 from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlmodel import col, select
+from sqlalchemy import func
+from sqlmodel import Session, col, select
 
 from cdeck.board import blockers, task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project
-from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedText
 from cdeck.workflows import files, keeping_model, queue_wait, task_text
 from cdeck.workflows.models import Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
+from cdeck.workflows.run_lookup import latest_of_each_task
 
 router = APIRouter(tags=["runs"])
 
@@ -106,36 +106,69 @@ def read_sheet(
     )
 
 
+def _last_steps(session: Session, run_ids: list[int]) -> dict:
+    """The Step each of these Runs has reached last, by Run id, in one read: only what a summary
+    shows of it.
+    """
+    # SQLite takes the other columns from the row that has the `max`.
+    query = (
+        select(
+            col(Step.run_id),
+            col(Step.key),
+            col(Step.waiting_for),
+            col(Step.waiting_reset),
+            func.max(Step.position),
+        )
+        .where(col(Step.run_id).in_(run_ids))
+        .group_by(col(Step.run_id))
+    )
+    return {step.run_id: step for step in session.exec(query)}
+
+
+def _child_counts(session: Session, run_ids: list[int]) -> dict[int, int]:
+    query = (
+        select(Run.parent_run_id, func.count())
+        .where(col(Run.parent_run_id).in_(run_ids))
+        .group_by(col(Run.parent_run_id))
+    )
+    return dict(session.exec(query).all())
+
+
 @router.get("/projects/{project_id}/run-summaries", response_model=list[RunSummary])
 def read_run_summaries(project_id: int, session: SessionDep):
     """The latest Run of each Task of the Project that has had one."""
     get_project(session, project_id)
+    latest = latest_of_each_task()
+    # Only these columns: a Run keeps its Workflow and the Task's text, which are large.
     runs = session.exec(
-        select(Run)
+        select(
+            col(Run.id),
+            col(Run.task_id),
+            col(Task.number).label("task_number"),
+            col(Run.workflow_id),
+            col(Run.workflow_name),
+            col(Run.state),
+            col(Run.parent_run_id),
+            col(Run.finished_at),
+            col(Run.issue_edit_note),
+        )
+        .join(latest, latest.c.id == col(Run.id))
         .join(Task, col(Task.id) == col(Run.task_id))
         .where(Task.project_id == project_id)
-        .order_by(col(Run.id))
-    )
-    latest = {run.task_id: run for run in runs}  # the highest id of each Task wins
-    child_counts = Counter(
-        session.exec(
-            select(Run.parent_run_id).where(
-                col(Run.parent_run_id).in_([run.id for run in latest.values()])
-            )
-        )
-    )
+        .order_by(latest.c.first)
+    ).all()
+    run_ids = [run.id for run in runs]
+    child_counts = _child_counts(session, run_ids)
+    last_steps = _last_steps(session, run_ids)
     loaded = blockers.Blockers.load(session, [project_id])
-    numbers = numbers_of(session, latest)
     summaries = []
-    for run in latest.values():
-        step = session.exec(
-            select(Step).where(Step.run_id == run.id).order_by(col(Step.position).desc())
-        ).first()
+    for run in runs:
+        step = last_steps.get(run.id)
         held = queue_wait.held_by(run, step is not None, loaded)
         summaries.append(
             RunSummary(
                 task_id=run.task_id,
-                task_number=numbers[run.task_id],
+                task_number=run.task_number,
                 run_id=run.id,
                 workflow_name=run.workflow_name,
                 state=run.state,
@@ -147,7 +180,7 @@ def read_run_summaries(project_id: int, session: SessionDep):
                 held_by=held,
                 finished_at=run.finished_at,
                 parent_run_id=run.parent_run_id,
-                child_run_count=child_counts[run.id],
+                child_run_count=child_counts.get(run.id, 0),
                 issue_edit_note=run.issue_edit_note,
             )
         )
