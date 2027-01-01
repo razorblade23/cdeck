@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Focus ring on a dimmed button is faint ([#728](https://github.com/razorblade23/cdeck/pull/728))
 - A refused press of Continue fresh stays after the state has moved on ([#727](https://github.com/razorblade23/cdeck/pull/727))
 - Cancel on one Task can show another Task's refused press under it ([#726](https://github.com/razorblade23/cdeck/pull/726))
 - In the Task panel, keyboard focus drops to the page body when Cancel goes ([#725](https://github.com/razorblade23/cdeck/pull/725))
