@@ -11,8 +11,8 @@ once the move is saved.
 
 A Take on that was slow, or failed on a busy database, logs one line saying where its time went.
 
-All of it is kept in memory only. As the app stops the register is emptied, and a Take on that is
-not in it saves nothing and is not tried again.
+All of it is kept in memory only. Once the app is stopping, a Take on that has not saved saves
+nothing and is not tried again, and a press is refused. The register is emptied as the app ends.
 
 Pages are told of a Task's state by what they read of it. A request's session notes the state as it
 begins (`note_seen`), before anything of it is read from the database: a Task that moves meanwhile
@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from time import monotonic, sleep
 from typing import Literal
 
@@ -64,7 +64,7 @@ type Seen = dict[int, tuple[taking_on.Stay, "TakeOnState"]]
 
 
 class _Stopped(Exception):
-    """The app stopped before the Take on was saved."""
+    """The app was stopping before the Take on was saved."""
 
 
 @dataclass(frozen=True)
@@ -96,15 +96,23 @@ class _Record:
 
 
 class TakeOns:
-    """The register of Take ons. `changed` tells open pages, from any thread."""
+    """The register of Take ons. `changed` tells open pages, from any thread. Once `stopping` is
+    set, none that has not saved does so any more.
+    """
 
     def __init__(
-        self, engine: Engine, runs: Runs, github: GitHub, changed: Callable[[], object]
+        self,
+        engine: Engine,
+        runs: Runs,
+        github: GitHub,
+        changed: Callable[[], object],
+        stopping: Event,
     ) -> None:
         self._engine = engine
         self._runs = runs
         self._github = github
         self._changed = changed
+        self._stopping = stopping
         self._lock = Lock()  # held while a record is looked at or changed, never while one works
         self._saving = Lock()  # held while a move is committed
         self._records: dict[int, _Record] = {}  # by Task id
@@ -113,8 +121,9 @@ class TakeOns:
 
     @contextmanager
     def running(self) -> Iterator[None]:
-        """End the Take ons with the app, as the context ends: none that has not saved does so
-        from then on, whatever it waits for, and only one that is saving just then is waited for.
+        """End the Take ons with the app, as the context ends, with `stopping` set by then: none is
+        left for the app to go on with if it is started again, and only one that is saving just
+        then is waited for.
         """
         try:
             yield
@@ -132,7 +141,8 @@ class TakeOns:
         Nothing but the database is asked, and only read.
 
         Raises NotFound for an unknown Task, InvalidInput without the approved text, and
-        RuleViolation for a Task that is not in Intake by itself or is being taken on already.
+        RuleViolation for a Task that is not in Intake by itself or is being taken on already, and
+        once the app is stopping.
         """
         task = get_task(db, task_id)
         taking_on.check_in_intake(db, task)
@@ -145,6 +155,14 @@ class TakeOns:
         # last Child Task is deleted before it is carried out.
         record = _Record(task_id, taking_on.stay_of(task), approved, triage and not below, name)
         with self._lock:
+            # Asked with the lock held, so that none is recorded after the register is emptied.
+            if self._stopping.is_set():
+                raise RuleViolation(
+                    "cdeck_stopping",
+                    "cdeck is stopping, so the Task was not taken on. Take it on again once cdeck "
+                    "is back.",
+                    task_id=task_id,
+                )
             before = self._records.get(task_id)
             under_way = before is not None and before.stay == record.stay
             if under_way and before.state == TAKING_ON:
@@ -213,12 +231,14 @@ class TakeOns:
         )
 
     def _is_held(self, record: _Record) -> bool:
-        """Whether the register still has the Take on: it has neither saved nor been dropped."""
+        """Whether the Take on may still save: it has neither saved nor been dropped, and the app
+        is not stopping.
+        """
         with self._lock:
-            return self._records.get(record.task_id) is record
+            return not self._stopping.is_set() and self._records.get(record.task_id) is record
 
     def _save(self, record: _Record, db: Session) -> None:
-        """Commit the Take on's move, unless the app has stopped, and end its mark."""
+        """Commit the Take on's move, unless the app is stopping, and end its mark."""
         with stopwatch.spending(stopwatch.DATABASE), self._saving:
             if not self._is_held(record):
                 raise _Stopped
@@ -257,7 +277,7 @@ class TakeOns:
                     # Whatever of the attempt has no name was spent waiting, in whichever statement.
                     waited = record.watch.unnamed() - unnamed
                     record.watch.count(stopwatch.DATABASE, waited)
-                    if not self._is_held(record):  # saved already, or the app has stopped
+                    if not self._is_held(record):  # saved already, or the app is stopping
                         record.failed_busy = True
                         logger.warning("The database was busy after a Take on ended: %s", error)
                         return None

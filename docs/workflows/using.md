@@ -55,6 +55,7 @@ once:
 | `task_in_intake` | is on a Child Task that is in Intake with its Parent Task, which the message names |
 | `approval_required` | has no `approved` |
 | `already_taking_on` | is on a Task that is being taken on |
+| `cdeck_stopping` | arrives while cdeck is stopping |
 
 Then the Task goes to the bottom of Later, or becomes Open under its Parent Task, is recorded as
 taken on, and, with `triage`:
@@ -117,7 +118,7 @@ is gone once its Task leaves Intake, and does not return with a Task that comes 
 A Take on that took longer than 3 seconds, or failed on a busy database however long it took, logs
 one line in cdeck's log, as a warning, naming the Task and its Project and nothing of the Task's text:
 
-```
+```text
 Take on of T-42 of ledger took 5.3 s: waiting for a place 0.0 s, GitHub 4.9 s, git 0.1 s, waiting for the database 0.2 s, starting the Run's step 0.1 s.
 ```
 
@@ -135,7 +136,8 @@ added up. cdeck's own work is in the total and in no part.
 | starting the Run's step | everything after the move is saved, with its own waits for git and the database |
 
 All of this is kept in memory only. As cdeck stops, no Take on that has not saved yet saves any more,
-whether it waits for its turn, for GitHub or for the database. After the restart the Task is in Intake,
+whether it waits for its turn, for GitHub or for the database, also while the stop waits for a
+working merge. A press that still arrives then is refused (`cdeck_stopping`). After the restart the Task is in Intake,
 unmarked and unchanged, and you can press again. One that had saved is taken on, and its Run is
 carried on as any begun just before a stop: a first step that had not started is started by cdeck's
 next look.

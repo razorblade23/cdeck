@@ -724,7 +724,8 @@ export interface paths {
          *     background: until then it says it is being taken on, and if it can't be, why not. Text that
          *     changed since you were shown it (`issue_changed`) or an Issue that is not open
          *     (`issue_not_open`) are such reasons. Refused at once: a Task not in Intake by itself, one
-         *     already being taken on (`already_taking_on`) and a missing approved text.
+         *     already being taken on (`already_taking_on`), a missing approved text, and any press once cdeck
+         *     is stopping (`cdeck_stopping`).
          */
         post: operations["take_on_api_tasks__task_id__take_on_post"];
         delete?: never;

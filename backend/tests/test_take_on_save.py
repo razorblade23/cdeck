@@ -33,6 +33,8 @@ from test_tasks import board
 from track_helpers import pick
 from workflow_helpers import write_workflow
 
+from cdeck.board import merge_progress
+from cdeck.board.models import Task
 from cdeck.config import Settings
 from cdeck.git import GitError
 from cdeck.main import create_app
@@ -384,6 +386,70 @@ def test_a_stop_drops_a_take_on_that_waits_for_a_place(
 
     for task in [*held, fifth]:
         _in_intake_untouched(second, task)
+
+
+def test_no_take_on_saves_while_a_stop_waits_for_a_merge(
+    apps: tuple[Start, Stop],
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    started_steps: list[Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start, stop = apps
+    first = start()
+    linked = _project(first, git, tmp_path, workflows, "almanac", REPO)
+    local = _project(first, git, tmp_path, workflows, "ledger")
+    github.open_issue(REPO, 1, "Issue 1", "Body 1.")
+    sync(first, linked["id"])
+    [held] = board(first, linked["id"])["intake"]
+    late, merging = waiting(first, local, "late"), waiting(first, local, "merging")
+    held_text, late_text = (shown(first, t["id"])["approved"] for t in (held, late))
+    hold = github.hold_issue_reads()
+    _accepted(first, held, held_text)
+    assert hold.reached.wait(10)
+    merges = merge_progress.of(first.app.state.engine)
+    with Session(first.app.state.engine) as db:
+        merging_task = db.get(Task, merging["id"])
+        assert merging_task is not None
+        merges.claim(merging_task)
+    waits = threading.Event()
+    wait_until_idle = merges.wait_until_idle
+
+    def waited(timeout: float) -> bool:
+        waits.set()
+        return wait_until_idle(timeout)
+
+    monkeypatch.setattr(merges, "wait_until_idle", waited)
+
+    stopping = threading.Thread(target=stop, args=(first,))
+    stopping.start()
+    try:
+        assert waits.wait(10)
+        hold.release()
+        carried_out()
+        refused = press(first, late["id"], late_text)
+        carried_out()
+        assert stopping.is_alive(), "The stop did not wait for the merge."
+    finally:
+        hold.release()
+        merges.release(merging["id"])
+        stopping.join(10)
+
+    assert not stopping.is_alive()
+    assert (refused.status_code, refused.json()["reason"]) == (409, "cdeck_stopping")
+    second = start()
+    for task in (held, late):
+        _in_intake_untouched(second, task)
+    assert started_steps == []
+    stop(second)
+    with first:  # the same app, started again
+        for task, text in ((held, held_text), (late, late_text)):
+            _in_intake_untouched(first, task)
+            _accepted(first, task, text)
+            carried_out()
+            assert read(first, task["id"])["column"] == "later"
 
 
 def test_a_stop_after_the_save_leaves_a_run_that_the_next_app_carries_on(

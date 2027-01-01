@@ -347,6 +347,9 @@ def create_app(
             app.state.take_ons.running(),  # last, so that it ends first
         ):
             yield
+            # Before the wait for a merge: no Take on may save during it. The signal that stops the
+            # server has set it already, but the app can be stopped without one.
+            app.state.stopping.set()
             # A merge under way is let finish: the server stops waiting for its request after a
             # few seconds, and then ends the process once the app has shut down.
             merges = merge_progress.of(app.state.engine)
@@ -435,6 +438,7 @@ def create_app(
         app.state.runs,
         app.state.github,
         lambda: app.state.changes.publish(),
+        stopping,
     )
     app.state.read_ahead = ReadAhead(app.state.engine, app.state.github, stopping)
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())

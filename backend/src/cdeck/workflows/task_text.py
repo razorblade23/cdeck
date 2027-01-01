@@ -57,10 +57,9 @@ def local_text(db: Session, task: Task) -> approval.TaskText:
     )
 
 
-def read(db: Session, github: GitHub, task: Task, *, by_number: bool = False) -> approval.TaskText:
-    """The Task's text as it is now. For a Linked Task the Issue is read from GitHub, by its
-    number if `by_number` (`approval.read_open_issue`), and must be open: raises RuleViolation if
-    it is not and UpstreamFailure if it can't be read.
+def read(db: Session, github: GitHub, task: Task) -> approval.TaskText:
+    """The Task's text as it is now. For a Linked Task the Issue is read from GitHub and must
+    be open: raises RuleViolation if it is not and UpstreamFailure if it can't be read.
     """
     assert task.id is not None
     if task.issue_number is None:
@@ -72,7 +71,7 @@ def read(db: Session, github: GitHub, task: Task, *, by_number: bool = False) ->
     )
     db.commit()  # no transaction stays open while GitHub is read
     with stopwatch.spending(stopwatch.GITHUB):
-        issue = approval.read_issue(github, repo, number, by_number=by_number)
+        issue = approval.read_issue(github, repo, number)
     return replace(issue, notes=notes_of(db, task_id))
 
 
@@ -85,10 +84,10 @@ def read_in_intake(
     from_kept: bool = False,
     shared: bool = True,
 ) -> tuple[approval.TaskText, bool]:
-    """As `read`, by number, for a Task in Intake, whose Issue and Comments are kept as read
-    (`kept_issues`). With `from_kept`, what is kept is the answer if there is any, and GitHub is
-    not asked; the second value says whether it was. `since` and `shared` are as `KeptIssues.read`
-    has them.
+    """As `read`, for a Task in Intake, whose Issue is read by its number and kept with its
+    Comments as read (`kept_issues`). With `from_kept`, what is kept is the answer if there is any,
+    and GitHub is not asked; the second value says whether it was. `since` and `shared` are as
+    `KeptIssues.read` has them.
     """
     assert task.id is not None
     if task.issue_number is None:
