@@ -93,9 +93,10 @@ export function useUpdateProject(id: number) {
       const keys = [
         PROJECTS_KEY,
         PROJECT_DRAFTS_KEY,
-        ['board'],
         ...(routing ? WORKFLOW_VALIDITY_KEYS : []),
       ]
+      // The boards are read again behind the save; the form waits only for what it shows.
+      void queryClient.invalidateQueries({ queryKey: ['board'] })
       return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
     },
   })
