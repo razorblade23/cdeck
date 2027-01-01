@@ -202,6 +202,7 @@ export function TaskPanel({
       take={take}
       onOpenTask={onOpenTask}
       onRead={() => titleRow.current?.querySelector('h2')?.focus()}
+      onTakenOn={onClose}
     />
   )
 

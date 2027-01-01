@@ -4,11 +4,12 @@ import type { Task } from './api'
 import {
   emptiedIntake,
   filterIntake,
+  intakeButtons,
   intakeCards,
   intakeHolder,
   readState,
   sameText,
-  takenMessage,
+  takeOnLine,
   textKey,
 } from './intake.ts'
 
@@ -119,25 +120,37 @@ test('the press is offered once the text is on screen, and not after it changed 
   assert.equal(readState({ ...ready, loaded: false, key: 'b' }), 'loading')
 })
 
-test('what is said once a Task is taken on', () => {
-  const later = { column: 'later', parent_id: null } as const
-  const run = { id: 5, workflow_name: 'Triage', state: 'running' }
-  assert.equal(
-    takenMessage({ task: later, run, no_run_reason: null }),
-    'Taken on. It is in Later, and Triage began.',
-  )
-  assert.equal(
-    takenMessage({ task: later, run: { ...run, state: 'queued' }, no_run_reason: null }),
-    'Taken on. It is in Later, and Triage is Queued.',
-  )
-  assert.equal(
-    takenMessage({ task: later, run: null, no_run_reason: 'No Triage Workflow.' }),
-    'Taken on. It is in Later. No Run began: No Triage Workflow.',
-  )
-  assert.equal(
-    takenMessage({ task: { column: 'later', parent_id: 3 }, run: null, no_run_reason: null }),
-    'Taken on. It is Open.',
-  )
+test('a Card says that its Task is being taken on, or why it was not, and else nothing', () => {
+  assert.equal(takeOnLine(task(1)), null)
+  assert.equal(takeOnLine(task(1, { take_on: null })), null)
+  assert.deepEqual(takeOnLine(task(1, { take_on: { state: 'taking_on' } })), {
+    waiting: true,
+    text: 'Taking on…',
+  })
+  const refused = { state: 'not_taken_on', reason: 'issue_not_open', message: '#4 is closed.' }
+  assert.deepEqual(takeOnLine(task(1, { take_on: refused as Task['take_on'] })), {
+    waiting: false,
+    text: 'Not taken on: #4 is closed.',
+  })
+})
+
+test('Take on and Turn down are off while the Task is being taken on, not once it was refused', () => {
+  const read = { state: 'ready', canTurnDown: true, pending: false } as const
+  const both = { takeOn: true, turnDown: true }
+  const neither = { takeOn: false, turnDown: false }
+
+  assert.deepEqual(intakeButtons(task(1), read), both)
+  assert.deepEqual(intakeButtons(task(1, { take_on: { state: 'taking_on' } }), read), neither)
+  assert.deepEqual(intakeButtons(task(1, { take_on: { state: 'not_taken_on' } }), read), both)
+  assert.deepEqual(intakeButtons(task(1), { ...read, pending: true }), neither)
+  assert.deepEqual(intakeButtons(task(1), { ...read, state: 'loading' }), {
+    takeOn: false,
+    turnDown: true,
+  })
+  assert.deepEqual(intakeButtons(task(1), { ...read, canTurnDown: false }), {
+    takeOn: true,
+    turnDown: false,
+  })
 })
 
 test('an open Intake folds once it is emptied, not while the board is still being read', () => {

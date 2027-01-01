@@ -139,18 +139,25 @@ export function readState(reading: {
   return reading.seen === reading.key ? 'ready' : 'changed'
 }
 
-/** What the panel says once a Task has been taken on. */
-export function takenMessage(taken: {
-  task: Pick<Task, 'column' | 'parent_id'>
-  run: { workflow_name: string; state: string } | null
-  no_run_reason: string | null
-}): string {
-  const where = taken.task.parent_id != null ? 'Open' : 'in Later'
-  const { run } = taken
-  if (run) {
-    const began = run.state === 'queued' ? 'is Queued' : 'began'
-    return `Taken on. It is ${where}, and ${run.workflow_name} ${began}.`
-  }
-  const why = taken.no_run_reason ? ` No Run began: ${taken.no_run_reason}` : ''
-  return `Taken on. It is ${where}.${why}`
+/**
+ * What the Card of a Task in Intake, and the opened Task, say of its Take on; null if there is
+ * nothing to say. `waiting` while cdeck is carrying it out.
+ */
+export function takeOnLine(task: Pick<Task, 'take_on'>): { waiting: boolean; text: string } | null {
+  const take = task.take_on
+  if (!take) return null
+  if (take.state === 'taking_on') return { waiting: true, text: 'Taking on…' }
+  return { waiting: false, text: `Not taken on: ${take.message}` }
+}
+
+/**
+ * Which of the buttons of a Task in Intake can be pressed. **Take on**, its menu entry included,
+ * needs the text read; neither can while a press is on its way or the Task is being taken on.
+ */
+export function intakeButtons(
+  task: Pick<Task, 'take_on'>,
+  at: { state: ReturnType<typeof readState>; canTurnDown: boolean; pending: boolean },
+): { takeOn: boolean; turnDown: boolean } {
+  const busy = at.pending || takeOnLine(task)?.waiting === true
+  return { takeOn: at.state === 'ready' && !busy, turnDown: at.canTurnDown && !busy }
 }

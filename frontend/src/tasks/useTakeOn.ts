@@ -5,14 +5,14 @@ import type { components } from '../api/schema'
 import { useProjects } from '../projects/api'
 import { SHEET_KEY, useAllWorkflows } from '../workflows/api'
 import { useComments, useNotes, type Task } from './api'
-import { intakeHolder, readState, sameText, takenMessage, textKey } from './intake'
+import { intakeHolder, readState, sameText, textKey } from './intake'
 
 export type TakeOnSheet = components['schemas']['TakeOnSheetRead']
-type TakenOn = components['schemas']['TakeOnRead']
+type Accepted = components['schemas']['TakeOnRead']
 type TurnDown = components['schemas']['TurnDown']
 
 /** What was done with the Task here, to say where its buttons were. */
-export type Outcome = { message: string; runId: number | null }
+export type Outcome = { message: string }
 
 /**
  * Take on and Turn down of the Task in the panel (ADR-0082), with the text they are held to.
@@ -43,6 +43,8 @@ export function useTakeOn(task: Task) {
     task.track,
     task.blocked_by,
     task.children,
+    // A Take on that failed may have failed on a text newer than the one read.
+    task.take_on?.state === 'not_taken_on' && task.take_on.reason,
     notes.data?.map((note) => [note.author, note.text, note.category, note.superseded]),
     said?.map((comment) => [comment.author, comment.text]),
     project && [project.tracks, project.triage_workflow],
@@ -88,12 +90,10 @@ export function useTakeOn(task: Task) {
 
   const takeOn = useMutation({
     mutationFn: (vars: { approved: TakeOnSheet['approved']; triage: boolean }) =>
-      apiPost<TakenOn>(`/tasks/${task.id}/take-on`, vars),
-    onSuccess: async (taken) => {
-      await refetch()
-      setOutcome({ message: takenMessage(taken), runId: taken.run?.id ?? null })
-    },
-    // Nothing moved: show what there is now.
+      apiPost<Accepted>(`/tasks/${task.id}/take-on`, vars),
+    // The Task says from here on where it stands. Not waited for: the panel is to close at once.
+    onSuccess: () => void refetch(),
+    // Refused: show what there is now.
     onError: () => {
       void comments.refetch()
       void sheet.refetch()
@@ -111,7 +111,7 @@ export function useTakeOn(task: Task) {
     },
     onSuccess: async () => {
       await refetch()
-      setOutcome({ message: 'Turned down. It is in Done as wontfix.', runId: null })
+      setOutcome({ message: 'Turned down. It is in Done as wontfix.' })
     },
   })
 
