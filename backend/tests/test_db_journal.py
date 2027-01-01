@@ -32,6 +32,7 @@ def test_the_files_sqlite_keeps_beside_the_database_are_protected(tmp_path: Path
         beside = sorted(path.name for path in tmp_path.iterdir())
         assert {"x.db-wal", "x.db-shm"} <= set(beside)
         assert all(policy.problem(str(tmp_path / name)) is not None for name in beside)
+        assert policy.problem(str(tmp_path / "other")) is None  # else the above says nothing
 
 
 def test_a_backup_holds_what_is_still_in_the_wal_and_is_one_file(tmp_path: Path) -> None:
