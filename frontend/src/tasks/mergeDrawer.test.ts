@@ -660,6 +660,18 @@ test('closing the drawer after a merge that failed elsewhere focuses the button'
   assert.ok(page.activeElement === shown.find('BUTTON', 'Merge'))
 })
 
+test('closing the drawer while a merge made elsewhere runs focuses the busy button', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+  await shown.told(progress({ state: 'working', mode: 'merge-new' }))
+
+  await press(shown.find('BUTTON', 'Cancel')!)
+
+  assert.equal(shown.dialog(), undefined)
+  assert.equal(page.activeElement.nodeName, 'BUTTON')
+  assert.equal(page.activeElement.attributes['aria-disabled'], 'true')
+})
+
 test('the Task panel tells the result after a reload, with no Worktree', async (t) => {
   t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
   const shown = await open(t, 'panel')
