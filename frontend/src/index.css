@@ -25,6 +25,8 @@
   --button-border: #373c63;
   --field-bg: #0b0d1a;
   --primary-bg: linear-gradient(135deg, #8452f0, #5b5eea);
+  /* The same at half strength, for a dimmed button that has the focus. */
+  --primary-bg-dimmed: linear-gradient(135deg, #8452f080, #5b5eea80);
   --primary-text: #ffffff;
   --control-radius: 8px;
   --line: #2c3055;
@@ -184,6 +186,63 @@
 :where(button:not(.icon-button))[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
+}
+
+/* An aria-disabled button can hold the focus, and opacity would dim its ring too. While it shows
+   one, its words, icon, ground and border are dimmed instead. A busy one is not dimmed at all. */
+button[aria-disabled='true']:not([data-busy]):focus-visible {
+  opacity: 1;
+  -webkit-text-fill-color: color-mix(in srgb, currentcolor 50%, transparent);
+}
+
+button[aria-disabled='true']:not([data-busy]):focus-visible > svg {
+  opacity: 0.5;
+}
+
+/* No specificity, so that a button with no ground or edge of its own stays without. */
+:where(button[aria-disabled='true']:not([data-busy]):focus-visible) {
+  background-color: color-mix(in srgb, var(--button-bg) 50%, transparent);
+  border-color: color-mix(in srgb, var(--button-border) 50%, transparent);
+}
+
+/* Only as specific as a pressed toggle's own ground, which an icon button doesn't have. */
+:where(button:not(.icon-button)[aria-disabled='true']:not([data-busy]):focus-visible)[aria-pressed='true'] {
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--accent) 35%, var(--button-bg)) 50%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+button[data-variant='primary'][aria-disabled='true']:focus-visible {
+  background: var(--primary-bg-dimmed) border-box;
+}
+
+button:not(.icon-button)[data-variant='danger'][aria-disabled='true']:focus-visible {
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+.chip-button[aria-disabled='true']:focus-visible {
+  border-color: color-mix(in srgb, var(--raised-border) 50%, transparent);
+}
+
+.chip-button[data-marked][aria-disabled='true']:focus-visible {
+  border-color: color-mix(in srgb, var(--warning) 50%, transparent);
+}
+
+.continue-fresh-line .chip-button[aria-disabled='true']:focus-visible {
+  border-color: color-mix(in srgb, var(--warning) 22%, transparent);
+}
+
+/* Forced colours replace those, and have a colour of their own for what can't be used. */
+@media (forced-colors: active) {
+  button[aria-disabled='true']:not([data-busy]):focus-visible {
+    color: GrayText;
+    -webkit-text-fill-color: GrayText;
+  }
+
+  /* Its own colour, as a button's may be set by a more specific rule. */
+  button[aria-disabled='true']:not([data-busy]):focus-visible > svg {
+    color: GrayText;
+    opacity: 1;
+  }
 }
 
 :where(:not(.xterm-helper-textarea)):focus-visible {
@@ -629,6 +688,12 @@ a.panel-primary {
     border-color: var(--accent);
     filter: none;
   }
+}
+
+/* Dimmed while it shows the focus ring. After the hovered one, which is as specific. */
+.task-panel-head:has(> .task-text-form) ~ .task-panel-actions .panel-primary[aria-disabled='true']:focus-visible {
+  background: color-mix(in srgb, var(--button-bg) 50%, transparent);
+  border-color: color-mix(in srgb, var(--button-border) 50%, transparent);
 }
 
 .panel-actions > .panel-actions-line,
@@ -7903,6 +7968,12 @@ input.switch:disabled {
   color: var(--state-needs-input-text);
   background: var(--warning);
   border-color: var(--warning);
+}
+
+/* Dimmed while it shows the focus ring. Its ground lies under its edge, in the same colour. */
+:is(.view-bar, .task-title-row) .icon-button[aria-pressed='true'][aria-disabled='true']:focus-visible {
+  background: color-mix(in srgb, var(--warning) 50%, transparent);
+  border-color: transparent;
 }
 
 /* The phone layout: icons as big as other controls to tap. */

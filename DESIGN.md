@@ -281,7 +281,7 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 - **Danger** (`data-variant="danger"`): rose text and edge on no ground, so that it doesn't compete with the primary. Hovered, an 18% rose tint.
 - **Toggle** (`aria-pressed`): pressed, a 35% violet tint and a violet edge.
 - **Focus:** a 2px violet ring, 2px outside. A field on a form page has a soft 3px ring instead.
-- **Disabled:** 50% opacity. An icon button stays focusable (`aria-disabled`), so that its tooltip can say why.
+- **Disabled:** 50% opacity. An icon button stays focusable (`aria-disabled`), so that its tooltip can say why. The focus ring is never dimmed: an `aria-disabled` button showing it keeps full opacity, and its words, icon, ground and border are dimmed by colour instead. A new ground or edge for a button needs its dimmed form there too.
 - **Pressed:** in the header, the bottom tabs, the bars, form pages and the empty Focus view, a button shrinks to 97%.
 
 ### Icon buttons
