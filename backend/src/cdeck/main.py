@@ -1,9 +1,11 @@
+import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from datetime import datetime
 from functools import partial
 from threading import Event, Thread
 
+from anyio import to_thread
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,6 +19,7 @@ from cdeck.board import (
     continue_fresh,
     file_cleanup,
     handoff_pickup,
+    merge_progress,
     session_notifications,
     sync,
     watch,
@@ -76,6 +79,10 @@ from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.notifications import RunNotifier
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
+
+logger = logging.getLogger(__name__)
+# How long a shutdown waits for a merge under way, well within the time systemd gives a stop.
+MERGE_WAIT_SECONDS = 60
 
 api = APIRouter(prefix="/api")
 
@@ -331,6 +338,11 @@ def create_app(
             pending_triggers(app),
         ):
             yield
+            # A merge under way is let finish: the server stops waiting for its request after a
+            # few seconds, and then ends the process once the app has shut down.
+            merges = merge_progress.of(app.state.engine)
+            if not await to_thread.run_sync(merges.wait_until_idle, MERGE_WAIT_SECONDS):
+                logger.error("Stopping while a merge is still working")
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.stopping = stopping

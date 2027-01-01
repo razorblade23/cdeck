@@ -714,6 +714,14 @@ def _finish(
     )
 
 
+def branch_moved(task_id: int) -> RuleViolation:
+    return RuleViolation(
+        "branch_moved",
+        "The branch has changed since this was shown: nothing was merged. Look again.",
+        task_id=task_id,
+    )
+
+
 def merge_by_hand(
     db: Session,
     git: Git,
@@ -726,6 +734,7 @@ def merge_by_hand(
     body: str,
     method: str | None,
     expected_head: str,
+    on_assessed: Callable[[Assessment], object] = lambda _: None,
 ) -> MergeOutcome:
     """The press of Merge: assess the branch, refuse if a finding of `press_refusal` or a moved
     branch says so, merge, and finish the Task. The caller has the Queue looked at. A Project with
@@ -734,6 +743,7 @@ def merge_by_hand(
     The checks are not read again: they never refuse a press, and the dialog has shown them.
     """
     assessment = assess(db, git, github, task_id, read_checks=False, host=host)
+    on_assessed(assessment)
     if not assessment.available:
         raise RuleViolation(
             "project_without_repo", "This Task's Project has no GitHub repo.", task_id=task_id
@@ -741,11 +751,7 @@ def merge_by_hand(
     if (refusal := press_refusal(assessment)) is not None:
         raise RuleViolation(refusal.code, refusal.message, task_id=task_id)
     if assessment.head != expected_head:
-        raise RuleViolation(
-            "branch_moved",
-            "The branch has changed since this was shown: nothing was merged. Look again.",
-            task_id=task_id,
-        )
+        raise branch_moved(task_id)
     if assessment.local:
         done = merge_locally(db, git, host, changed, task_id, assessment)
     else:

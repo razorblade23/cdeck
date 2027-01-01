@@ -20,7 +20,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board import blockers as blocker_rules
-from cdeck.board import claims, intake, labels, task_numbers, track_workflow
+from cdeck.board import claims, intake, labels, merge_progress, task_numbers, track_workflow
 from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -139,6 +139,8 @@ def candidates(
             reason = ("claimed", "A Session has a Claim on it.")
         elif node.id in running:
             reason = ("unfinished_run", "It has an unfinished Run.")
+        elif merge_progress.run_refusal(db, node.id) is not None:
+            reason = (merge_progress.IN_PROGRESS, "It is being merged.")
         elif any(c.column != "done" for c in tree.counted_children(node.id)):
             reason = ("has_open_children", "It is a Parent Task with open Child Tasks of its own.")
         if reason is None:

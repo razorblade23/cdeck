@@ -52,7 +52,30 @@ def press(
         "method": method,
         "expected_head": head or shown["head"] or "unknown",
     }
-    return client.post(f"/api/tasks/{task_id}/merge", json=body | extra)
+    return came_of(client, task_id, client.post(f"/api/tasks/{task_id}/merge", json=body | extra))
+
+
+# The status a failure that a press itself answers with has.
+FAILED_STATUS = {
+    "github_unavailable": 502,
+    "merge_method_unknown": 422,
+    "pull_request_title_missing": 422,
+}
+
+
+def came_of(client: TestClient, task_id: int, pressed: Response) -> Response:
+    """What came of a press of Merge, as one answer: the press's own where it refused, else what
+    the progress says of the merge, which the test client has let end: the result with 200, or
+    the failure with the status its reason has as a refusal.
+    """
+    if pressed.status_code != 202:
+        return pressed
+    progress = client.get(f"/api/tasks/{task_id}/merge/progress").json()
+    if progress["state"] == "merged":
+        return Response(200, json=progress["result"])
+    assert progress["state"] == "failed", progress
+    failure = {"reason": progress["reason"], "message": progress["message"]}
+    return Response(FAILED_STATUS.get(progress["reason"], 409), json=failure)
 
 
 def head_of(git: FakeGit, project: dict, task: dict) -> str:
@@ -169,7 +192,7 @@ def test_a_pull_request_that_is_ready_is_merged_with_its_own_title_and_body(
 def test_a_new_pull_request_needs_a_title(
     client: TestClient, github: FakeGitHub, task: dict
 ) -> None:
-    response = press(client, task["id"], title="  ")
+    response = press(client, task["id"], title="  ", new_pull_request=True)
 
     assert (response.status_code, response.json()["reason"]) == (
         422,
@@ -729,7 +752,8 @@ def test_a_press_does_not_read_the_checks_again(
         json={"title": "t", "body": "", "method": "merge", "expected_head": shown["head"]},
     )
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 202, response.text
+    assert came_of(client, task["id"], response).status_code == 200
     assert github.check_reads == [(REPO, head)]
 
 

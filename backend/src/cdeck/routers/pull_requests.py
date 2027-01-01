@@ -1,7 +1,12 @@
-from fastapi import APIRouter, BackgroundTasks
+import time
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
 
-from cdeck.board import merging, pull_requests
+from cdeck.board import background_merge, merge_progress, merging, pull_requests
+from cdeck.board.task_lookup import get_task
+from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     ChangedDep,
@@ -49,6 +54,7 @@ def open_pull_request(
     task_id: int, body: PullRequestOpen, session: SessionDep, git: GitDep, github: GitHubDep
 ):
     """Push the Task's branch and open a draft Pull request from it, which only the user does."""
+    merge_progress.refuse_while_merging(session, task_id)
     state = pull_requests.open_pull_request(session, git, github, task_id, body.title, body.body)
     return PullRequestRead(**state.__dict__)
 
@@ -104,6 +110,7 @@ class MergeRequest(BaseModel):
     body: str = ""
     method: str | None = None  # none for a Local merge
     expected_head: str
+    new_pull_request: bool = False  # the dialog showed that one is opened, so it needs a title
 
 
 class MergeRead(BaseModel):
@@ -115,6 +122,50 @@ class MergeRead(BaseModel):
     note: str | None  # in words, when it is not
     target_branch: str | None = None  # the branch a Local merge went into
     pushed: bool = False  # to `origin`
+
+
+class MergeProgressRead(BaseModel):
+    """Where the latest press of Merge on a Task stands, as far as the server remembers."""
+
+    state: Literal["none", "working", "failed", "merged"]
+    seconds: int = 0  # since a working merge began
+    # What a working merge does, once it has looked at the branch.
+    mode: Literal["finish", "merge-local", "merge-open", "merge-new"] | None = None
+    draft: bool = False
+    target_branch: str | None = None  # of a Local merge
+    pushes: bool = False
+    reason: str | None = None  # of a failure: a stable code
+    message: str | None = None  # and the words for it
+    result: MergeRead | None = None  # of a merge that went through
+
+
+def _progress(session: SessionDep, task_id: int) -> MergeProgressRead:
+    task = get_task(session, task_id)
+    found = merge_progress.of(session.get_bind()).get(task)
+    if found is None:
+        return MergeProgressRead(state="none")
+    result = None
+    if found.result is not None:
+        result = MergeRead(**found.result.__dict__)
+        if task.column == "done":  # finished since, as by a Sync
+            result.finished, result.note = True, None
+    return MergeProgressRead(
+        state=found.state,
+        seconds=int(time.monotonic() - found.began) if found.state == "working" else 0,
+        mode=found.mode,
+        draft=found.draft,
+        target_branch=found.target_branch,
+        pushes=found.pushes,
+        reason=found.reason,
+        message=found.message,
+        result=result,
+    )
+
+
+@router.get("/tasks/{task_id}/merge/progress", response_model=MergeProgressRead)
+def read_merge_progress(task_id: int, session: SessionDep):
+    """How the Task's merge is going. Asks neither GitHub nor git, and writes nothing."""
+    return _progress(session, task_id)
 
 
 @router.get("/tasks/{task_id}/merge", response_model=MergeAssessmentRead)
@@ -174,13 +225,17 @@ def resolve_conflict(
     """Begin a Run that has an Agent resolve the Task branch's Conflict with the default branch, and
     tests the result. It pushes and merges nothing.
     """
+    merge_progress.refuse_run_while_merging(session, task_id)
     run_id = resolve_run.begin(runs, session, git, github, host, task_id)
     background.add_task(runs.look)
     return ResolveRead(run_id=run_id)
 
 
 @router.post(
-    "/tasks/{task_id}/merge", response_model=MergeRead, dependencies=[user_only("Merge a Task")]
+    "/tasks/{task_id}/merge",
+    response_model=MergeProgressRead,
+    status_code=202,
+    dependencies=[user_only("Merge a Task"), Depends(publishes_itself)],
 )
 def merge_task(
     task_id: int,
@@ -193,22 +248,39 @@ def merge_task(
     runs: RunsDep,
     background: BackgroundTasks,
 ):
-    """Merge the Task's Pull request, opening or readying it first, or with git where the Project
-    has no GitHub repo, then finish the Task and have the Queue looked at again, so that a Run
-    that waited for it begins at once.
+    """Start merging the Task's Pull request, opening or readying it first, or merging with git
+    where the Project has no GitHub repo, and answer at once: the merge is carried out after, and
+    `/merge/progress` says how it goes. A refusal that can be told at once is the answer instead.
     """
-    outcome = merging.merge_by_hand(
+    project_id = background_merge.accept(
         session,
         git,
-        github,
-        host,
-        changed,
         task_id,
         title=body.title,
-        body=body.body,
         method=body.method,
         expected_head=body.expected_head,
+        new_pull_request=body.new_pull_request,
     )
+    engine = session.get_bind()
+
+    def merge() -> None:
+        background_merge.carry_out(
+            engine,
+            git,
+            github,
+            host,
+            changed,
+            task_id,
+            title=body.title,
+            body=body.body,
+            method=body.method,
+            expected_head=body.expected_head,
+        )
+        # So that a Run that waited for the Task begins at once, and one a Trigger began while
+        # the merge held the Task is not left waiting for a Sync.
+        runs.look()
+        runs.begin_triggered(project_id)
+
+    background.add_task(merge)
     changed()
-    background.add_task(runs.look)
-    return MergeRead(**outcome.__dict__)
+    return _progress(session, task_id)

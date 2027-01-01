@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { SKILL_LISTING_KEY } from '../settings/api'
 import { COMMENTS_KEY } from '../tasks/api'
 import { SHEET_KEY } from '../workflows/api'
+import { MERGE_ASSESSMENT_KEY } from '../tasks/pullRequest'
 import { readOnChange } from './liveQueries'
 
 // How long to wait before opening the stream anew after the browser has given up on it.
@@ -13,6 +14,7 @@ const REOPEN_MS = 3_000
  * something changed. It does so on every connection too, as changes may have been missed while
  * there was none. Comments, listings of skills, the text a Dispatch sheet shows and the
  * Workflow file being edited are the exceptions: they are not read again unless the user asks.
+ * Nor is what the Merge dialog shows, which asks GitHub and is read again at the slow poll.
  */
 export function useLiveUpdates() {
   const queryClient = useQueryClient()
@@ -23,7 +25,12 @@ export function useLiveUpdates() {
     const refetch = () =>
       void queryClient.invalidateQueries({
         predicate: ({ queryKey }) =>
-          readOnChange(queryKey, [COMMENTS_KEY, SKILL_LISTING_KEY, SHEET_KEY]),
+          readOnChange(queryKey, [
+            COMMENTS_KEY,
+            SKILL_LISTING_KEY,
+            SHEET_KEY,
+            MERGE_ASSESSMENT_KEY,
+          ]),
       })
 
     function open() {
