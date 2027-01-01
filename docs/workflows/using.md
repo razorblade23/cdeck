@@ -58,10 +58,11 @@ The move and the Run are saved together. A Workflow that is not picked, missing,
 `GET .../take-on` has said beforehand why no Run begins. The Run of a Blocked Task
 [waits in the Queue](#queued-runs).
 
-That save is where the Take on ends: the Task is no longer marked, and pages are told right after it.
-What follows goes on in the background: Notifications, git checks, making a Worktree and starting the
-Run's first step. What goes wrong there shows on the Run, as after a Dispatch, and never as a Task
-that was not taken on. A Run whose first step is an Agent or Model step shows Queued until that step is started.
+The save of the move is where the Take on ends: the Task is no longer marked, and pages are told right
+after it. What follows goes on in the background: Notifications, git checks, making a Worktree and
+starting the Run's first step. What goes wrong there shows on the Run, as after a Dispatch, and never
+as a Task that was not taken on. A Run whose first step is an Agent or Model step shows Queued until
+that step is started.
 
 Until it has moved, the Task stays in Intake, and wherever it is read for a page (the board's
 `intake`, the Task, a Parent Task's `children`) its `take_on` says where it stands:
