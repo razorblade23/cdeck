@@ -625,6 +625,41 @@ test('the Task panel tells the result once the Worktree is gone, and keeps the f
   assert.equal(shown.find('BUTTON', 'Merge'), undefined)
 })
 
+for (const [where, becomes] of [
+  ['panel', 'gone'],
+  ['section', 'disabled'],
+] as const) {
+  test(`closing the drawer after a merge made elsewhere focuses its result, the button ${becomes}`, async (t) => {
+    const shown = await open(t, where)
+    await shown.openDrawer()
+    shown.server.branch = false
+    shown.server.task = task(withoutWorktree)
+    await shown.told(mergedResult)
+    await shown.render()
+    assert.ok(shown.dialog(), 'the drawer stays open')
+
+    await press(shown.dialog()!.find((n) => n.textContent === 'Cancel')!)
+
+    assert.equal(shown.dialog(), undefined)
+    assert.equal(shown.find('BUTTON', 'Merge')?.disabled, becomes === 'gone' ? undefined : true)
+    const { nodeName, attributes, textContent } = page.activeElement
+    assert.notEqual(nodeName, 'BODY', 'the focus is not dropped to the body')
+    assert.equal(attributes.role, 'status')
+    assert.match(textContent, /The Pull request is merged\./)
+  })
+}
+
+test('closing the drawer after a merge that failed elsewhere focuses the button', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+  await shown.told(progress({ state: 'failed', message: 'GitHub said no.' }))
+
+  await press(shown.find('BUTTON', 'Cancel')!)
+
+  assert.equal(shown.dialog(), undefined)
+  assert.ok(page.activeElement === shown.find('BUTTON', 'Merge'))
+})
+
 test('the Task panel tells the result after a reload, with no Worktree', async (t) => {
   t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
   const shown = await open(t, 'panel')
