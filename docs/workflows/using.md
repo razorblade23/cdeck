@@ -34,7 +34,8 @@ you only: an Agent is refused with `agent_forbidden`. A Task that is not in Inta
 - `held_by`: the Tasks a Run would wait for, and `merges_without_you` as on the Dispatch sheet.
 
 cdeck [keeps in memory](../comments.md#comments) the Issue and Comments of a Linked Task in Intake
-as it last read them, so that a later reading is answered at once. The Notes are never kept. With
+as it last read them, so that a later reading is answered at once, and
+[reads them ahead](../board.md#intake-on-the-board) as you open Intake. The Notes are never kept. With
 `?check=true` GitHub is read again, which is what the Task panel asks for behind a kept text, and
 what it reads takes the kept text's place. If GitHub can't be read (`github_unreadable`) the kept
 text stays; an Issue found closed (`issue_not_open`) keeps none. Requests at the same time for one

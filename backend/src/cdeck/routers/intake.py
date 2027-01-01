@@ -2,7 +2,7 @@
 only.
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from cdeck.board import blockers, finishing, kept_issues, task_lookup
@@ -10,11 +10,13 @@ from cdeck.board.caller_session import CallerSession
 from cdeck.board.parent_rules import ChildrenAnswer
 from cdeck.board.projects import get_project
 from cdeck.board.task_numbers import numbers_of
+from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     ChangedDep,
     GitDep,
     GitHubDep,
+    ReadAheadDep,
     RunsDep,
     SessionDep,
     SessionHostDep,
@@ -68,6 +70,19 @@ class TurnDown(BaseModel):
     children: ChildrenAnswer | None = None
     # The Queued Runs you agreed to start or Cancel, the answer to the refusal `queued_runs`.
     runs_answered: list[int] | None = None
+
+
+@router.post(
+    "/projects/{project_id}/intake/read-ahead",
+    status_code=204,
+    dependencies=[Depends(publishes_itself), user_only("have Intake read ahead")],
+)
+def read_intake_ahead(project_id: int, session: SessionDep, read_ahead: ReadAheadDep):
+    """What the page asks as Intake is opened: have the text of each Linked Task with a Card there
+    that has none kept be read, so that `GET .../take-on` answers without waiting for GitHub. It is
+    read in the background, and a read that fails is only logged. No page is told of a change.
+    """
+    read_ahead.ask(session, project_id)
 
 
 @router.get("/tasks/{task_id}/take-on", response_model=TakeOnSheetRead)

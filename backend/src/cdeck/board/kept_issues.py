@@ -1,5 +1,5 @@
 """The Issue and Comments of each Linked Task in Intake, as last read from GitHub (ADR-0082), so
-that the page can show them again at once. They are kept in memory only, by repo and Issue number.
+that the page can show them at once. They are kept in memory only, by repo and Issue number.
 
 What is kept for a Task is dropped once a change of its Column, Issue or Parent Task, or its
 deletion, is committed, by whatever made it. A read begun before that does not put it back: take a
