@@ -263,7 +263,7 @@ def with_servers(declared: dict[str, Any], servers: list[dict[str, Any]]) -> dic
         node = _node_for_srt()
         read += [
             os.path.dirname(os.path.dirname(script)),
-            os.path.dirname(os.path.dirname(os.path.realpath(node))),
+            os.path.dirname(os.path.dirname(node)),
         ]
     else:
         read.append(script)
@@ -296,7 +296,7 @@ def _real_node(found: str) -> str:
     """The program behind the `node` found on PATH, which may be a version manager's shim: it picks
     a version by the directory or PATH it is run with, and finds none in a step's cleaned
     environment. So it is asked here, in cdeck's own, which needs no knowledge of any version
-    manager. A `node` that is no shim is given back by the path it was found at.
+    manager. Links are followed, as the one on PATH may be where a nested `srt` can't see it.
     """
     try:
         process = subprocess.Popen(
@@ -327,7 +327,7 @@ def _real_node(found: str) -> str:
     real = next((line for line in reversed(lines) if line.strip()), "")  # after what a shim says
     if not os.path.isabs(real) or not os.access(real, os.X_OK):
         raise _node_error(found, "didn't say where the real node is", err or out)
-    return found if os.path.realpath(found) == os.path.realpath(real) else real
+    return os.path.realpath(real)
 
 
 def _node_error(found: str, why: str, printed: str) -> SandboxError:

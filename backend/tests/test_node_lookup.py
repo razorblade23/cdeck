@@ -168,7 +168,7 @@ def test_an_mcp_servers_nested_srt_gets_the_real_node_and_may_read_it(
     assert str(tmp_path) not in reads  # what holds the shim's directory
 
 
-def test_a_real_node_first_on_path_is_used_by_the_path_it_was_found_at(
+def test_a_real_node_first_on_path_is_used_also_through_a_link(
     stand_ins: Path, tmp_path: Path, real_node: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     link = tmp_path / "links" / "node"
@@ -179,7 +179,7 @@ def test_a_real_node_first_on_path_is_used_by_the_path_it_was_found_at(
     for found in (real_node, link):
         put_on_path(monkeypatch, found.parent, stand_ins)
         spec = sandbox.wrap(reach, str(tmp_path), str(tmp_path / "t"))
-        assert spec["argv"][:2] == [str(found), str(stand_ins / "srt.js")]
+        assert spec["argv"][:2] == [str(real_node), str(stand_ins / "srt.js")]
 
 
 @pytest.mark.parametrize(
@@ -208,6 +208,20 @@ def test_a_node_that_cant_be_asked_fails_the_step_and_says_which_and_what_to_do(
         assert part in outcome["message"]
     assert stand_in_claude.calls(stand_ins) == []
     assert time.monotonic() - started < 20
+
+
+def test_with_an_mcp_server_a_node_that_cant_be_asked_is_a_server_that_cant_be_contained(
+    stand_ins: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    node = program(tmp_path / "shims" / "node", "#!/bin/sh\necho 'no version' >&2; exit 1\n")
+    put_on_path(monkeypatch, node.parent, stand_ins)
+
+    outcome = outcome_of(claude_code, tmp_path, mcp_servers=[SERVER])
+
+    assert outcome["reason"] == "mcp_unavailable", outcome  # as without `srt` (ADR-0057)
+    for part in (str(node), "no version", "Put a real node on cdeck's PATH"):
+        assert part in outcome["message"]
+    assert stand_in_claude.calls(stand_ins) == []
 
 
 @pytest.mark.parametrize("adapter", [claude_code, codex_code], ids=["claude-code", "codex"])
