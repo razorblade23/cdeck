@@ -632,11 +632,13 @@ for (const [where, becomes] of [
   test(`closing the drawer after a merge made elsewhere focuses its result, the button ${becomes}`, async (t) => {
     const shown = await open(t, where)
     await shown.openDrawer()
+    const focused = page.activeElement
     shown.server.branch = false
     shown.server.task = task(withoutWorktree)
     await shown.told(mergedResult)
     await shown.render()
     assert.ok(shown.dialog(), 'the drawer stays open')
+    assert.ok(page.activeElement === focused, 'the focus does not move while it is open')
 
     await press(shown.dialog()!.find((n) => n.textContent === 'Cancel')!)
 
