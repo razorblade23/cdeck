@@ -56,9 +56,10 @@ def local_text(db: Session, task: Task) -> approval.TaskText:
     )
 
 
-def read(db: Session, github: GitHub, task: Task) -> approval.TaskText:
-    """The Task's text as it is now. For a Linked Task the Issue is read from GitHub, and must be
-    open: raises RuleViolation if it is not and UpstreamFailure if it can't be read.
+def read(db: Session, github: GitHub, task: Task, *, by_number: bool = False) -> approval.TaskText:
+    """The Task's text as it is now. For a Linked Task the Issue is read from GitHub, by its
+    number if `by_number` (`approval.read_open_issue`), and must be open: raises RuleViolation if
+    it is not and UpstreamFailure if it can't be read.
     """
     assert task.id is not None
     if task.issue_number is None:
@@ -69,7 +70,7 @@ def read(db: Session, github: GitHub, task: Task) -> approval.TaskText:
         task.id,
     )
     db.commit()  # no transaction stays open while GitHub is read
-    issue = approval.read_issue(github, repo, number)
+    issue = approval.read_issue(github, repo, number, by_number=by_number)
     return replace(issue, notes=notes_of(db, task_id))
 
 

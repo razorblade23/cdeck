@@ -107,7 +107,7 @@ def take_on(
     check_in_intake(db, task)  # said before whatever is wrong with the text
     text = None
     if task.issue_number is not None:
-        text = task_text.read(db, github, task)
+        text = task_text.read(db, github, task, by_number=True)
         _check_text(text, approved)
     if triage:
         runs.check_merges(db, task_id)  # git is asked before the write lock, not under it

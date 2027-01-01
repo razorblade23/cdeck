@@ -462,11 +462,11 @@ def test_a_run_begun_while_the_issue_is_read_refuses_the_accept(
     assert finished(client, older["id"])["state"] == "failed"
     read_issue = approval.read_issue
 
-    def read_while_another_run_begins_and_ends(*args):
+    def read_while_another_run_begins_and_ends(*args, **kwargs):
         monkeypatch.setattr(approval, "read_issue", read_issue)
         passing_agent(claude)
         finished(client, dispatched(client, task["id"], "build", text)["id"])
-        return read_issue(*args)
+        return read_issue(*args, **kwargs)
 
     monkeypatch.setattr(approval, "read_issue", read_while_another_run_begins_and_ends)
     refused = accept(client, older["id"], approved=text)

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
-from cdeck.github import Comment, GitHub, GitHubError, Issue
+from cdeck.github import ClosedIssue, Comment, GitHub, GitHubError, Issue
 
 COMMENTS_TIME_LIMIT_SECONDS = 20
 
@@ -85,15 +85,21 @@ class Approved:
         )
 
 
-def read_open_issue(github: GitHub, repo: str, number: int) -> tuple[Issue, tuple[Comment, ...]]:
+def read_open_issue(
+    github: GitHub, repo: str, number: int, *, by_number: bool = False
+) -> tuple[Issue, tuple[Comment, ...]]:
     """The open Issue and its visible Comments, with their times, as GitHub has them now.
+    `by_number` reads that one Issue, which is quicker than finding it among all the open ones.
 
     Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
     """
     try:
-        snapshot = github.snapshot(repo, [number])
-        issue = next((i for i in snapshot.open_issues if i.number == number), None)
-        if issue is None:
+        if by_number:
+            issue = github.issue(repo, number)
+        else:
+            snapshot = github.snapshot(repo, [number])
+            issue = next((i for i in snapshot.open_issues if i.number == number), None)
+        if issue is None or isinstance(issue, ClosedIssue):
             raise RuleViolation(
                 "issue_not_open", f"Issue #{number} is not open, so no Run can begin on it."
             )
@@ -103,12 +109,12 @@ def read_open_issue(github: GitHub, repo: str, number: int) -> tuple[Issue, tupl
     return issue, tuple(comments.visible)
 
 
-def read_issue(github: GitHub, repo: str, number: int) -> TaskText:
+def read_issue(github: GitHub, repo: str, number: int, *, by_number: bool = False) -> TaskText:
     """The open Issue and its visible Comments as GitHub has them now, as text to approve.
 
     Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
     """
-    issue, comments = read_open_issue(github, repo, number)
+    issue, comments = read_open_issue(github, repo, number, by_number=by_number)
     return TaskText(
         number=issue.number,
         url=issue.url,

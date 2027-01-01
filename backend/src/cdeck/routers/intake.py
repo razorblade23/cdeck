@@ -64,7 +64,7 @@ def read_take_on(task_id: int, session: SessionDep, github: GitHubDep, runs: Run
     """
     task = task_lookup.get_task(session, task_id)
     taking_on.check_in_intake(session, task)
-    approved = ApprovedText.from_read(task_text.read(session, github, task))
+    approved = ApprovedText.from_read(task_text.read(session, github, task, by_number=True))
     task = task_lookup.get_task(session, task_id)
     found = taking_on.plan(runs, session, task)
     project = get_project(session, task.project_id)
