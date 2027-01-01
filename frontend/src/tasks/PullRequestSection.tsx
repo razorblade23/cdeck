@@ -70,7 +70,7 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) 
   )
   const shown = !found.error && button !== null
   const section = (found.error || shown || telling) && (
-    <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
+    <div style={{ display: 'grid', gap: 4, justifyItems: 'start', alignContent: 'start' }}>
       {found.error && (
         <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
           Could not look for a Pull request: {found.error.message}
