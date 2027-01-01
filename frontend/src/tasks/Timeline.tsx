@@ -1,4 +1,12 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+  type Ref,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { Icon, type IconName } from '../icons'
 import { Markdown } from '../markdown/Markdown'
@@ -7,12 +15,16 @@ import {
   useComments,
   useDeleteNote,
   useEditNote,
+  useMarkNote,
   useNotes,
   type ColumnName,
   type Note,
 } from './api'
 import { openRun } from '../navigation'
 import { comingBackSentence } from './comingBack'
+import { categoryName, type CategoryOrPlain } from './noteCategory'
+import { CategoryField, CategoryFilters, SupersededLine, SupersedeForm } from './NoteMarking'
+import { categoryFilters, passesFilters } from './noteMarks'
 import { mergeTimeline, noteAuthor, noteUnsaved, visibleTimeline } from './timeline'
 import { ClampedBody } from './ClampedBody'
 import { TIMELINE_LINES } from './panelParts'
@@ -25,8 +37,9 @@ import { useLeaveGuard } from '../workflows/useLeaveGuard'
  * A Task's timeline, oldest first: its Notes, which are only in cdeck and marked so, and, for a
  * Linked Task, its Issue's Comments, merged by time, all rendered as markdown. A long one shows
  * its first lines, and of 3 or more Comments only the newest until the earlier are asked for;
- * both stay as they are while this is shown, and not after. Notes can be
- * written, edited and deleted here, with files attached, except in Done. The Comments are read when this appears, so render it only
+ * both stay as they are while this is shown, and not after. A Superseded Note is folded to one line
+ * in its place, and with Notes of two or more Categories there are filters above the list. Notes
+ * can be written, edited, marked and deleted here, with files attached, except in Done. The Comments are read when this appears, so render it only
  * where they are to be seen; if they can't be read, that is said here, and the Notes still show.
  */
 export function Timeline({
@@ -53,7 +66,10 @@ export function Timeline({
   repo?: string
   /** Leads the heading, as those of the Task panel are. */
   headingIcon?: IconName
-  /** Show every entry in full, none shortened or left out: for text you are about to approve. */
+  /**
+   * Show every entry in full, none shortened, folded or left out: for text you are about to
+   * approve.
+   */
   whole?: boolean
   /** Told while a new or edited Note has text that is not saved. */
   reportUnsaved?: UnsavedText['report']
@@ -63,12 +79,30 @@ export function Timeline({
   const linked = issueNumber !== null
   const hidden = comments.data?.hidden_count ?? 0
   const [showEarlier, setShowEarlier] = useState(false)
-  const { entries, earlier } = visibleTimeline(
+  const filters = whole ? [] : categoryFilters(notes.data ?? [])
+  const [pressed, setPressed] = useState<CategoryOrPlain[]>([])
+  // A filter that is no longer offered, as when its last Note changed Category, holds nothing back.
+  const chosen = pressed.filter((one) => filters.includes(one))
+  const filtering = chosen.length > 0
+  const merged = visibleTimeline(
     mergeTimeline(notes.data ?? [], comments.data?.comments ?? []),
     showEarlier || whole,
   )
+  // Comments have no Category. Notes stay in the list, hidden, so that none loses what is typed.
+  const entries = filtering ? merged.entries.filter((e) => e.kind === 'note') : merged.entries
+  const earlier = filtering ? 0 : merged.earlier
+  const noteElements = useRef(new Map<number, HTMLLIElement>())
   const listId = useId()
   const earlierToggle = useRef<HTMLButtonElement>(null)
+
+  /** Brings a Note of this timeline into view, dropping the filters that hide it. */
+  function goToNote(noteId: number) {
+    const target = notes.data?.find((note) => note.id === noteId)
+    if (target && !passesFilters(target, chosen)) flushSync(() => setPressed([]))
+    const element = noteElements.current.get(noteId)
+    element?.focus()
+    element?.scrollIntoView({ block: 'nearest' })
+  }
 
   function toggleEarlier() {
     if (!showEarlier) return setShowEarlier(true)
@@ -128,6 +162,14 @@ export function Timeline({
             </em>
           </p>
         )}
+      {filters.length > 0 && (
+        <CategoryFilters
+          filters={filters}
+          chosen={chosen}
+          comments={(comments.data?.comments.length ?? 0) > 0}
+          onChange={setPressed}
+        />
+      )}
       {earlier > 0 && (
         <button
           ref={earlierToggle}
@@ -165,6 +207,12 @@ export function Timeline({
                 repo={repo}
                 whole={whole}
                 reportUnsaved={reportUnsaved}
+                filteredOut={!passesFilters(entry.note, chosen)}
+                onGoToNote={goToNote}
+                itemRef={(element) => {
+                  noteElements.current.set(entry.note.id, element!)
+                  return () => void noteElements.current.delete(entry.note.id)
+                }}
               />
             ) : (
               // The Comments are only ever replaced as a whole, and their items hold no state.
@@ -206,7 +254,10 @@ export function Timeline({
   )
 }
 
-/** One Note: who wrote it and when, marked as only in cdeck, with Edit and Delete. */
+/**
+ * One Note: its number and Category, who wrote it and when, marked as only in cdeck, with Edit,
+ * the Superseded mark and Delete. A Superseded one is folded to one line that a press opens.
+ */
 function NoteItem({
   note,
   column,
@@ -214,6 +265,9 @@ function NoteItem({
   repo,
   whole,
   reportUnsaved,
+  filteredOut,
+  onGoToNote,
+  itemRef,
 }: {
   note: Note
   column: ColumnName
@@ -221,87 +275,207 @@ function NoteItem({
   repo?: string
   whole: boolean
   reportUnsaved?: UnsavedText['report']
+  /** The filters pressed leave it out. It shows all the same while you write in it. */
+  filteredOut: boolean
+  onGoToNote: (noteId: number) => void
+  itemRef: Ref<HTMLLIElement>
 }) {
   const [editing, setEditing] = useState(false)
+  const [marking, setMarking] = useState(false)
   const edit = useEditNote()
   const remove = useDeleteNote()
+  const current = useMarkNote(projectId)
+  const superseded = note.superseded !== null
+  // Whether you folded or opened a Superseded Note; until then it is folded, unless all shows.
+  const [unfolded, setUnfolded] = useState<boolean | null>(null)
+  const open = !superseded || (unfolded ?? whole) || editing || marking
+  // The body of a folded Note is made when first opened, and then kept.
+  const [shown, setShown] = useState(open)
+  if (open && !shown) setShown(true)
+  const bodyId = useId()
+
+  // The control to give the focus once it is there, after the one that had it has gone.
+  const focusNext = useRef<'toggle' | 'edit' | 'mark' | null>(null)
+  const [, redraw] = useReducer((times: number) => times + 1, 0)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const markButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!focusNext.current) return
+    const target = { toggle, edit: editButton, mark: markButton }[focusNext.current].current
+    if (!target) return // not there yet: the Note as marked is still on its way
+    focusNext.current = null
+    target.focus()
+  })
+
+  function focusOn(control: 'toggle' | 'edit' | 'mark') {
+    focusNext.current = control
+    redraw()
+  }
 
   function confirmDelete() {
     const back = comingBackSentence(note.supersedes, note.task_id)
     if (window.confirm(`Delete this Note?${back}`)) remove.mutate(note.id)
   }
 
+  function marked() {
+    setMarking(false)
+    setUnfolded(false)
+    focusOn('toggle')
+  }
+
+  function markCurrent() {
+    if (current.isPending) return
+    current.mutate(
+      { id: note.id, by: { current: true } },
+      {
+        onSuccess: () => {
+          setUnfolded(null)
+          focusOn('mark')
+        },
+      },
+    )
+  }
+
   return (
-    <li className="comment note" style={{ paddingLeft: '0.5rem' }}>
-      <small
-        className="muted"
-        style={{ display: 'block', overflowWrap: 'anywhere' }}
-      >
-        <strong>{noteAuthor(note)}</strong> ·{' '}
-        {note.run_id != null && (
-          <>
-            <button type="button" onClick={() => openRun(note.run_id!)}>
-              Run {note.run_id}
-            </button>{' '}
-            ·{' '}
-          </>
-        )}
-        <span title="A Note stays in cdeck and is never sent to GitHub">
-          Note, only in cdeck
-        </span>{' '}
-        ·{' '}
-        <time dateTime={note.created_at}>
-          {new Date(note.created_at).toLocaleString()}
-        </time>
-        {note.edited_at && (
-          <>
-            {' '}
-            · <em title={new Date(note.edited_at).toLocaleString()}>edited</em>
-          </>
-        )}
-      </small>
-      {editing ? (
-        <NoteEditor
-          initial={note.text}
-          label="Edit Note"
-          submitLabel="Save Note"
-          column={column}
-          pending={edit.isPending}
-          error={edit.error?.message}
-          savedNote="The Note was saved, but"
-          reportUnsaved={reportUnsaved}
-          onSubmit={(text, then, from) =>
-            edit.mutate({ id: note.id, text, from }, { onSuccess: () => then(note) })
-          }
-          onDone={() => {
-            edit.reset()
-            setEditing(false)
-          }}
+    <li
+      ref={itemRef}
+      tabIndex={-1}
+      data-superseded={superseded || undefined}
+      hidden={filteredOut && !editing && !marking}
+      className="comment note"
+      style={{ paddingLeft: '0.5rem' }}
+    >
+      {superseded && (
+        <SupersededLine
+          note={note}
+          projectId={projectId}
+          open={open}
+          bodyId={bodyId}
+          toggleRef={toggle}
+          onToggle={() => setUnfolded(!open)}
+          onGoToNote={onGoToNote}
         />
-      ) : (
-        <>
-          <ClampedBody lines={TIMELINE_LINES} whole={whole}>
-            <Markdown text={note.text} projectId={projectId} repo={repo} />
-          </ClampedBody>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => setEditing(true)}>
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={confirmDelete}
-              disabled={remove.isPending}
-            >
-              Delete
-            </button>
-          </div>
-          {remove.error && (
-            <p role="alert" style={{ margin: 0 }}>
-              Could not delete the Note: {remove.error.message}
-            </p>
-          )}
-        </>
       )}
+      <div id={bodyId} hidden={!open}>
+        {shown && (
+          <>
+            <small className="muted" style={{ display: 'block', overflowWrap: 'anywhere' }}>
+              <strong>{noteAuthor(note)}</strong> ·{' '}
+              {note.run_id != null && (
+                <>
+                  <button type="button" onClick={() => openRun(note.run_id!)}>
+                    Run {note.run_id}
+                  </button>{' '}
+                  ·{' '}
+                </>
+              )}
+              <span title="A Note stays in cdeck and is never sent to GitHub">
+                {/* The line over a Superseded Note has its number and Category. */}
+                {superseded ? 'Note' : `Note ${note.id}`}, only in cdeck
+              </span>{' '}
+              ·{' '}
+              {!superseded && note.category && (
+                <>
+                  <strong className="note-category">{categoryName(note.category)}</strong> ·{' '}
+                </>
+              )}
+              <time dateTime={note.created_at}>
+                {new Date(note.created_at).toLocaleString()}
+              </time>
+              {note.edited_at && (
+                <>
+                  {' '}
+                  · <em title={new Date(note.edited_at).toLocaleString()}>edited</em>
+                </>
+              )}
+            </small>
+            {editing ? (
+              <NoteEditor
+                initial={note.text}
+                initialCategory={note.category ?? 'plain'}
+                label="Edit Note"
+                submitLabel="Save Note"
+                column={column}
+                pending={edit.isPending}
+                error={edit.error?.message}
+                savedNote="The Note was saved, but"
+                reportUnsaved={reportUnsaved}
+                onSubmit={({ text, category }, then, from) =>
+                  edit.mutate(
+                    { id: note.id, text, from, category },
+                    { onSuccess: () => then(note) },
+                  )
+                }
+                onDone={() => {
+                  edit.reset()
+                  setEditing(false)
+                  // Marked while you wrote, it folds now, and its Edit with it.
+                  focusOn(superseded && !(unfolded ?? whole) ? 'toggle' : 'edit')
+                }}
+              />
+            ) : (
+              <>
+                <ClampedBody lines={TIMELINE_LINES} whole={whole}>
+                  <Markdown text={note.text} projectId={projectId} repo={repo} />
+                </ClampedBody>
+                {marking ? (
+                  <SupersedeForm
+                    note={note}
+                    projectId={projectId}
+                    onMarked={marked}
+                    onCancel={() => {
+                      setMarking(false)
+                      focusOn('mark')
+                    }}
+                  />
+                ) : (
+                  <div className="note-actions">
+                    <button ref={editButton} type="button" onClick={() => setEditing(true)}>
+                      Edit
+                    </button>
+                    {superseded ? (
+                      <button
+                        key="current"
+                        type="button"
+                        onClick={markCurrent}
+                        aria-disabled={current.isPending}
+                      >
+                        {current.isPending ? 'Marking current…' : 'Mark current'}
+                      </button>
+                    ) : (
+                      <button
+                        key="superseded"
+                        ref={markButton}
+                        type="button"
+                        onClick={() => {
+                          current.reset()
+                          setMarking(true)
+                        }}
+                      >
+                        Mark superseded
+                      </button>
+                    )}
+                    <button type="button" onClick={confirmDelete} disabled={remove.isPending}>
+                      Delete
+                    </button>
+                  </div>
+                )}
+                {current.error && (
+                  <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+                    Could not mark the Note as current: {current.error.message}
+                  </p>
+                )}
+                {remove.error && (
+                  <p role="alert" style={{ margin: 0 }}>
+                    Could not delete the Note: {remove.error.message}
+                  </p>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </div>
     </li>
   )
 }
@@ -331,6 +505,7 @@ function NoteForm({
   return (
     <NoteEditor
       initial=""
+      initialCategory="plain"
       label="New Note"
       submitLabel="Add Note"
       column={column}
@@ -338,7 +513,7 @@ function NoteForm({
       error={add.error?.message}
       savedNote="The Note was added, but"
       reportUnsaved={reportUnsaved}
-      onSubmit={(text, then) => add.mutate(text, { onSuccess: then })}
+      onSubmit={(note, then) => add.mutate(note, { onSuccess: then })}
       onDone={() => {
         add.reset()
         setOpen(false)
@@ -348,11 +523,13 @@ function NoteForm({
 }
 
 /**
- * A Note's text, to write or to edit, with files to attach, which are uploaded once it is saved.
+ * A Note's text and Category, to write or to edit, with files to attach, which are uploaded once
+ * it is saved.
  * From then on it can't be changed or cancelled.
  */
 function NoteEditor({
   initial,
+  initialCategory,
   label,
   submitLabel,
   column,
@@ -364,6 +541,7 @@ function NoteEditor({
   onDone,
 }: {
   initial: string
+  initialCategory: CategoryOrPlain
   label: string
   submitLabel: string
   column: ColumnName
@@ -372,19 +550,32 @@ function NoteEditor({
   /** Says that the Note is saved, before the files that were not added to it. */
   savedNote: string
   reportUnsaved?: UnsavedText['report']
-  /** Saves the text, and calls `then` with the Note it is in. `from` is what the edit began with. */
-  onSubmit: (text: string, then: (note: Note) => void, from: string) => void
+  /**
+   * Saves the Note, and calls `then` with it as saved. `category` is left out where you didn't
+   * change it. `from` is the text the edit began with.
+   */
+  onSubmit: (
+    note: { text: string; category?: CategoryOrPlain },
+    then: (note: Note) => void,
+    from: string,
+  ) => void
   onDone: () => void
 }) {
   const [text, setText] = useState(initial)
   // `initial` follows live updates; this stays as it was when the editor opened.
   const [from] = useState(initial)
+  // Held as the editor opened, so that a Category changed meanwhile is not set back.
+  const [categoryFrom] = useState(initialCategory)
+  const [category, setCategory] = useState(initialCategory)
+  const recategorised = category !== categoryFrom
   const files = useTaskFiles(pending, onDone, 'Note')
   const { chosen, phase, sending } = files
   const writing = phase.at === 'writing'
   const listed = chosen.length > 0
   // Listed files count in every phase: once the Note is saved, they are what is left to lose.
-  useReportUnsaved(noteUnsaved({ text, initial: from, writing, listed }), reportUnsaved)
+  const unsaved =
+    noteUnsaved({ text, initial: from, writing, listed }) || (writing && recategorised)
+  useReportUnsaved(unsaved, reportUnsaved)
   // Where nothing asks about unsaved text, as in the Focus view, chosen files are still asked about.
   useLeaveGuard(
     !reportUnsaved && writing && !sending && listed,
@@ -396,7 +587,7 @@ function NoteEditor({
     if (!writing || pending || !text.trim()) return // never a second Note
     files.clearRefusals()
     const uploadTo = (note: Note) => files.uploadTo({ taskId: note.task_id, noteId: note.id })
-    onSubmit(text, uploadTo, from)
+    onSubmit({ text, category: recategorised ? category : undefined }, uploadTo, from)
   }
 
   return (
@@ -410,6 +601,7 @@ function NoteEditor({
         rows={4}
         autoFocus
       />
+      <CategoryField value={category} disabled={sending || !writing} onChange={setCategory} />
       <ChosenFiles files={files} />
       {error && (
         <p role="alert" style={{ margin: 0 }}>

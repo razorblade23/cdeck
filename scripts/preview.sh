@@ -16,6 +16,8 @@
 #   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass, with the findings of two of its steps in every state
+#   $NOTED     a Task with Notes of several Categories, one plain, one a `continuation`, and two
+#            Superseded: one by a Note, one by a Task
 #   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
 #   not_ready_run   adds the Project Ledger with a Completed Run that is not ready to merge, on a
 #            branch with a Worktree, and sets $NOT_READY, its Run, and $NOT_READY_TASK, its Task
@@ -326,6 +328,25 @@ task "{\"title\":\"Finished Child Task\",\"column\":\"done\",\"parent_id\":$PARE
 task '{"title":"Sample Task in Later","column":"later"}' > /dev/null
 task '{"title":"Sample Task in Done","column":"done"}' > /dev/null
 api POST "tasks/$LONG/labels" '{"name":"enhancement"}' > /dev/null
+
+# Notes by Category, some Superseded (ADR-0084).
+NOTED=$(task '{"title":"Task with Notes of several Categories","body":"Some **text**.","column":"next"}')
+note() { api POST "tasks/$NOTED/notes" "$1" | "$PY" -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
+OLD_BRIEF=$(note '{"text":"Build it in one go.\n\nThen ship it.","category":"brief"}')
+note "{\"text\":\"# Brief\\n\\nBuild it in two slices.\",\"category\":\"brief\",\"supersedes\":[$OLD_BRIEF]}" > /dev/null
+SPEC=$(note '{"text":"## Spec\n\nWhat is to be built.","category":"spec"}')
+note '{"text":"Keep the old table: a migration is not worth it.","category":"decision"}' > /dev/null
+note '{"text":"Please keep the phone layout in mind."}' > /dev/null
+api PATCH "notes/$SPEC/mark" "{\"superseded_by_task_id\":$LONG}" > /dev/null
+# Only cdeck gives `continuation`, so the sample writes it into its own database.
+HANDOFF=$(note '{"text":"## Handoff\n\nThe first slice is built."}')
+"$PY" - "$S/cdeck.db" "$HANDOFF" <<'PYTHON'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("update note set author = 'agent', category = 'continuation' where id = ?", (int(sys.argv[2]),))
+db.commit()
+PYTHON
+export NOTED
 RUN=$(task '{"title":"Sample Task with a Run","body":"Some **text**.","column":"next"}')
 api POST "tasks/$RUN/runs" '{"workflow_id":"sample","approved":{"title":"Sample Task with a Run","body":"Some **text**."}}' > /dev/null
 export LONG BLOCKED PARENT CHILD

@@ -1877,6 +1877,69 @@ a.panel-primary {
   gap: 0.5rem;
 }
 
+/* A labelled field of a Note's forms: its Category, and what supersedes it. */
+.note-field {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+.note-field > :is(input, select) {
+  width: min(16rem, 100%);
+  max-width: 100%;
+}
+
+/* Edit, the Superseded mark and Delete. */
+.note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.note-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.note-filters > .label-filter-chip {
+  min-height: 2rem;
+}
+
+.note-filters-notice {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.note-category {
+  color: var(--text);
+}
+
+/* The one grey line of a Superseded Note: the press that opens it, then the link to what replaced
+   it. */
+.note-superseded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.note-superseded .note-superseded-toggle {
+  margin: 0;
+  padding-inline: 0.25rem;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--muted);
+}
+
+.note-superseded .task-reference {
+  min-height: 2.25rem;
+  overflow-wrap: anywhere;
+}
+
 /* The files of a Task's forms, chosen, on their way or failed. */
 .upload-status {
   margin: 0;
@@ -1958,6 +2021,23 @@ a.panel-primary {
 @media (max-width: 600px) {
   .note-form .form-actions button {
     min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .note-field > :is(input, select) {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+
+  .note-actions button,
+  .note-filters button,
+  .note-superseded button {
+    min-height: 2.75rem;
+  }
+
+  .note-superseded .task-reference {
+    min-width: 2.75rem;
   }
 }
 

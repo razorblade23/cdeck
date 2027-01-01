@@ -1,10 +1,10 @@
 # Comments
 
-Every Task shows a **timeline** below its body, in the Task panel and under **Show details** in the [Focus view](focus-view.md#focus-view): its [Notes](#notes) and, for a Linked Task, its Issue's **Comments**, merged oldest first, each with its author and time and its [markdown rendered](markdown.md). A Note is marked **Note, only in cdeck**, and a Comment **GitHub**. The [Handoff note](handoff-notes.md) is not part of it and stays apart.
+Every Task shows a **timeline** below its body, in the Task panel and under **Show details** in the [Focus view](focus-view.md#focus-view): its [Notes](#notes) and, for a Linked Task, its Issue's **Comments**, merged oldest first, each with its author and time and its [markdown rendered](markdown.md). A Note is marked with its number and **only in cdeck**, as **Note 241, only in cdeck**, then its [Category](#categories-and-superseded-notes) if it has one, and a Comment is marked **GitHub**. The [Handoff note](handoff-notes.md) is not part of it and stays apart.
 
-A long Note or Comment shows its first 5 lines, fading out, with **Show all** under it, and **Show less** shortens it again. One only a line or two longer shows whole. Otherwise it works as [the Task's long body](board.md#the-task-panel) does: following a link into the hidden part, reaching that part with the keyboard, or opening a `<details>` in it, shows all of it. A Note's **Show all** comes before its **Edit** and **Delete**. While a Note is edited, the editor holds all of its text, and once it is saved or cancelled it starts shortened again.
+A long Note or Comment shows its first 5 lines, fading out, with **Show all** under it, and **Show less** shortens it again. One only a line or two longer shows whole. Otherwise it works as [the Task's long body](board.md#the-task-panel) does: following a link into the hidden part, reaching that part with the keyboard, or opening a `<details>` in it, shows all of it. A Note's **Show all** comes before its **Edit**, **Mark superseded** and **Delete**. While a Note is edited, the editor holds all of its text, and once it is saved or cancelled it starts shortened again.
 
-With 3 Comments or more, only the newest shows, in its place among the Notes, which always all show. Above the timeline, **Show 11 earlier Comments** brings the others back in their places, and **Hide earlier Comments** takes them away again. With 1 or 2, all show. What you show stays so while the Task is open, through **Refresh comments** and live updates too, and is not remembered.
+With 3 Comments or more, only the newest shows, in its place among the Notes, which all show unless you [filter them](#in-the-timeline). Above the timeline, **Show 11 earlier Comments** brings the others back in their places, and **Hide earlier Comments** takes them away again. With 1 or 2, all show. What you show stays so while the Task is open, through **Refresh comments** and live updates too, and is not remembered.
 
 ## Notes
 
@@ -14,7 +14,7 @@ An Agent, through `X-Cdeck-Author: agent` as `cdeck task` sends, may add Notes. 
 
 ## Categories and Superseded Notes
 
-A Note has at most one **Category**, and can be **Superseded** ([ADR-0084](adr/0084-a-note-has-a-category-and-can-be-superseded.md)). So far both are set and read through the API and [`cdeck task`](task-command.md#note-categories-and-superseded-notes); the Task panel does not show them yet.
+A Note has at most one **Category**, and can be **Superseded** ([ADR-0084](adr/0084-a-note-has-a-category-and-can-be-superseded.md)). Both are set and read [in the timeline](#in-the-timeline), through the API and with [`cdeck task`](task-command.md#note-categories-and-superseded-notes).
 
 | Category | Holds | Set by |
 | --- | --- | --- |
@@ -40,6 +40,18 @@ A read of a Note gives `category` (null for a plain one), `superseded` (null for
 `PATCH /api/notes/{id}`, yours alone, takes `category` beside the text.
 `PATCH /api/notes/{id}/mark` changes nothing but the Category and the mark: `category`, and one of `superseded_by_note_id`, `superseded_by_task_id` or `current: true`.
 `GET /api/tasks/{id}/notes-coming-back` gives the Notes that deleting the Task would make current, with its Child Tasks kept (`keep`) or deleted (`delete`).
+
+### In the timeline
+
+A current Note shows its number and its Category, a plain one no Category. A Superseded Note stays in its place as one grey line, such as **Note 241 · Spec · superseded by** and then a link: **Note 245**, **Note 245 of T-99** where that Note is on another Task, or **T-99** where a Task superseded it. A press on the line opens the Note, and another folds it. The link to a Note of this Task goes to it, dropping a filter that hides it; the other two open that Task.
+
+With Notes of two or more Categories on the Task, filters stand above the timeline: one for each Category there, and **Plain** where a Note has none. Press one or more to show only those Notes, and again to let go. Comments have no Category, so they are left out meanwhile, and a line says what is shown. A Note you are writing in stays shown, and no filter loses what you typed. Filters are not remembered.
+
+The form of a new or edited Note has a **Category**, **Plain** by default. `continuation` and `carry-over` are not offered, and a Note that has one keeps it. Changing only the Category does not mark the Note as edited.
+
+**Mark superseded** on a current Note asks what supersedes it: a Note's number, such as `245`, or a Task of the Project, such as `T-99`. A refusal is shown under the field, which keeps what you typed. Open a Superseded Note for **Mark current**, which takes the mark off.
+
+Where a Task is read before you take it on, [in Intake](board.md#a-task-in-intake-opened), Superseded Notes show in full under their line and there are no filters, as nothing is left out there.
 
 ## Comments
 

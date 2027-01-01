@@ -315,6 +315,10 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 - **Lines between items:** 2px in `raised-hover-border`, dashed from a Child Task to its Parent Task, `accent` for those of the item hovered or focused. They run in the 2.5rem between the columns, or in an empty lane, never behind an item, and are hidden from assistive technology, as the items say the same in words. In the phone layout they are one line per level down the left side, 0.75rem apart.
 - **Row list:** settings framed as one raised list with a line between rows.
 
+### Notes
+
+A Note in the timeline (`note`) is a line in Meta and `muted`, its Category among it in 600 and `text` (`note-category`), then the text and one row of buttons (`note-actions`). A Superseded Note is one Secondary line in `muted` with no ground (`note-superseded`): a quiet button in `muted` that opens it, with the fold's chevron, then what replaced it as a link. The filters by Category above the timeline are the Board's Label filter chips (`label-filter-chip`), 2rem tall. In the phone layout the line's two presses, the chips and the buttons are 2.75rem tall. The parts are in `frontend/src/tasks/NoteMarking.tsx`, and the words for a Category in `noteCategory.ts`.
+
 ### Folds
 
 A part of the Task panel that folds (`FoldRow`, or `FoldHeading` with `FoldContent`, in `frontend/src/tasks/Fold.tsx`) has one full-width button in an `h3`: an icon, the name, a short muted summary of what is in it at the right, and a chevron that turns over. No box and no ground until hovered; rows of the same kind have a line between them. Folded, the content stays mounted but `inert`, so nothing typed is lost. An error or a warning of that part shows outside the fold. A list inside is of plain rows with a hover tint (`child-row`), never boxes in a box.

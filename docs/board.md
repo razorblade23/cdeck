@@ -93,7 +93,7 @@ A Child Task inside a Parent Task in Intake has no Card of its own. The [Label f
 
 The [Task panel](#the-task-panel) of a Task in Intake shows **Take on** and **Turn down** where Start and **Move** would be, and, in the phone layout, pinned at its foot. The arrow beside **Take on** holds **Take on without Triage**. See [Take on and Turn down](workflows/using.md#take-on-and-turn-down).
 
-- The title, the Body, every Comment and every Note are shown whole, none shortened or left out, and a Linked Task's title and Body are those of its Issue as GitHub has them now. That is the text a press is held to.
+- The title, the Body, every Comment and every Note are shown whole, none shortened or left out, and a Linked Task's title and Body are those of its Issue as GitHub has them now. That is the text a press is held to. A [Superseded Note](comments.md#categories-and-superseded-notes) is shown whole too, under its line, and there are no filters.
 - The buttons can be pressed once it has loaded. Above them the panel says what Take on will begin, or why it will begin no Run; which Child Tasks it takes along; what a Run would wait for; and whether that Run may merge without you.
 - Where the text becomes another than the one you were shown, by a press that was refused or by a change made elsewhere, the new text is shown and the buttons are off until you press **Read the new text**.
 - Under **Turn down** it says that the Task goes to Done as `wontfix`, and, for a Linked Task, that the Issue stays open on GitHub. The questions about open Child Tasks and Queued Runs are those of any finish.
@@ -144,7 +144,7 @@ The panel reads top to bottom, in one column up to 1199 px:
 5. **The body**, shortened (see below).
 6. **Child Tasks**, with **Run children** (see [Child Tasks in the panel](#child-tasks-in-the-panel)).
 7. **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) (with **Merge**, see [Merging a Task](worktrees.md#merging-a-task)) show under the row, folded or not.
-8. Its **Handoff note**, then the timeline of Notes and Comments. Both are always open.
+8. Its **Handoff note**, then the timeline of Notes and Comments. Both are always open. A Superseded Note is folded to one line there, and Notes of two or more Categories can be [filtered](comments.md#in-the-timeline).
 9. On a Local Task of a Project with a GitHub repo, **Publish as Issue** and **Link to issue**.
 10. **Delete**, at the very end.
 
