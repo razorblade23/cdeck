@@ -13,7 +13,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlmodel import Session
-from test_merge_by_hand import a_child_run
+from test_merge_by_hand import a_child_run, came_of
 from test_pull_requests import add_run, committed, with_worktree
 from test_tasks import make_task
 from test_unmerged_blockers import (  # noqa: F401  (the fixtures)
@@ -40,7 +40,7 @@ def assessed(client: TestClient, task_id: int) -> dict:
 def press(client: TestClient, task_id: int, head: str | None = None) -> Response:
     shown = assessed(client, task_id)
     body = {"expected_head": head or shown["head"] or "unknown"}
-    return client.post(f"/api/tasks/{task_id}/merge", json=body)
+    return came_of(client, task_id, client.post(f"/api/tasks/{task_id}/merge", json=body))
 
 
 def task_of(client: TestClient, task: dict) -> dict:

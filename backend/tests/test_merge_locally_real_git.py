@@ -13,6 +13,7 @@ from git_repository import GitRepositories
 from git_repository import git as run_git
 from helpers import moved
 from sqlmodel import Session
+from test_merge_by_hand import came_of
 from test_projects import make_project
 from test_tasks import make_task
 from test_unmerged_blockers import a_workflow, looked, waiting_on  # noqa: F401
@@ -67,7 +68,8 @@ def with_work(
 
 def press(client: TestClient, task_id: int) -> object:
     shown = client.get(f"/api/tasks/{task_id}/merge").json()
-    return client.post(f"/api/tasks/{task_id}/merge", json={"expected_head": shown["head"]})
+    pressed = client.post(f"/api/tasks/{task_id}/merge", json={"expected_head": shown["head"]})
+    return came_of(client, task_id, pressed)
 
 
 def add_origin(tmp_path: Path, repository: Path) -> Path:

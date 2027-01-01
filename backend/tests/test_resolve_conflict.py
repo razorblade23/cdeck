@@ -18,6 +18,7 @@ from run_helpers import dispatched, get_run, retry_run
 from sqlmodel import Session, col, select
 from test_combine_steps import step_of
 from test_join_steps import settle
+from test_merge_by_hand import came_of
 from test_merge_resolving import (  # noqa: F401
     VERIFIED,
     Resolving,
@@ -251,7 +252,8 @@ def test_a_branch_of_a_session_in_a_project_with_no_github_repo(
     assert run_git(main, "rev-parse", "HEAD") == theirs
     found = client.get(f"/api/tasks/{task['id']}/merge").json()
     assert (found["resolution_tested"], found["refusal"]) == (False, None)
-    merged = client.post(f"/api/tasks/{task['id']}/merge", json={"expected_head": found["head"]})
+    pressed = client.post(f"/api/tasks/{task['id']}/merge", json={"expected_head": found["head"]})
+    merged = came_of(client, task["id"], pressed)
     assert merged.status_code == 200, merged.text
     assert (main / "chapters/one.md").read_text() == "both\n"
 

@@ -9,6 +9,7 @@ from run_helpers import get_run
 from test_combine_steps import ended
 from test_findings import finding
 from test_join_steps import settle
+from test_merge_by_hand import came_of
 from test_merge_verdict import (
     BUILT,
     CLEAN,
@@ -46,7 +47,8 @@ def press(client: TestClient, ran: Ran):
     body = {"title": "The work", "body": "", "expected_head": shown["head"]}
     if not shown["local"]:
         body["method"] = shown["default_method"]
-    response = client.post(f"/api/tasks/{ran.task['id']}/merge", json=body)
+    pressed = client.post(f"/api/tasks/{ran.task['id']}/merge", json=body)
+    response = came_of(client, ran.task["id"], pressed)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -117,6 +119,7 @@ def test_a_refused_merge_adds_no_note(start, client) -> None:
         json={"title": "t", "method": "merge", "expected_head": shown["head"]},
     )
 
+    response = came_of(client, ran.task["id"], response)
     assert response.status_code == 409, response.text
     assert notes_of(client, ran) == []
 

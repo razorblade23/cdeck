@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import task_numbers, track_workflow
+from cdeck.board import merge_progress, task_numbers, track_workflow
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
@@ -229,6 +229,8 @@ def _plan_delegation(
                 "child_task_unavailable",
                 f"{name} is in Done or already has an unfinished Run.",
             )
+        if merge_progress.working(db, child_task.id):
+            raise _BadDelegation("child_task_unavailable", f"{name} is being merged.")
         if (reason := unusable_reason(workflow, child_task, project)) is not None:
             raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")
         title, body, blocked_by = items[index]
