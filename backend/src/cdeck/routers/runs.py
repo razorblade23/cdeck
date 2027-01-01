@@ -27,6 +27,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.task_numbers import numbers_of, with_task_numbers
 from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
+from cdeck.note_category import Category
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     AgentsDep,
@@ -89,11 +90,17 @@ class ApprovedComment(BaseModel):
 class ApprovedNote(BaseModel):
     author: str  # "user", "agent" or "cdeck"
     text: str
+    id: int | None = None  # the Note's number
+    category: Category | None = None  # None for a plain Note
+    # What superseded it, as `Note 245` or `T-99`; None for a current one. A Superseded Note is
+    # left out of what the Steps are given.
+    superseded_by: str | None = None
 
 
 class ApprovedText(BaseModel):
     """The Task's text as the user was shown it, which they approve by Dispatching: the Issue's
-    title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes.
+    title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes,
+    each with its Category and Superseded mark.
     """
 
     title: str
@@ -108,7 +115,7 @@ class ApprovedText(BaseModel):
             title=read.title,
             body=read.body,
             comments=[ApprovedComment(author=a, text=t) for a, t in read.comments],
-            notes=[ApprovedNote(author=a, text=t) for a, t in read.notes],
+            notes=[ApprovedNote.model_validate(note._asdict()) for note in read.notes],
         )
 
 
@@ -1196,9 +1203,11 @@ def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
         (run.issue_title if linked else run.task_title) or "",
         (run.issue_body if linked else run.task_body) or "",
         tuple((c.get("author"), c.get("text")) for c in run.issue_comments or []),
-        tuple((n.get("author"), n.get("text")) for n in run.task_notes or []),
     )
-    return IssueChangeRead(changed=(read.title, read.body, read.comments, read.notes) != held)
+    same = (read.title, read.body, read.comments) == held
+    return IssueChangeRead(
+        changed=not (same and approval.same_notes(read.notes, run.task_notes or []))
+    )
 
 
 @router.get("/runs/{run_id}/old-branch", response_model=OldBranchRead)

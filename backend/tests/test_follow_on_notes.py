@@ -132,3 +132,33 @@ def test_a_note_of_a_deleted_run_with_the_same_id_is_not_held(
         held_texts = [n["text"] for n in follow_on_notes.held_by_follow_on(db, ending)]
 
     assert "From a deleted Run." not in held_texts
+
+
+def test_a_note_superseded_by_a_note_of_the_chain_is_left_out_even_if_already_held(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "triage", BRIEFING)
+    add_note(client, task["id"], "The old brief.", "agent")
+    add_note(client, task["id"], "Superseded by an outsider.", "agent")
+    add_note(client, task["id"], "Untouched.", "user")
+    run = held(client, task, claude)
+    add_note(client, task["id"], "Written outside the Run.", "agent")
+    ids = {n["text"]: n["id"] for n in client.get(f"/api/tasks/{task['id']}/notes").json()}
+    for old, new in (
+        ("The old brief.", "Brief Fix it."),
+        ("Superseded by an outsider.", "Written outside the Run."),
+    ):
+        marked = client.patch(
+            f"/api/notes/{ids[old]}/mark", json={"superseded_by_note_id": ids[new]}
+        )
+        assert marked.status_code == 200, marked.text
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    follow_id = get_run(client, run["id"])["follow_on"]["run_id"]
+    assert task_step_notes(client, follow_id) == [
+        ("agent", "Superseded by an outsider."),
+        ("user", "Untouched."),
+        ("cdeck", "Brief Fix it."),
+    ]

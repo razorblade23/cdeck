@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { PullRequestSection } from '../tasks/PullRequestSection'
-import { noteByWhom } from '../tasks/timeline'
 import { openRun } from '../navigation'
+import { ApprovedNotes } from './ApprovedNotes'
 import { useEvidence, useIssueChange, useRunText, type Run } from './api'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { TEXT_CHANGED_WARNING } from './runSummary'
@@ -188,12 +188,7 @@ function IssueEvidence({ run }: { run: Run }) {
       )}
       <strong>{text.title}</strong>
       <pre className="run-plain">{text.body || '(no body)'}</pre>
-      {text.notes?.map((note, index) => (
-        <div key={`note-${index}`}>
-          <small className="muted">Note by {noteByWhom(note)}</small>
-          <pre className="run-plain">{note.text}</pre>
-        </div>
-      ))}
+      <ApprovedNotes notes={text.notes} />
       {text.comments?.map((comment, index) => (
         <div key={index}>
           <small className="muted">{comment.author ?? 'unknown'}</small>

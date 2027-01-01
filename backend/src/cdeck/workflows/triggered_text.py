@@ -2,12 +2,15 @@
 
 You approve the text when you add the Label: the Task's title and body as cdeck held them then,
 which the `TriggerFiring` keeps. Whatever came after is not covered, so it is left out: Comments
-created or edited, and Notes written or edited, after the Label was added. A Linked Task's Issue is
+created or edited, and Notes written or edited, after the Label was added. A Superseded mark set
+after it is left out too, so that Note is held as current (ADR-0084); a Note's Category is taken as
+it is as the Run begins. A Linked Task's Issue is
 read as the Run begins, and if its title or body are no longer what you approved the Run is not
 begun.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlmodel import Session
@@ -39,6 +42,15 @@ def read_issue(github: GitHub, repo: str, number: int) -> IssueRead:
     return IssueRead(number, issue.url, issue.title, issue.body or "", comments)
 
 
+def _without_later_mark(
+    held: approval.HeldNote, marked_at: datetime | None, added: datetime
+) -> approval.HeldNote:
+    """The Note as current, if it was marked only after the Label was added."""
+    if marked_at is not None and as_utc(marked_at) > added:
+        return held._replace(superseded_by=None)
+    return held
+
+
 def held_fields(db: Session, firing: TriggerFiring, issue: IssueRead | None) -> dict[str, Any]:
     """The fields of the Run that hold what the Label approved. `issue` is the Linked Task's Issue
     as read now. Raises RuleViolation `issue_changed` where its title or body are not those the
@@ -46,7 +58,7 @@ def held_fields(db: Session, firing: TriggerFiring, issue: IssueRead | None) -> 
     """
     added = as_utc(firing.detected_at)
     held_notes = tuple(
-        (note.author, note.text)
+        _without_later_mark(task_text.held_note(db, note), note.superseded_at, added)
         for note in notes.list_notes(db, firing.task_id)
         if as_utc(note.created_at) <= added
         and (note.edited_at is None or as_utc(note.edited_at) <= added)

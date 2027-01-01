@@ -1314,9 +1314,12 @@ An Ollama step runs no commands, so it needs no cache.
   It may name only a Step certain to have run.
   Lists render one item per line.
   The Task's text appears only where `{{ task }}` is written.
-  It is the title, the body, the Notes (each marked `Note by the user`, `Note by an Agent` or `Note by cdeck`) and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
+  It is the title, the body, the current Notes and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
+  Each Note is headed with its number, its [Category](../comments.md#categories-and-superseded-notes) (none for a plain one) and who wrote it, such as `Note 241 (brief) by an Agent`.
+  A Superseded Note is never shown, yours included, and the text then ends with what was left out, such as `Not shown: 1 superseded`.
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
-  A Run holds all of it as approved: Notes added later are not in it.
+  A Run holds all of it as approved, each Note with its number, Category and mark: Notes added later are not in it, and a Category or mark changed later does not change it.
+  A Run that began before cdeck held those shows its Notes without number or Category.
   The four context names are described under [Context for Model steps](#context-for-model-steps), `history` under [The history](#the-history), `parallel_work` under [Parallel work](#parallel-work), `open_tasks` under [Open Tasks](#open-tasks), and `your_words` under [Your words](#your-words).
   `your_words` may stand only in the `prompt` of an Agent or Model step: anywhere else makes the file invalid.
 
@@ -1425,6 +1428,7 @@ The Run holds the title and body as cdeck held them when you added the Label.
 For a Linked Task the Issue is read as the Run begins: if its title or body differ, no Run begins and the Card's note says so (`issue_changed`).
 If the Issue can't be read then, the firing waits for the next Sync or start, and taking the Label off before that takes it back (`label_gone`).
 The Run leaves out Comments created or edited after the Label was added, and Notes written or edited after it.
+It also ignores Superseded marks set after the Label was added, so a Note marked since is still held as current; each Note's Category is the one it has as the Run begins.
 A firing whose Issue can't be read stays and is tried again at the next Sync or start.
 
 In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled: false` to switch it off; one per file, no other keys.
@@ -1434,7 +1438,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - **Approval** is your Dispatch, your Take on of a Task in Intake or, for a Trigger, a Label you added yourself in cdeck (ADR-0013, ADR-0036, ADR-0082).
   A Take on is held to the text as a Dispatch is, and is recorded on the Run it begins, which a Retry keeps.
   It carries over after Triage only to a Track that [starts when taken on](tracks.md#start-when-taken-on) ([Take on](using.md#take-on-and-turn-down)).
-  A Dispatched Run gets the Task's title, body, Notes and, for a Linked Task, the Issue's visible Comments as you were shown them, is refused if they changed before cdeck read them (a Local Task's too: a request without the text is refused, as for a Linked one), and keeps that copy.
+  A Dispatched Run gets the Task's title, body, Notes (with each one's Category and Superseded mark) and, for a Linked Task, the Issue's visible Comments as you were shown them, is refused if they changed before cdeck read them (a Local Task's too: a request without the text is refused, as for a Linked one), and keeps that copy.
   A triggered Run gets the title and body as cdeck held them when you added the Label, and the Comments and Notes written before it (see [Triggers](#triggers-adr-0036-adr-0018)).
 - In a Run, only an Issue step writes to GitHub, and only a comment, and a Sync follows it (ADR-0010, ADR-0036, ADR-0003).
   The other writes to GitHub are the draft Pull request that only you open, by hand (ADR-0020; see [Opening a Pull request](../worktrees.md#opening-a-pull-request)), and the merge, by your press or by a [Merge step](#merging-adr-0042) the Project allows.

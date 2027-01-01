@@ -2560,11 +2560,18 @@ export interface components {
             author: string;
             /** Text */
             text: string;
+            /** Id */
+            id?: number | null;
+            /** Category */
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | null;
+            /** Superseded By */
+            superseded_by?: string | null;
         };
         /**
          * ApprovedText
          * @description The Task's text as the user was shown it, which they approve by Dispatching: the Issue's
-         *     title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes.
+         *     title, body and Comments for a Linked Task, its title and body for a Local one, and the Notes,
+         *     each with its Category and Superseded mark.
          */
         ApprovedText: {
             /** Title */
@@ -2885,13 +2892,6 @@ export interface components {
             title: string;
             /** Body */
             body: string;
-        };
-        /** ChildNoteRead */
-        ChildNoteRead: {
-            /** Author */
-            author: string;
-            /** Text */
-            text: string;
         };
         /** ChildProgress */
         ChildProgress: {
@@ -4358,7 +4358,7 @@ export interface components {
             /** Comments */
             comments: components["schemas"]["ChildCommentRead"][];
             /** Notes */
-            notes: components["schemas"]["ChildNoteRead"][];
+            notes: components["schemas"]["ApprovedNote"][];
             /** Labels */
             labels: string[];
             /** Blocked By */
