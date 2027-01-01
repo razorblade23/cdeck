@@ -101,9 +101,10 @@ def unmerged_once_done(session: Session, project_ids: Iterable[int]) -> Iterable
     )
 
 
-def count_blocked(session: Session, project_id: int) -> int:
+def count_blocked(session: Session, project_id: int, tree: TaskTree | None = None) -> int:
     """How many of the Project's Tasks not in Done are Blocked, Child Tasks included. Those in
-    Intake are not on the board and are left out; a blocker there counts as any other.
+    Intake are not on the board and are left out; a blocker there counts as any other. `tree` is
+    one already read that has the Project's Tasks.
     """
     still_open = select(Task.id).where(Task.column != "done")
     blocked = session.exec(
@@ -116,7 +117,7 @@ def count_blocked(session: Session, project_id: int) -> int:
         )
         .distinct()
     ).all()
-    tree = TaskTree.load(session, [project_id])
+    tree = tree or TaskTree.load(session, [project_id])
     return sum(tree.intake_holder(task_id) is None for task_id in blocked)
 
 
