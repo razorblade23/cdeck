@@ -90,6 +90,26 @@ tried again: any other reason ends the Take on at once.
 Another rule that stops the move or the Run says its own reason. A Task that is gone, or no longer
 in Intake, when its turn comes says nothing.
 
+A Take on that took longer than 3 seconds, or failed on a busy database however long it took, logs
+one line in cdeck's log, as a warning, naming the Task and its Project and nothing of the Task's text:
+
+```
+Take on of T-42 of ledger took 5.3 s: waiting for a place 0.0 s, GitHub 4.9 s, git 0.1 s, waiting for the database 0.2 s, starting the Run's step 0.1 s.
+```
+
+The total runs from the press until what follows the save has been begun, so it can end after the
+Task has moved. The line is written then, and says `and failed on a busy database` after the total
+where the database stayed busy, before the move or after it. The parts of repeated attempts are
+added up. cdeck's own work is in the total and in no part.
+
+| Part | The time spent |
+| --- | --- |
+| waiting for a place | from the press until one of the 4 places was free |
+| GitHub | reading a Linked Task's Issue and Comments |
+| git | asking whether the branches of the Task's blockers are merged, before the move |
+| waiting for the database | waiting to write and saving the move, and, of an attempt that found the database busy, all but GitHub and git, and the rest before the next one |
+| starting the Run's step | everything after the move is saved, with its own waits for git and the database |
+
 All of this is kept in memory only. As cdeck stops, no Take on that has not saved yet saves any more,
 whether it waits for its turn, for GitHub or for the database. After the restart the Task is in Intake,
 unmarked and unchanged, and you can press again. One that had saved is taken on, and its Run is

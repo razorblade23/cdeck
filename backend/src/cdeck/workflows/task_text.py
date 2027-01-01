@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlmodel import Session
 
+from cdeck import stopwatch
 from cdeck.board import notes, task_numbers
 from cdeck.board.models import Note, Task
 from cdeck.board.projects import get_project, require_repo
@@ -70,7 +71,8 @@ def read(db: Session, github: GitHub, task: Task, *, by_number: bool = False) ->
         task.id,
     )
     db.commit()  # no transaction stays open while GitHub is read
-    issue = approval.read_issue(github, repo, number, by_number=by_number)
+    with stopwatch.spending(stopwatch.GITHUB):
+        issue = approval.read_issue(github, repo, number, by_number=by_number)
     return replace(issue, notes=notes_of(db, task_id))
 
 

@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 
 from sqlmodel import Session
 
+from cdeck import stopwatch
 from cdeck.board import intake, tasks
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task
@@ -116,7 +117,8 @@ def take_on(
         text = task_text.read(db, github, task, by_number=True)
         _check_text(text, approved)
     if triage:
-        runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
+        with stopwatch.spending(stopwatch.GIT):
+            runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
 
     lock_out_other_changes(db)
     task = get_same_task(db, task_id, identity)

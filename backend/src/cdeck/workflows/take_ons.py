@@ -8,6 +8,8 @@ While the database is busy the whole attempt is repeated from its start, reading
 `KEEP_TRYING_SECONDS` from when a thread takes it up. Nothing else is tried again, and nothing is
 once the move is saved.
 
+A Take on that was slow, or failed on a busy database, logs one line saying where its time went.
+
 All of it is kept in memory only. As the app stops the register is emptied, and a Take on that is
 not in it saves nothing and is not tried again.
 
@@ -20,7 +22,7 @@ import logging
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from threading import Lock, Thread
 from time import monotonic, sleep
@@ -30,9 +32,11 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 
+from cdeck import stopwatch
 from cdeck.board import task_numbers
 from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.models import Task
+from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import TaskIdentity, get_task, identity_of, is_same_task
 from cdeck.github import GitHub
 from cdeck.workflows import approval, taking_on
@@ -48,6 +52,8 @@ SAVE_WAIT_SECONDS = 5
 # How long a Take on is repeated while the database is busy, and the rest before each repeat.
 KEEP_TRYING_SECONDS = 120
 PAUSE_SECONDS = 1
+# A Take on that took longer, from the press to the start of the Run's step, is logged.
+SLOW_SECONDS = 3
 # The refusals that say there is no longer a Task in Intake to take on, so there is none to mark.
 _NOTHING_TO_TAKE_ON = frozenset({"task_not_found", "project_not_found", "not_in_intake"})
 _SEEN = "take_ons"  # the key in a session's `info`
@@ -77,7 +83,10 @@ class _Record:
     identity: TaskIdentity
     approved: approval.Approved
     triage: bool
+    name: str  # for the log
     state: TakeOnState = TAKING_ON
+    watch: stopwatch.Stopwatch = field(default_factory=stopwatch.Stopwatch)
+    failed_busy: bool = False
 
 
 class TakeOns:
@@ -123,7 +132,9 @@ class TakeOns:
         taking_on.check_in_intake(db, task)
         if approved is None:
             raise approval.required()
-        record = _Record(task_id, identity_of(task), approved, triage)
+        # Read now, as the database may be busy when the Take on is logged.
+        name = f"{task_numbers.name(task.number)} of {get_project(db, task.project_id).name}"
+        record = _Record(task_id, identity_of(task), approved, triage, name)
         with self._lock:
             before = self._records.get(task_id)
             under_way = before is not None and before.identity == record.identity
@@ -156,7 +167,10 @@ class TakeOns:
             self._carry_out(record)
 
     def _carry_out(self, record: _Record) -> None:
-        refused = self._take_on(record)
+        record.watch.turn_to(None)  # it has its place
+        with record.watch.on_this_thread():
+            refused = self._take_on(record)
+        self._log_if_slow(record)
         with self._lock:
             if self._records.get(record.task_id) is record:
                 if refused is None:
@@ -165,6 +179,18 @@ class TakeOns:
                     record.state = refused
         self._changed()
 
+    def _log_if_slow(self, record: _Record) -> None:
+        total = record.watch.total()
+        if total <= SLOW_SECONDS and not record.failed_busy:
+            return
+        logger.warning(
+            "Take on of %s took %.1f s%s: %s.",
+            record.name,
+            total,
+            " and failed on a busy database" if record.failed_busy else "",
+            record.watch,
+        )
+
     def _is_held(self, record: _Record) -> bool:
         """Whether the register still has the Take on: it has neither saved nor been dropped."""
         with self._lock:
@@ -172,19 +198,21 @@ class TakeOns:
 
     def _save(self, record: _Record, db: Session) -> None:
         """Commit the Take on's move, unless the app has stopped, and end its mark."""
-        with self._saving:
+        with stopwatch.spending(stopwatch.DATABASE), self._saving:
             if not self._is_held(record):
                 raise _Stopped
             db.commit()
             with self._lock:
                 if self._records.get(record.task_id) is record:
                     del self._records[record.task_id]
+        record.watch.turn_to(stopwatch.STEP)  # what is left of the Take on
         self._changed()
 
     def _take_on(self, record: _Record) -> TakeOnState | None:
         """Take the Task on, and return why it was not, for the Task to say."""
         give_up_at = monotonic() + KEEP_TRYING_SECONDS
         while self._is_held(record):
+            unnamed = record.watch.unnamed()
             try:
                 with Session(self._engine) as db:
                     taking_on.take_on(
@@ -197,6 +225,7 @@ class TakeOns:
                         triage=record.triage,
                         save=partial(self._save, record),
                     )
+                record.watch.turn_to(None)
             except _Stopped:
                 return None
             except DomainError as error:
@@ -204,13 +233,20 @@ class TakeOns:
                     return None
                 return TakeOnState("not_taken_on", error.reason, error.message)
             except Exception as error:
+                record.watch.turn_to(None)
                 if isinstance(error, OperationalError) and "database is locked" in str(error):
+                    # Whatever of the attempt has no name was spent waiting, in whichever statement.
+                    waited = record.watch.unnamed() - unnamed
+                    record.watch.count(stopwatch.DATABASE, waited)
                     if not self._is_held(record):  # saved already, or the app has stopped
+                        record.failed_busy = True
                         logger.warning("The database was busy after a Take on ended: %s", error)
                         return None
                     if monotonic() < give_up_at:
-                        sleep(PAUSE_SECONDS)
+                        with stopwatch.spending(stopwatch.DATABASE):
+                            sleep(PAUSE_SECONDS)
                         continue
+                    record.failed_busy = True
                     logger.warning("The database stayed busy at a Take on: %s", error)
                     return TakeOnState(
                         "not_taken_on",
