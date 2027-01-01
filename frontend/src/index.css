@@ -209,6 +209,10 @@ button[data-variant='primary'][aria-disabled='true']:focus-visible {
   background: var(--primary-bg-dimmed) border-box;
 }
 
+button:not(.icon-button)[data-variant='danger'][aria-disabled='true']:focus-visible {
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
 .chip-button[aria-disabled='true']:focus-visible {
   border-color: color-mix(in srgb, var(--raised-border) 50%, transparent);
 }

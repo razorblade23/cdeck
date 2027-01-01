@@ -198,6 +198,9 @@ test('the ground and edge of a focused aria-disabled button are dimmed, those it
     const primary = focused(classes, { 'aria-disabled': 'true', 'data-variant': 'primary' })
     assert.equal(ground(primary), 'var(--primary-bg-dimmed) border-box')
   }
+  const danger = { 'aria-disabled': 'true', 'data-variant': 'danger' }
+  assert.equal(edge(focused([], danger)), half('var(--danger)', 30))
+  assert.doesNotMatch(edge(focused(['icon-button'], danger)) ?? '', /--danger/)
   const chip = ['icon-button', 'chip-button']
   assert.equal(edge(focused(chip)), half('var(--raised-border)'))
   const marked = { 'aria-disabled': 'true', 'data-marked': 'true' }
