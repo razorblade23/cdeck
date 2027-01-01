@@ -187,3 +187,21 @@ The proxy named under Considered Options was turned down for now, without a prot
 The providers' terms don't settle whether a subscription login may be used so. Steps with MCP servers, and macOS, would keep the weaker arrangement anyway.
 `srt` has since gained masking of credentials, so cdeck would not need a proxy of its own.
 The reasons in full, what was tried, and when to look at it again are in [`.out-of-scope/login-proxy.md`](../../.out-of-scope/login-proxy.md).
+
+## Addendum: an Agent's process reaches the host that renews its login (T-1230)
+
+An access token of Claude Code lasts about 8 hours. The domains its adapter declared held the API but not the host that renews the token, so a step that met an expired one failed with a 401, and so did every step after it until something outside the Sandbox renewed the login.
+Codex had the same fault.
+Each was reproduced with a made-up, expired login: without the host the renewal never left the Sandbox, and with it the server answered and refused the made-up token.
+A real login being renewed inside a step was not seen.
+
+So `needs` also declares `platform.claude.com` for Claude Code and `auth.openai.com` for Codex: the exact host, no wildcard.
+Like the API it is for the Agent's process, and no Grant, Verify command or MCP server gets it from there.
+The step's own commands can reach it, as they can the API, since the Agent's inner sandbox lets all network through to this one. They still can't read the login.
+
+A step that fails because of the login anyway has a reason of its own, `login_failed`, which tells the user to log in again and Retry.
+
+Turned down:
+
+- **A link to log in, or a field for the code, in cdeck's page.** Anthropic's [terms](https://code.claude.com/docs/en/legal-and-compliance) don't settle whether a tool may pass a login along.
+- **A long-lived token handed to each step.** cdeck would have to store a credential of the Agent, and so far it holds none.

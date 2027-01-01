@@ -34,8 +34,8 @@ from cdeck.workflows import verifying
 from cdeck.workflows.models import Attempt
 
 NOT_BAD = "! test -f bad"
-API = ("api.anthropic.com", "*.anthropic.com")
-CODEX_API = ("chatgpt.com", "api.openai.com")
+API = ("api.anthropic.com", "*.anthropic.com", "platform.claude.com")
+CODEX_API = ("chatgpt.com", "api.openai.com", "auth.openai.com")
 
 
 @pytest.fixture

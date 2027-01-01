@@ -257,6 +257,7 @@ def test_a_step_without_servers_is_what_it_was(claude: Path, tmp_path: Path, tre
         "step.test",
         "api.anthropic.com",
         "*.anthropic.com",
+        "platform.claude.com",
     ]
     assert str(claude / "srt") not in settings["filesystem"]["allowRead"]
 

@@ -256,18 +256,31 @@ def test_a_failed_fallback_fails_the_step_and_is_not_followed_again(
 
 @pytest.mark.heavy
 @pytest.mark.parametrize(
-    "scenario",
+    ("scenario", "reason"),
     [
-        {"stderr": "Not logged in. Please run /login", "exit_code": 1},
+        ({"stderr": "Not logged in. Please run /login", "exit_code": 1}, "error_result"),
         # A hit that cdeck doesn't recognise (GitHub issue #222).
-        {
-            "lines": [
-                stand_in_claude.init(),
-                stand_in_claude.result(is_error=True, result="You are out of quota."),
-            ]
-        },
+        (
+            {
+                "lines": [
+                    stand_in_claude.init(),
+                    stand_in_claude.result(is_error=True, result="You are out of quota."),
+                ]
+            },
+            "error_result",
+        ),
+        (
+            {
+                "lines": [
+                    stand_in_claude.init(),
+                    stand_in_claude.result(is_error=True, api_error_type="authentication_error"),
+                ],
+                "exit_code": 1,
+            },
+            "login_failed",
+        ),
     ],
-    ids=["logged-out", "unrecognised-limit"],
+    ids=["no-result", "unrecognised-limit", "login-failed"],
 )
 def test_no_other_failure_starts_the_fallback(
     client: TestClient,
@@ -275,6 +288,7 @@ def test_no_other_failure_starts_the_fallback(
     workflows: Path,
     agents: tuple[Path, Path],
     scenario: dict,
+    reason: str,
 ) -> None:
     claude, codex = agents
     stand_in_claude.script(claude, **scenario)
@@ -282,6 +296,7 @@ def test_no_other_failure_starts_the_fallback(
     run = run_flow(client, tmp_path, workflows, flow())
 
     assert run["state"] == "failed", run
+    assert run["steps"][0]["failure_reason"] == reason
     assert [a["agent"] for a in run["steps"][0]["attempts"]] == ["claude-code"]
     assert stand_in_codex.calls(codex) == []
 

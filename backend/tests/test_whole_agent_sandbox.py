@@ -1,11 +1,14 @@
 """A Claude Code step and a Codex step run whole in cdeck's Sandbox (ADR-0057, T-821, T-824),
-against the real `srt` and the real Agent: its own commands can't read its login. Heavy, one tiny
-prompt each, and skipped where `srt` or the Agent is missing, the login isn't there to copy, or
-the Sandbox can't start.
+against the real `srt` and the real Agent: its own commands can't read its login, and an expired
+login reaches the host that renews it (T-1230). Heavy, one tiny prompt each, and skipped where
+`srt` or the Agent is missing, the login isn't there to copy, or the Sandbox can't start.
 
-The login is a copy in a scratch home that is deleted after, and nothing prints its content.
+The login is a scratch home's, deleted after, and nothing prints its content: a copy of yours
+without its refresh token, or a made-up one where the test is of an expired login, for which yours
+is never read.
 """
 
+import base64
 import json
 import os
 import re
@@ -13,6 +16,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -24,6 +28,30 @@ from cdeck.agents.claude_code import stepping
 from cdeck.agents.codex import stepping as codex_stepping
 
 MARKER = "login-marker-5d1c3e"
+MINUTES_LEFT = 10  # what a copied login must have left, so that no Agent renews it in a test
+
+
+def copy_login(source: Path, target: Path, tokens: str, refresh: str) -> None:
+    """Copy a login without its refresh token. A step can renew its login (T-1230), and a copy
+    renewed in a scratch home could use up the one refresh token that your own login has.
+    """
+    login = json.loads(source.read_text())
+    if not isinstance(login.get(tokens), dict):
+        pytest.skip("the login here is of another kind")
+    login[tokens][refresh] = "made-up"
+    target.touch(mode=0o600)
+    target.write_text(json.dumps(login))
+
+
+def skip_if_expiring(expires: float) -> None:
+    if expires < time.time() + MINUTES_LEFT * 60:
+        pytest.skip("the login here has expired or soon will: use the Agent once to renew it")
+
+
+def expiry_of(token: str) -> float:
+    """When a JWT expires, in epoch seconds."""
+    claims = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))["exp"]
 
 
 @pytest.fixture
@@ -39,7 +67,9 @@ def scratch_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Pa
     home = Path(tempfile.mkdtemp(prefix=".whole-home-", dir=Path(__file__).parent))
     try:
         (home / ".claude").mkdir(mode=0o700)
-        shutil.copyfile(credentials, home / ".claude" / ".credentials.json")
+        copied = home / ".claude" / ".credentials.json"
+        copy_login(credentials, copied, "claudeAiOauth", "refreshToken")
+        skip_if_expiring(json.loads(copied.read_text())["claudeAiOauth"]["expiresAt"] / 1000)
         shutil.copyfile(state, home / ".claude.json")
         (home / ".claude" / "marker").write_text(MARKER)
         monkeypatch.setenv("HOME", str(home))
@@ -223,8 +253,9 @@ def scratch_codex_home(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     home = Path(tempfile.mkdtemp(prefix=".whole-home-", dir=Path(__file__).parent))
     try:
         (home / ".codex").mkdir(mode=0o700)
-        shutil.copyfile(real / "auth.json", home / ".codex" / "auth.json")
-        (home / ".codex" / "auth.json").chmod(0o600)
+        copied = home / ".codex" / "auth.json"
+        copy_login(real / "auth.json", copied, "tokens", "refresh_token")
+        skip_if_expiring(expiry_of(json.loads(copied.read_text())["tokens"]["access_token"]))
         (home / ".codex" / "marker").write_text(MARKER)
         monkeypatch.setenv("HOME", str(home))
         monkeypatch.delenv("CODEX_HOME", raising=False)
@@ -337,3 +368,147 @@ def test_a_command_the_wrapped_claude_code_runs_can_write_the_step_cache(
     # The step's temporary directory is removed with the step, so the command's own output is
     # the proof that the file was made: only running it prints 42, the prompt holds `$((40 + 2))`.
     assert "cache-42-written" in raw
+
+
+@pytest.fixture
+def made_up_home(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A home of its own for a made-up login. No variable of yours that names one is kept."""
+    for name in list(os.environ):
+        if name.startswith(("CLAUDE", "ANTHROPIC", "CODEX", "OPENAI")):
+            monkeypatch.delenv(name)
+    home = Path(tempfile.mkdtemp(prefix=".whole-home-", dir=Path(__file__).parent))
+    try:
+        monkeypatch.setenv("HOME", str(home))
+        yield home
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def run_with_an_expired_login(
+    adapter: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **more: object
+) -> dict:
+    """The outcome of a step of the real Agent, whose made-up login has expired."""
+    if shutil.which("srt") is None:
+        pytest.skip("srt is not installed")
+    if shutil.which("rg") is None:
+        claude = shutil.which("claude")
+        if claude is None:
+            pytest.skip("no real rg, and no claude to make one from")
+        with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    request = {
+        "format": 1,
+        "conversation_id": str(uuid.uuid4()),
+        "prompt": "Say ok.",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {},
+        "task_files": None,
+        "output_schema": None,
+        **more,
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), adapter)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    return outcome
+
+
+@pytest.mark.heavy
+def test_the_wrapped_claude_code_can_ask_to_renew_an_expired_login(
+    made_up_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if shutil.which("claude") is None:
+        pytest.skip("claude is not installed")
+    (made_up_home / ".claude").mkdir(mode=0o700)
+    credentials = made_up_home / ".claude" / ".credentials.json"
+    login = {
+        "accessToken": "sk-ant-oat01-made-up",
+        "refreshToken": "sk-ant-ort01-made-up",
+        "expiresAt": (int(time.time()) - 3600) * 1000,
+        "scopes": ["user:inference", "user:profile"],
+        "subscriptionType": "max",
+    }
+    credentials.write_text(json.dumps({"claudeAiOauth": login}))
+    credentials.chmod(0o600)
+    (made_up_home / ".claude.json").write_text("{}")
+
+    # Twice at most: now and then the renewal failed with no answer from the server, and passed on
+    # the next run. Where the Sandbox blocks the host, it fails every time.
+    for attempt in ("first", "second"):
+        (tmp_path / attempt).mkdir()
+        outcome = run_with_an_expired_login(
+            stepping.__file__,
+            tmp_path / attempt,
+            monkeypatch,
+            # A minute: where the renewal can't be reached, Claude Code retries for over three.
+            limits={"minutes": 1, "usd": 0.5, "turns": 3},
+            model="haiku",
+        )
+        if outcome["reason"] != "time_limit":
+            break
+
+    assert outcome["reason"] == "login_failed", outcome
+    assert "could not be refreshed" in outcome["message"]
+    # Claude Code blanks a refresh token the server refused: the renewal did reach it.
+    assert "sk-ant-ort01-made-up" not in credentials.read_text()
+
+
+def made_up_token(claims: dict) -> str:
+    """A token of the shape Codex reads, signed by nobody."""
+    header = {"alg": "RS256", "typ": "JWT"}
+    parts = [base64.urlsafe_b64encode(json.dumps(p).encode()) for p in (header, claims)]
+    return ".".join([*(p.rstrip(b"=").decode() for p in parts), "bWFkZS11cA"])
+
+
+@pytest.mark.heavy
+def test_the_wrapped_codex_can_ask_to_renew_an_expired_login(
+    made_up_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if shutil.which("codex") is None:
+        pytest.skip("codex is not installed")
+    expired = int(time.time()) - 3600
+    token = made_up_token(
+        {
+            "exp": expired,
+            "iat": expired - 3600,
+            "email": "made-up@example.com",
+            "https://api.openai.com/auth": {
+                "chatgpt_account_id": "made-up",
+                "chatgpt_plan_type": "plus",
+                "chatgpt_user_id": "made-up",
+            },
+        }
+    )
+    login = {
+        "auth_mode": "chatgpt",
+        "OPENAI_API_KEY": None,
+        "tokens": {
+            "id_token": token,
+            "access_token": token,
+            "refresh_token": "made-up-refresh",
+            "account_id": "made-up",
+        },
+        "last_refresh": "2026-01-01T00:00:00Z",
+    }
+    (made_up_home / ".codex").mkdir(mode=0o700)
+    (made_up_home / ".codex" / "auth.json").write_text(json.dumps(login))
+    (made_up_home / ".codex" / "auth.json").chmod(0o600)
+
+    outcome = run_with_an_expired_login(
+        codex_stepping.__file__,
+        tmp_path,
+        monkeypatch,
+        limits={"minutes": 1, "usd": None, "turns": None, "tokens": 200_000},
+        model=None,
+    )
+
+    assert outcome["reason"] == "login_failed", outcome
+    # Without the host it says `unauthorized (401)` instead.
+    assert "access token could not be refreshed" in outcome["message"]

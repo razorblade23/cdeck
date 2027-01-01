@@ -435,7 +435,11 @@ def test_the_process_declares_what_it_needs_and_a_model_step_declares_none(
     ]  # the stand-in's directory is the install
     # Only directories: a single file that others replace can't stay mounted (ADR-0057).
     assert declared["write"] == [str(tmp_path / "home" / ".claude")]
-    assert "api.anthropic.com" in declared["domains"]
+    assert declared["domains"] == [
+        "api.anthropic.com",
+        "*.anthropic.com",
+        "platform.claude.com",  # where the login is renewed
+    ]
     assert declared["unix_sockets"] is True
     assert declared["env"] == {
         "TMPDIR": temporary,
@@ -770,6 +774,100 @@ def test_a_result_that_says_success_is_not_one_unless_it_is(changes: dict, reaso
     outcome = judged(INIT, {**GOOD, **changes}, exit_code=1 if changes.get("is_error") else 0)
 
     assert (outcome["result"], outcome["reason"]) == ("failed", reason)
+
+
+def said(text: str, **more: Any) -> dict[str, Any]:
+    """An assistant message of the stream; with `error`, one that Claude Code made itself."""
+    return {
+        "type": "assistant",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": text}]},
+        "parent_tool_use_id": None,
+        "session_id": "conv",
+        **more,
+    }
+
+
+def refused(text: str, **more: Any) -> dict[str, Any]:
+    return {**GOOD, "is_error": True, "structured_output": None, "result": text, **more}
+
+
+# Captured from Claude Code 2.1.358 with made-up logins.
+EXPIRED = "Failed to authenticate. API Error: 401 OAuth access token is invalid."
+NOT_RENEWED = "Failed to authenticate: OAuth session expired and could not be refreshed"
+NO_LOGIN = "Not logged in · Please run /login"
+AUTH_401 = {"api_error_status": 401, "api_error_type": "authentication_error"}
+FAILED_LOGIN = {"error": "authentication_failed", "is_api_error_message": True}
+
+
+@pytest.mark.parametrize(
+    ("message", "assistant", "result"),
+    [
+        (EXPIRED, AUTH_401, AUTH_401),
+        (NOT_RENEWED, {"api_error_params": {"login_expired": True}}, {"api_error_status": None}),
+        (NO_LOGIN, {"api_error": "no_credential"}, {"api_error": "no_credential"}),
+    ],
+    ids=["expired", "not-renewed", "never-logged-in"],
+)
+def test_a_login_that_did_not_work_is_a_reason_of_its_own(
+    message: str, assistant: dict, result: dict
+) -> None:
+    outcome = judged(
+        INIT,
+        said(message, **FAILED_LOGIN, **assistant),
+        refused(message, **result),
+        exit_code=1,
+    )
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "login_failed")
+    assert outcome["message"] == message
+
+
+def test_the_result_alone_can_say_that_the_login_did_not_work() -> None:
+    outcome = judged(INIT, refused(EXPIRED, **AUTH_401), exit_code=1)
+
+    assert outcome["reason"] == "login_failed"
+
+
+def test_a_plan_limit_goes_before_a_login_that_did_not_work() -> None:
+    limit = {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected"}}
+
+    outcome = judged(INIT, limit, refused(EXPIRED, **AUTH_401), exit_code=1)
+
+    assert outcome["result"] == "stopped_by_plan_limit"
+
+
+def test_a_login_that_was_retried_and_then_worked_fails_nothing() -> None:
+    retry = {
+        "type": "system",
+        "subtype": "api_retry",
+        "error_status": 401,
+        "error": "authentication_failed",
+    }
+
+    assert judged(INIT, retry, GOOD)["result"] == "succeeded"
+    # Nor does it say why a turn failed, which only how the turn ended does.
+    failed = judged(INIT, retry, refused("It broke."), exit_code=1)
+    assert failed["reason"] == "error_result"
+
+
+def test_the_login_error_of_an_earlier_turn_or_of_a_subagent_is_not_the_steps() -> None:
+    old = said(NO_LOGIN, **FAILED_LOGIN)
+    theirs = said(NO_LOGIN, **FAILED_LOGIN, parent_tool_use_id="t1")
+
+    good_after = judged(INIT, old, refused(NO_LOGIN), INIT, GOOD)
+    failed_after = judged(INIT, old, refused(NO_LOGIN), INIT, refused("It broke."), exit_code=1)
+    subagent = judged(INIT, theirs, refused("It broke."), exit_code=1)
+
+    assert good_after["result"] == "succeeded"
+    assert failed_after["reason"] == "error_result"
+    assert subagent["reason"] == "error_result"
+
+
+def test_talking_about_logins_is_not_a_login_that_did_not_work() -> None:
+    talk = said("Not logged in · Please run /login is what the page shows.")
+
+    assert judged(INIT, talk, refused("It broke."), exit_code=1)["reason"] == "error_result"
+    assert judged(INIT, talk, GOOD)["result"] == "succeeded"
 
 
 def test_a_step_that_names_no_schema_needs_no_structured_output() -> None:
