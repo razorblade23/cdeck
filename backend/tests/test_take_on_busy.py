@@ -132,8 +132,27 @@ def test_a_database_that_stays_busy_ends_the_take_on_and_says_so(
     assert read(client, task["id"])["taken_on_at"] is None
 
 
-def test_the_time_limit_is_two_minutes() -> None:
-    assert take_ons.KEEP_TRYING_SECONDS == 120
+def test_cdeck_keeps_trying_for_two_minutes(
+    client: TestClient, local: dict, database_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    clock = [0.0]
+    pauses: list[float] = []
+
+    def ten_seconds_pass(seconds: float) -> None:
+        pauses.append(seconds)
+        clock[0] += 10
+
+    monkeypatch.setattr(take_ons, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(take_ons, "sleep", ten_seconds_pass)
+
+    with write_lock(database_file):
+        response = press(client, task["id"], approved)
+        carried_out()
+
+    not_taken(client, response, task["id"], "database_busy")
+    assert len(pauses) == 12
 
 
 def test_the_wait_for_a_place_does_not_count(
@@ -249,6 +268,24 @@ def test_only_a_busy_database_is_tried_again(
     not_taken(client, response, task["id"], reason)
     assert between.pauses == 0
     assert len(github.issue_reads) <= 1
+
+
+def test_an_archived_project_ends_the_take_on_at_once(
+    client: TestClient, local: dict, database_file: Path, between: Between
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    meet_a_busy_database(client, database_file, task, approved, between)
+
+    assert client.post(f"/api/projects/{local['id']}/archive").is_success
+    between.go_on.set()
+    carried_out()
+
+    assert client.post(f"/api/projects/{local['id']}/unarchive").is_success
+    found = read(client, task["id"])
+    assert (found["column"], state_of(found)) == ("intake", ("not_taken_on", "project_archived"))
+    assert between.pauses == 1  # the one before the Project was archived, and none after
+    assert runs_of(client, task["id"]) == []
 
 
 def test_another_error_of_the_database_is_not_taken_for_a_busy_one(
