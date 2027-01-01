@@ -94,6 +94,7 @@ from cdeck.workflows import (
 from cdeck.workflows.activity import ActivityLines
 from cdeck.workflows.attempt_request import default_limits as default_limits
 from cdeck.workflows.attempt_request import merged_grants as merged_grants
+from cdeck.workflows.branch_check import OtherBranches
 from cdeck.workflows.branch_merging import (
     CombineMerge,
     stored_merging,
@@ -2340,48 +2341,41 @@ class Runs:
         task = get_task(db, run.task_id)
         busy: set[int] | None = None  # worked out once, and only if a branch needs it
 
-        def tolerates(branch: str, old: str) -> bool:
+        def is_busy(branch: str) -> bool:
             nonlocal busy
             owner = db.exec(
-                select(Task).where(
+                select(Task.id).where(
                     Task.project_id == task.project_id,
                     Task.id != task.id,
                     Task.worktree_branch == branch,
                 )
             ).first()
-            if owner is None or owner.id is None:
+            if owner is None:
                 return False
-            owner_id = owner.id
+            if busy is None:
+                busy = self._busy_during(db, task, attempt)
+            return owner in busy
 
-            def is_busy() -> bool:
-                nonlocal busy
-                if busy is None:
-                    busy = self._busy_during(db, task, attempt)
-                return owner_id in busy
-
-            # Where cdeck moved the branch itself in a Combine step, that is no one's rewrite.
-            own = branch_merging.tolerates_own_moves(
-                self._git,
-                directory,
-                db,
-                task.project_id,
-                branch,
-                old,
-                refs[f"{checks.HEADS}{branch}"],
-                attempt.started_at,
-                is_busy,
-            )
-            if own is not None:
-                return own
-            if not is_busy():
-                return False
-            try:
-                return self._git.branch_contains(directory, branch, old)
-            except GitError:
-                return False
-
+        first = db.exec(
+            select(Attempt.refs_before)
+            .where(Attempt.step_id == step.id, col(Attempt.refs_before).is_not(None))
+            .order_by(col(Attempt.number))
+        ).first()
+        own = f"{checks.HEADS}{task.worktree_branch}"
+        others = OtherBranches(
+            self._git,
+            directory,
+            attempt.refs_before,
+            refs,
+            task.worktree_branch,
+            (first or {}).get(own) or attempt.refs_before.get(own),
+            is_busy,
+            lambda branch, old, new, passes: branch_merging.tolerates_own_moves(
+                db, task.project_id, branch, old, new, attempt.started_at, passes
+            ),
+        )
         return checks.Findings(
-            checks.ref_changes(attempt.refs_before, refs, task.worktree_branch, tolerates),
+            checks.ref_changes(attempt.refs_before, refs, task.worktree_branch, others.passes),
             checks.configuration_changes(configuration_before, configuration),
         )
 

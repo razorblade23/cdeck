@@ -477,7 +477,7 @@ def test_accept_puts_the_resolution_back_and_verifies_it_again(scene: Resolving)
     held = scene.tmp_path / "held"
     ours = conflicting(scene, VERIFIED, resolves(wait_for=str(held)))
     run_id = at_work(scene)
-    run_git(scene.repository, "tag", "moved", "main")
+    run_git(scene.repository, "tag", "--force", "moved", "main")
     held.touch()
     failed = ran_by(scene.client, run_id)
     assert step(failed)["failure_reason"] == "refs_changed", step(failed)

@@ -110,7 +110,7 @@ def start(
     repository = tmp_path / "mine"
     repository.mkdir()
     identity = ["-c", "user.name=a", "-c", "user.email=a@b"]
-    for args in (["init", "-b", "main"], ["commit", "--allow-empty", "-m", "start"]):
+    for args in (["init", "-b", "main"], ["commit", "--allow-empty", "-m", "start"], ["tag", "v1"]):
         subprocess.run(["git", *identity, *args], cwd=repository, check=True, capture_output=True)
     project = make_project(client, repository)
     updated(client, project["id"], parallel_sessions=True)
@@ -935,14 +935,14 @@ def test_a_retry_after_another_failure_verifies_the_new_work_with_every_round(
 
 
 @pytest.mark.parametrize("fixes", [True, False])
-def test_accepting_a_round_that_changed_other_branches_verifies_again(
+def test_accepting_a_round_that_moved_a_tag_verifies_again(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path, fixes: bool
 ) -> None:
     changes = {"remove": ["bad"]} if fixes else {"commit": {"one": "1"}}
     plays(
         codex,
         WORK,
-        part(gives(), branches=["elsewhere"], **changes),
+        part(gives(), tags=["v1"], **changes),
         part(gives(), remove=["bad"]),
     )
     run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
@@ -962,7 +962,7 @@ def test_accepting_a_round_that_changed_other_branches_verifies_again(
 def test_accepting_a_round_that_left_the_branch_still_failing_ends_the_rounds(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
-    plays(codex, WORK, part(gives(), branches=["elsewhere"]))
+    plays(codex, WORK, part(gives(), tags=["v1"]))
     run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
 
     assert accept(client, run) == 200
@@ -1023,12 +1023,12 @@ def test_a_codex_step_whose_sandbox_cannot_start_never_runs_codex(
 def test_work_verified_again_by_a_retry_is_still_in_the_pull_requests_description(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
-    # The command makes a branch, so no round follows, and the Retry verifies the work's Attempt
-    # again, with a new snapshot of the branches.
+    # The command moves a tag, so no round follows, and the Retry verifies the work's Attempt
+    # again, with a new snapshot of the tags.
     plays(codex, WORK)
-    text = flow("git branch x; ! test -f bad", required="outcome, summary").replace(
-        "        outcome:", "        summary: {type: string}\n        outcome:"
-    )
+    text = flow(
+        "if test -f bad; then git tag -f v1; false; fi", required="outcome, summary"
+    ).replace("        outcome:", "        summary: {type: string}\n        outcome:")
     run = run_flow(client, tmp_path, workflows, text)
     assert run["steps"][0]["failure_reason"] == "verify_failed", run
     commit_removal_of_bad(codex)

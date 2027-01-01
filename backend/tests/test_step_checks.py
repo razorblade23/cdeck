@@ -7,16 +7,16 @@ from pathlib import Path
 from cdeck.workflows import checks
 
 
-def test_a_moved_created_and_deleted_ref_are_each_reported_with_old_and_new() -> None:
+def test_a_moved_and_a_deleted_ref_are_each_reported_with_old_and_new() -> None:
     before = {"refs/heads/main": "a1", "refs/tags/v1": "t1", "refs/heads/old": "o1"}
-    after = {"refs/heads/main": "a2", "refs/tags/v1": "t1", "refs/tags/v2": "t2"}
+    after = {"refs/heads/main": "a2", "refs/tags/v1": "t3", "refs/tags/v2": "t2"}
 
     found = checks.ref_changes(before, after, own_branch=None)
 
     assert found == [
         {"ref": "refs/heads/main", "old": "a1", "new": "a2"},
         {"ref": "refs/heads/old", "old": "o1", "new": None},
-        {"ref": "refs/tags/v2", "old": None, "new": "t2"},
+        {"ref": "refs/tags/v1", "old": "t1", "new": "t3"},
     ]
 
 
@@ -27,20 +27,26 @@ def test_the_tasks_own_branch_may_move() -> None:
     assert checks.ref_changes(before, after, own_branch="cdeck/1-x") == []
 
 
-def test_a_new_branch_made_for_another_tasks_checkout_is_not_a_change() -> None:
+def test_a_new_ref_is_not_a_change_whatever_its_name() -> None:
     before = {"refs/heads/main": "m"}
-    after = {"refs/heads/main": "m", "refs/heads/cdeck/7-fix-it": "a", "refs/heads/cdeck/x": "b"}
+    after = before | {"refs/heads/cdeck/7-fix-it": "a", "refs/heads/x": "b", "refs/tags/v1": "c"}
 
-    found = checks.ref_changes(before, after, own_branch=None)
-
-    assert [c["ref"] for c in found] == ["refs/heads/cdeck/x"]
+    assert checks.ref_changes(before, after, own_branch=None) == []
 
 
-def test_another_tasks_branch_that_moved_or_went_is_still_a_change() -> None:
-    before = {"refs/heads/cdeck/7-fix-it": "a", "refs/heads/cdeck/8-x": "b"}
-    after = {"refs/heads/cdeck/7-fix-it": "c"}
+def test_only_branches_are_asked_whether_their_change_passes() -> None:
+    before = {"refs/heads/a": "a1", "refs/heads/b/c": "b1", "refs/tags/v1": "t1"}
+    after = {"refs/heads/a": "a2"}
+    asked = []
 
-    assert len(checks.ref_changes(before, after, own_branch=None)) == 2
+    def passes(branch: str, old: str, new: str | None) -> bool:
+        asked.append((branch, old, new))
+        return branch == "a"
+
+    found = checks.ref_changes(before, after, None, passes)
+
+    assert asked == [("a", "a1", "a2"), ("b/c", "b1", None)]
+    assert [c["ref"] for c in found] == ["refs/heads/b/c", "refs/tags/v1"]
 
 
 def test_a_tag_of_the_same_name_as_the_own_branch_is_still_watched() -> None:

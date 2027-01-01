@@ -672,7 +672,7 @@ What happens in a Run:
   The step fails with `combine_conflict`, naming those files and saying that only you can resolve them, in a Session, and the branch goes back to before the step.
   Changes to such files that merge cleanly go through.
 - **Other Tasks' steps.**
-  The branch check after another Task's file-changing step leaves out the moves of this branch that cdeck made itself, a put-back included, whether the Combine step has ended or is still going on; a rewrite cdeck did not make still counts (see [the checks after a step](#agent-steps)).
+  The branch check after another Task's file-changing step leaves out the moves of this branch that cdeck made itself, a put-back included, whether the Combine step has ended or is still going on; any other move is judged as usual (see [the checks after a step](#agent-steps)).
 
 - **Retry.**
   It carries out the whole step again, from the branch as it is.
@@ -1551,13 +1551,17 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   Those files are the repository's `info/exclude` and every `.gitignore` except those in a folder that the rules of the folders above it ignore (a `.gitignore` that ignores itself counts, a file that can't be read counts as its own state).
   An Attempt made before cdeck kept the rules is checked in full.
   If git can't be read the Step fails as `checks_unavailable`.
-  A new branch is not a change if it is [named as cdeck names a Worktree's](../worktrees.md#where-worktrees-and-branches-are-made), or as one that keeps a commit of a deleted Worktree ([ADR-0008](../adr/0008-cdeck-owns-one-worktree-per-task.md)): another Task may get one meanwhile.
-  A branch is not a change if it is the `worktree_branch` of another Task in the same Project that was busy during the Attempt and the move only added commits, that is, the old tip is in the new branch (ADR-0035).
-  The moves of a branch that a Combine step made itself, a put-back included, are no change either, and commits added between them count only where its Task was busy (ADR-0038).
+  Of the branches and tags other than the Task's own branch, a change fails the Step as `refs_changed` only where work could be lost or the step's own commits landed elsewhere ([ADR-0035](../adr/0035-agent-steps-run-in-parallel-and-conflicts-are-shown-not-prevented.md#amendment-the-branch-check-looks-for-lost-work)):
+  - **Passes:** a new branch or tag; a branch that only gained commits, whoever owns it; a deleted branch whose commit is still on a local branch.
+  - **Passes if busy:** a rewritten branch (the new tip doesn't contain the old) that is the `worktree_branch` of another Task in the same Project that was busy during the Attempt.
+  - **Fails:** any other rewritten branch, the default branch included; a deleted branch whose commit is on no local branch; a moved or deleted tag.
+  - **Fails, whatever the above says:** an existing branch that gained commits the step added to the Task's branch, in this Attempt or an earlier one, and that were on no branch before, unless those are on the default branch of `origin` as the repository has it noted (`refs/remotes/origin/HEAD`; `origin` is not asked).
+  - The moves of a branch that a Combine step made itself, a put-back included, pass (ADR-0038), and the moves between and after them are judged by these rules.
+  - What git can't answer counts as a failure. Only the changes that fail the Step are listed on it; the others are shown nowhere.
+
   A Task was busy if an Attempt of it overlapped this one in time, a Combine step of it was carried out in that time, or it had a live Session or a cancelled step still stopping as this Attempt began or as it ended.
   cdeck keeps no history of Sessions, so the ids of the Project's other Tasks with a live Session or a stopping step are stored on each checked Attempt as it begins (an older Attempt knows none).
   If live Sessions can't be read, none are known, and that never fails the Step.
-  Still a change: a deleted or rewritten (not fast-forward) branch, a tag, the default branch, any branch that is not a Task's, the branch of a Task that was idle, and any move whose containment git can't tell.
   Accept is unchanged.
 - **A step's private directory (ADR-0019).**
   The supervisor makes a temporary directory for each Attempt, `cdeck-step-*` in the system temporary directory (normally `/tmp`), and writes its path in the Attempt's `status.json` as `temporary_directory` before anything else is set up.

@@ -494,7 +494,7 @@ def test_another_branch_that_changed_fails_the_step_and_accept_is_offered(
     parent.conflict(1, "a.txt")
     parent.settled("running")
     until(lambda: (client.app.state.runs.look(), parent.calls())[1])
-    git.make_tag(tmp_path, "v1")
+    git.move_tag(tmp_path)
     carry_on.touch()
 
     combine = parent.failed()

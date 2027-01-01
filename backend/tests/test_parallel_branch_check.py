@@ -1,5 +1,5 @@
-"""The branch check after a step that changes files leaves out commits another Task made on its
-own branch while it was busy, and nothing else (ADR-0035, ADR-0013).
+"""The branch check after a step that changes files, where others work in the repository meanwhile:
+what passes and fails as a Run meets it (ADR-0035). The rule itself is in `test_branch_check.py`.
 """
 
 from collections.abc import Callable
@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import stand_in_claude
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished
+from run_helpers import dispatched, finished, retry_run
 from sqlmodel import Session, col, select
 from test_file_changing_steps import BUILD, script, wait_until_called
 from test_post_step_checks import failed_step, run_with_change
@@ -52,6 +53,10 @@ def commit_on(git: FakeGit, other: dict) -> None:
     git.commit(Path(other["worktree_path"]))
 
 
+def rewrite(git: FakeGit, other: dict) -> None:
+    git.rewrite_branch(*git.worktrees[Path(other["worktree_path"]).resolve()])
+
+
 def build_while(
     client: TestClient,
     project: dict,
@@ -63,7 +68,7 @@ def build_while(
     return run_with_change(client, "build", task, claude, tmp_path, change)
 
 
-def test_two_parallel_steps_that_both_commit_both_complete(
+def test_two_parallel_steps_that_both_commit_both_complete_though_the_default_branch_moves(
     client: TestClient, git: FakeGit, parallel: dict, claude: Path, tmp_path: Path
 ) -> None:
     first = make_task(client, parallel["id"], "first")
@@ -76,13 +81,14 @@ def test_two_parallel_steps_that_both_commit_both_complete(
 
     commit_on(git, task_of(client, first["id"]))
     commit_on(git, task_of(client, second["id"]))
+    git.commit(tmp_path / "repository")  # the default branch, as a pull moves it
     gate.touch()
 
     assert finished(client, one["id"])["state"] == "completed"
     assert finished(client, two["id"])["state"] == "completed"
 
 
-def test_commits_on_the_branch_of_a_task_whose_session_was_live_at_the_start_pass(
+def test_a_rewrite_of_the_branch_of_a_task_whose_session_was_live_at_the_start_passes(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -94,16 +100,16 @@ def test_commits_on_the_branch_of_a_task_whose_session_was_live_at_the_start_pas
     started(client, other["id"])  # live as the step begins
     other = task_of(client, other["id"])
 
-    def commit_then_end() -> None:
-        commit_on(git, other)
+    def rewrite_then_end() -> None:
+        rewrite(git, other)
         session_host.end(other["id"])  # and gone as it ends
 
-    run = build_while(client, parallel, claude, tmp_path, commit_then_end)
+    run = build_while(client, parallel, claude, tmp_path, rewrite_then_end)
 
     assert run["state"] == "completed"
 
 
-def test_commits_on_the_branch_of_a_task_whose_session_was_live_at_the_end_pass(
+def test_a_rewrite_of_the_branch_of_a_task_whose_session_was_live_at_the_end_passes(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -113,16 +119,16 @@ def test_commits_on_the_branch_of_a_task_whose_session_was_live_at_the_end_pass(
 ) -> None:
     other = idle_with_branch(client, session_host, parallel)
 
-    def begin_and_commit() -> None:
+    def begin_and_rewrite() -> None:
         started(client, other["id"])  # not live as the step begins, live as it ends
-        commit_on(git, other)
+        rewrite(git, other)
 
-    run = build_while(client, parallel, claude, tmp_path, begin_and_commit)
+    run = build_while(client, parallel, claude, tmp_path, begin_and_rewrite)
 
     assert run["state"] == "completed"
 
 
-def test_commits_of_a_task_whose_session_began_and_ended_in_the_step_still_fail_it(
+def test_a_rewrite_of_a_task_whose_session_began_and_ended_in_the_step_fails_it(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -134,7 +140,7 @@ def test_commits_of_a_task_whose_session_began_and_ended_in_the_step_still_fail_
 
     def come_and_go() -> None:
         started(client, other["id"])
-        commit_on(git, other)
+        rewrite(git, other)
         session_host.end(other["id"])
 
     run = build_while(client, parallel, claude, tmp_path, come_and_go)
@@ -152,11 +158,11 @@ def test_a_session_that_cannot_be_read_at_the_end_tells_of_none_and_never_fails_
 ) -> None:
     other = idle_with_branch(client, session_host, parallel)
 
-    def commit_then_lose_sight() -> None:
-        commit_on(git, other)
+    def rewrite_then_lose_sight() -> None:
+        rewrite(git, other)
         session_host.listing_failure = "tmux is gone"
 
-    run = build_while(client, parallel, claude, tmp_path, commit_then_lose_sight)
+    run = build_while(client, parallel, claude, tmp_path, rewrite_then_lose_sight)
 
     assert failed_step(run)["failure_reason"] == "refs_changed"  # not checks_unavailable
 
@@ -173,16 +179,16 @@ def test_a_session_seen_at_the_start_still_counts_when_none_can_be_read_at_the_e
     started(client, other["id"])
     other = task_of(client, other["id"])
 
-    def commit_then_lose_sight() -> None:
-        commit_on(git, other)
+    def rewrite_then_lose_sight() -> None:
+        rewrite(git, other)
         session_host.listing_failure = "tmux is gone"
 
-    run = build_while(client, parallel, claude, tmp_path, commit_then_lose_sight)
+    run = build_while(client, parallel, claude, tmp_path, rewrite_then_lose_sight)
 
     assert run["state"] == "completed"
 
 
-def test_a_task_that_was_idle_the_whole_time_fails_the_step(
+def test_a_rewritten_branch_of_a_task_that_was_idle_the_whole_time_fails_the_step(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -192,7 +198,7 @@ def test_a_task_that_was_idle_the_whole_time_fails_the_step(
 ) -> None:
     other = idle_with_branch(client, session_host, parallel)
 
-    run = build_while(client, parallel, claude, tmp_path, lambda: commit_on(git, other))
+    run = build_while(client, parallel, claude, tmp_path, lambda: rewrite(git, other))
 
     step = failed_step(run)
     assert step["failure_reason"] == "refs_changed"
@@ -206,7 +212,7 @@ def busy_other(client: TestClient, host: FakeSessionHost, project: dict) -> dict
     return task_of(client, other["id"])
 
 
-def test_a_busy_tasks_branch_that_was_rewritten_fails_the_step(
+def test_a_busy_tasks_branch_that_was_deleted_with_its_work_fails_the_step(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -215,25 +221,7 @@ def test_a_busy_tasks_branch_that_was_rewritten_fails_the_step(
     tmp_path: Path,
 ) -> None:
     other = busy_other(client, session_host, parallel)
-    root = (tmp_path / "repository").resolve()
-
-    def rewrite() -> None:
-        git.branches[root, other["worktree_branch"]] = git._new_commit()  # no old tip in it
-
-    run = build_while(client, parallel, claude, tmp_path, rewrite)
-
-    assert failed_step(run)["failure_reason"] == "refs_changed"
-
-
-def test_a_busy_tasks_branch_that_was_deleted_fails_the_step(
-    client: TestClient,
-    git: FakeGit,
-    session_host: FakeSessionHost,
-    parallel: dict,
-    claude: Path,
-    tmp_path: Path,
-) -> None:
-    other = busy_other(client, session_host, parallel)
+    commit_on(git, other)
     run = build_while(
         client,
         parallel,
@@ -245,7 +233,7 @@ def test_a_busy_tasks_branch_that_was_deleted_fails_the_step(
     assert failed_step(run)["failure_reason"] == "refs_changed"
 
 
-def test_tags_the_default_branch_and_other_branches_fail_the_step_though_a_task_is_busy(
+def test_only_the_changes_that_fail_the_step_are_listed(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -253,24 +241,47 @@ def test_tags_the_default_branch_and_other_branches_fail_the_step_though_a_task_
     claude: Path,
     tmp_path: Path,
 ) -> None:
-    busy_other(client, session_host, parallel)
+    other = idle_with_branch(client, session_host, parallel)
     repository = tmp_path / "repository"
-    git.make_branch(repository, "release")
+    git.make_branch(repository, "merged")
 
-    def move_them() -> None:
-        git.make_tag(repository, "v1")
+    def change_them() -> None:
         git.commit(repository)  # the default branch
-        git.branches[repository.resolve(), "release"] = git.head_of(repository)
+        commit_on(git, other)
+        git.make_branch(repository, "worktree-agent-1")
+        git.delete_branch(repository, "merged")
+        git.make_tag(repository, "v2")
+        git.move_tag(repository, "v1")
 
-    run = build_while(client, parallel, claude, tmp_path, move_them)
+    run = build_while(client, parallel, claude, tmp_path, change_them)
 
     step = failed_step(run)
-    assert step["failure_reason"] == "refs_changed"
-    assert {c["ref"] for c in step["ref_changes"]} >= {"refs/tags/v1", "refs/heads/release"}
-    assert len(step["ref_changes"]) == 3  # the default branch too
+    assert [c["ref"] for c in step["ref_changes"]] == ["refs/tags/v1"]
+    assert "v1" in step["failure_message"] and "main" not in step["failure_message"]
 
 
-def test_a_move_that_cannot_be_told_to_only_add_commits_counts_as_a_change(
+def test_the_steps_own_commit_on_the_default_branch_fails_the_step(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    parallel: dict,
+    claude: Path,
+    tmp_path: Path,
+) -> None:
+    task = make_task(client, parallel["id"], "mine")
+    repository = tmp_path / "repository"
+
+    def commit_and_merge() -> None:
+        worktree = Path(task_of(client, task["id"])["worktree_path"])
+        git.commit(worktree)
+        git.merge_into_default(repository, git.head_of(worktree))
+
+    run = run_with_change(client, "build", task, claude, tmp_path, commit_and_merge)
+
+    assert [c["ref"] for c in failed_step(run)["ref_changes"]] == ["refs/heads/main"]
+
+
+def test_a_move_git_cannot_look_into_counts_as_a_change_though_the_task_was_busy(
     client: TestClient,
     git: FakeGit,
     session_host: FakeSessionHost,
@@ -281,12 +292,12 @@ def test_a_move_that_cannot_be_told_to_only_add_commits_counts_as_a_change(
 ) -> None:
     other = busy_other(client, session_host, parallel)
 
-    def unreadable(*args: Any) -> bool:
+    def unreadable(*args: Any) -> set[str]:
         raise GitError("cannot read")
 
     def commit_unreadably() -> None:
-        commit_on(git, other)
-        monkeypatch.setattr(git, "branch_contains", unreadable)
+        rewrite(git, other)
+        monkeypatch.setattr(git, "commits_between", unreadable)
 
     run = build_while(client, parallel, claude, tmp_path, commit_unreadably)
 
@@ -303,8 +314,8 @@ def test_a_combine_step_of_the_task_during_the_step_makes_it_busy(
 ) -> None:
     other = idle_with_branch(client, session_host, parallel)
 
-    def combine_and_commit() -> None:
-        commit_on(git, other)
+    def combine_and_rewrite() -> None:
+        rewrite(git, other)
         with Session(client.app.state.engine) as db:
             run = Run(
                 task_id=other["id"],
@@ -328,7 +339,7 @@ def test_a_combine_step_of_the_task_during_the_step_makes_it_busy(
             )
             db.commit()
 
-    run = build_while(client, parallel, claude, tmp_path, combine_and_commit)
+    run = build_while(client, parallel, claude, tmp_path, combine_and_rewrite)
 
     assert run["state"] == "completed"
 
@@ -343,8 +354,8 @@ def test_a_combine_step_of_the_task_before_the_step_does_not(
 ) -> None:
     other = idle_with_branch(client, session_host, parallel)
 
-    def old_combine_and_commit() -> None:
-        commit_on(git, other)
+    def old_combine_and_rewrite() -> None:
+        rewrite(git, other)
         with Session(client.app.state.engine) as db:
             run = Run(
                 task_id=other["id"],
@@ -368,7 +379,7 @@ def test_a_combine_step_of_the_task_before_the_step_does_not(
             )
             db.commit()
 
-    run = build_while(client, parallel, claude, tmp_path, old_combine_and_commit)
+    run = build_while(client, parallel, claude, tmp_path, old_combine_and_rewrite)
 
     assert failed_step(run)["failure_reason"] == "refs_changed"
 
@@ -384,7 +395,7 @@ def test_an_attempt_made_before_the_busy_tasks_were_kept_knows_none(
     other = busy_other(client, session_host, parallel)
 
     def forget_then_end() -> None:
-        commit_on(git, other)
+        rewrite(git, other)
         with Session(client.app.state.engine) as db:
             for attempt in db.exec(select(Attempt).where(col(Attempt.state) == "running")):
                 assert attempt.busy_tasks_before == [other["id"]]
@@ -424,7 +435,7 @@ def test_a_stopping_step_of_the_task_at_the_start_makes_it_busy(
     monkeypatch.setattr(occupancy, "is_stopping", lambda agent: True)
     client.app.state.runs._agent_step_limit = 2  # the stopping step takes a place
 
-    run = build_while(client, parallel, claude, tmp_path, lambda: commit_on(git, other))
+    run = build_while(client, parallel, claude, tmp_path, lambda: rewrite(git, other))
 
     assert run["state"] == "completed"
 
@@ -460,6 +471,32 @@ def record_move(client: TestClient, other: dict, old: str, new: str) -> None:
             )
         )
         db.commit()
+
+
+def test_a_commit_of_the_steps_first_attempt_on_the_default_branch_fails_its_retry(
+    client: TestClient, git: FakeGit, parallel: dict, claude: Path, tmp_path: Path
+) -> None:
+    task = make_task(client, parallel["id"], "mine")
+    repository = tmp_path / "repository"
+
+    def commit_and_move_a_tag() -> None:
+        git.commit(Path(task_of(client, task["id"])["worktree_path"]))
+        git.move_tag(repository)
+
+    run = run_with_change(client, "build", task, claude, tmp_path, commit_and_move_a_tag)
+    assert failed_step(run)["failure_reason"] == "refs_changed"
+    (tmp_path / "gate").unlink()
+    gate = script(claude, tmp_path, held=True)
+    calls = len(stand_in_claude.calls(claude))
+    assert retry_run(client, run["id"]).status_code == 200
+    wait_until_called(claude, calls + 1)
+
+    worktree = Path(task_of(client, task["id"])["worktree_path"])
+    git.merge_into_default(repository, git.head_of(worktree))
+    gate.touch()
+
+    again = finished(client, run["id"])
+    assert [c["ref"] for c in failed_step(again)["ref_changes"]] == ["refs/heads/main"]
 
 
 @pytest.mark.parametrize("moved_by", ["cdeck", "someone"])

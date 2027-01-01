@@ -478,7 +478,7 @@ def fix_that_changes_a_tag(scene: Scene, clock: Clock, claude: Path, tmp_path: P
         scene.client.app.state.runs.look()  # which starts the round's Attempt
         assert time.monotonic() < deadline, "the Attempt did not start"
         time.sleep(0.02)
-    scene.git.make_tag(tmp_path / "repository", "v1")
+    scene.git.move_tag(tmp_path / "repository")
     gate.touch()
     done = ended(scene.client, scene.run["id"])
     scene.git.agent_commits = False

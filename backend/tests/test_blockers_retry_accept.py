@@ -119,7 +119,7 @@ def fail_on_refs(clash: Clash, path: str = "a.txt") -> dict:
     until(lambda: (runs.look(), clash.path)[1])  # once its Worktree is made
     file = Path(clash.path) / path
     until(lambda: (runs.look(), file.exists() and file.read_text() == "merged\n")[1])
-    clash.git.make_tag(clash.tmp_path, "v1")
+    clash.git.move_tag(clash.tmp_path)
     (clash.tmp_path / f"on-{path}").touch()
     failed = settle(clash.client, clash.last["id"], "failed")
     step = blockers_step(failed)
@@ -215,7 +215,7 @@ def test_accept_of_a_child_runs_own_step_still_works_once_its_parent_ended(
         )
 
     until(building)
-    clash.git.make_tag(clash.tmp_path, "v1")
+    clash.git.move_tag(clash.tmp_path)
     held.touch()
     failed = settle(client, clash.last["id"], "failed")
     build = step_of(failed, "build")

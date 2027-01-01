@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from sqlmodel import Session
 
     from cdeck.board.models import Task
-    from cdeck.git import Git
     from cdeck.workflows import stacking
     from cdeck.workflows.models import Attempt, Run
     from cdeck.workflows.run_context import AgentSteps, Look, RunContext
@@ -414,26 +413,21 @@ def put_back_awaiting(ctx: "RunContext", db: "Session") -> list[int]:
 
 
 def tolerates_own_moves(
-    git: "Git",
-    directory: str,
     db: "Session",
     project_id: int,
     branch_name: str,
     old: str,
     new: str,
     since: "datetime",
-    is_busy: "Callable[[], bool]",
-) -> bool | None:
+    passes: "Callable[[str, str], bool]",
+) -> bool:
     """Whether the branch of another Task, which went from `old` to `new` while a step of this Task
-    ran since `since`, was moved only by the merging steps (ADR-0038), put-backs included, and by
-    commits added to it. None if cdeck made no move of it then, which leaves the question to the
-    ordinary check.
+    ran since `since`, was moved by the merging steps (ADR-0038), put-backs included, and otherwise
+    only in ways that `passes(old, new)` lets through. False if cdeck made no move of it then.
     """
     from cdeck.workflows.branch_merging import branch
 
-    return branch.tolerates_own_moves(
-        git, directory, db, project_id, branch_name, old, new, since, is_busy
-    )
+    return branch.tolerates_own_moves(db, project_id, branch_name, old, new, since, passes)
 
 
 def task_deleted_or_done(step: "Step", *, deleted: bool, done_at_gate: bool) -> None:

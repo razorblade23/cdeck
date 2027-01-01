@@ -79,7 +79,7 @@ def real(tmp_path: Path) -> World:
 
 def test_refs_name_every_branch_and_tag_with_its_commit(world: World) -> None:
     world.repositories.make_branch(world.repository, "topic")
-    world.repositories.make_tag(world.repository, "v1")
+    world.repositories.make_tag(world.repository, "v1")  # which the fake begins with
     head = world.repositories.head_of(world.repository)
 
     assert world.adapter.refs(str(world.repository)) == {
@@ -92,6 +92,47 @@ def test_refs_name_every_branch_and_tag_with_its_commit(world: World) -> None:
 def test_refs_of_a_directory_in_no_repository_are_refused(world: World) -> None:
     with pytest.raises(GitError):
         world.adapter.refs(str(world.root))
+
+
+def test_a_commit_is_on_a_branch_for_as_long_as_a_branch_holds_it(world: World) -> None:
+    repository = str(world.repository)
+    world.repositories.commit(world.repository)
+    made = world.adapter.add_worktree(repository, "topic")
+    shared = world.repositories.head_of(world.repository)
+    world.repositories.commit(Path(made.path))
+    own = world.repositories.head_of(Path(made.path))
+    assert world.adapter.is_on_a_branch(repository, own)
+
+    world.repositories.delete_branch(world.repository, "topic")
+
+    assert not world.adapter.is_on_a_branch(repository, own)
+    assert world.adapter.is_on_a_branch(repository, shared)
+
+
+def test_a_commit_the_repository_lacks_is_not_told_to_be_on_no_branch(real: World) -> None:
+    with pytest.raises(GitError):
+        real.adapter.is_on_a_branch(str(real.repository), "1" * 40)
+
+
+def test_without_an_origin_its_default_branch_is_not_known(world: World) -> None:
+    assert world.adapter.known_origin_default(str(world.repository)) is None
+
+
+def test_the_default_branch_of_origin_is_known_as_noted_without_asking_it(
+    real: World, tmp_path: Path
+) -> None:
+    origin, repository = tmp_path / "origin.git", str(real.repository)
+    git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=trunk", str(origin))
+    git(real.repository, "remote", "add", "origin", str(origin))
+    git(real.repository, "push", "--quiet", "origin", "main:trunk")
+    git(real.repository, "remote", "set-head", "origin", "trunk")
+    pushed = real.repositories.head_of(real.repository)
+    real.repositories.commit(real.repository)
+    shutil.rmtree(origin)
+
+    assert real.adapter.known_origin_default(repository) == pushed
+    git(real.repository, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    assert real.adapter.known_origin_default(repository) is None
 
 
 def test_a_checkout_and_a_folder_in_it_are_in_a_repository(world: World) -> None:

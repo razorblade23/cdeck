@@ -338,7 +338,7 @@ Not every model has every level. Claude Code then uses the next lower one. Codex
 
 **Retry** starts the Step again in a new conversation, and lets you raise its limits first. Earlier Steps are not repeated. See [When a Run fails](/cdeck/workflows/failed-run/).
 
-A Step also fails if a branch or tag that isn't the Task's changed while it ran. Commits that another Task's Agent made on its own branch meanwhile don't count. If the change was yours, press **Accept these changes and carry on**.
+A Step also fails if [work on another branch was lost](/cdeck/workflows/failed-run/#accept-changed-branches) while it ran, a tag moved, or its own commits landed on another branch. New commits on other branches, from a `git pull` or another Agent, don't fail it. If the change was yours, press **Accept these changes and carry on**.
 
 ## Example: build, then review
 

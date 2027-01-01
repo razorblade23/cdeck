@@ -5,7 +5,6 @@ step's directory. A snapshot is taken as the step starts and another when it has
 
 import hashlib
 import os
-import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,19 +14,12 @@ from typing import TypedDict
 CONFIGURATION_FILES = (".mcp.json",)
 CONFIGURATION_DIRECTORIES = (".claude", ".codex", ".agents")
 
-
-# The branches cdeck makes: for a Task's Worktree (`branch_name` in `board/worktrees.py`; a hyphen
-# follows the number where git adds one or can't have the slash), and to keep a commit of a deleted
-# Worktree (`RESCUE_PREFIX` in `git.py`), named after its directory. One made for another Task while
-# a step runs is not the step's doing, so a new one is not a change.
-WORKTREE_BRANCH = re.compile(r"refs/heads/(T-\d+([/-]|$)|cdeck/(T-)?\d+(-|$))")
-
 HEADS = "refs/heads/"
 
 
 class RefChange(TypedDict):
     ref: str  # as git names it, `refs/heads/...` or `refs/tags/...`
-    old: str | None  # None: it did not exist
+    old: str | None  # None: it did not exist, which only Steps of earlier versions have
     new: str | None  # None: it is gone
 
 
@@ -35,26 +27,23 @@ def ref_changes(
     before: dict[str, str],
     after: dict[str, str],
     own_branch: str | None,
-    tolerates: Callable[[str, str], bool] | None = None,
+    passes: Callable[[str, str, str | None], bool] | None = None,
 ) -> list[RefChange]:
-    """The refs that differ, by name, leaving out the Task's own branch, which a step is there to
-    change. `tolerates(branch, old)` says whether a branch (by its short name) that moved from
-    `old` to another commit is another Task's parallel work, which is no change (ADR-0035); it is
-    asked only of a branch that exists both before and after.
+    """The refs whose change fails the step, by name. Left out are the Task's own branch, which a
+    step is there to change, every new ref, as nothing is lost by one, and each branch for which
+    `passes(branch, old, new)` says so (ADR-0035): it gets the branch's short name, and None as
+    `new` for one that is gone. A tag that moved or went is always a change.
     """
     own = f"{HEADS}{own_branch}" if own_branch else None
     return [
-        {"ref": ref, "old": before.get(ref), "new": after.get(ref)}
-        for ref in sorted(before.keys() | after.keys())
+        {"ref": ref, "old": old, "new": after.get(ref)}
+        for ref, old in sorted(before.items())
         if ref != own
-        and before.get(ref) != after.get(ref)
-        and not (ref not in before and WORKTREE_BRANCH.match(ref))
+        and after.get(ref) != old
         and not (
-            tolerates is not None
+            passes is not None
             and ref.startswith(HEADS)
-            and ref in before
-            and ref in after
-            and tolerates(ref.removeprefix(HEADS), before[ref])
+            and passes(ref.removeprefix(HEADS), old, after.get(ref))
         )
     ]
 

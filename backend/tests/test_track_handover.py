@@ -397,7 +397,7 @@ def test_accept_applies_the_assessment_the_kept_output_gives(
     )
     run = dispatched(client, task["id"], "triage")
     wait_until_called(claude)
-    git.make_tag(tmp_path / "repository", "v1")
+    git.move_tag(tmp_path / "repository")
     gate.touch()
     run = finished(client, run["id"])
     assert failed_step(run)["failure_reason"] == "refs_changed"

@@ -11,7 +11,7 @@ import signal
 import subprocess
 import tempfile
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import IO, Literal, Protocol
 from urllib.parse import urlsplit
@@ -228,6 +228,12 @@ class Git(Protocol):
         """
         ...
 
+    def is_on_a_branch(self, directory: str, commit: str) -> bool:
+        """Whether any local branch contains the commit. Raises GitError if git can't tell, as for
+        a commit the repository lacks.
+        """
+        ...
+
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         """Whether the commit is `tip` or in its history. False for a commit the repository
         lacks.
@@ -237,6 +243,13 @@ class Git(Protocol):
     def commits_between(self, directory: str, old: str, new: str) -> set[str]:
         """The commits in the history of `new`, itself included, that are not in that of `old`.
         Raises GitError if they can't be read.
+        """
+        ...
+
+    def commits_beyond(self, directory: str, new: str, known: Collection[str]) -> set[str]:
+        """The commits in the history of `new`, itself included, that are in that of none of
+        `known`, of which one the repository lacks is passed over. Raises GitError if they can't
+        be read.
         """
         ...
 
@@ -263,6 +276,12 @@ class Git(Protocol):
         """Whether the commit is on the default branch of `origin`, as of the default branch the
         repository knows (nothing is fetched). False for a commit the repository lacks, and where
         that branch can't be found out.
+        """
+        ...
+
+    def known_origin_default(self, directory: str) -> str | None:
+        """The commit of the default branch of `origin`, as the repository has both noted: `origin`
+        is not asked. None if there is no `origin`, or none of its branches is noted as that.
         """
         ...
 
@@ -730,6 +749,10 @@ class GitCli:
     def commits_between(self, directory: str, old: str, new: str) -> set[str]:
         return set(_query(directory, "rev-list", f"{old}..{new}").split())
 
+    def commits_beyond(self, directory: str, new: str, known: Collection[str]) -> set[str]:
+        listed = _query(directory, "rev-list", "--ignore-missing", new, "--not", *known)
+        return set(listed.split())
+
     def commits_since(self, directory: str, old: str, new: str) -> list[tuple[str, str]]:
         listed = _query(
             directory, "log", "--first-parent", "--reverse", "--format=%H %s", f"{old}..{new}"
@@ -759,6 +782,17 @@ class GitCli:
         except GitError:
             return False
         return bool(listed.strip())
+
+    def is_on_a_branch(self, directory: str, commit: str) -> bool:
+        return not _is_on_no_branch(directory, commit, QUERY_TIMEOUT_SECONDS)
+
+    def known_origin_default(self, directory: str) -> str | None:
+        if not self._has_origin(directory):
+            return None  # what a removed remote left behind says nothing
+        try:
+            return _commit(directory, f"refs/remotes/{REMOTE}/HEAD")
+        except GitError:
+            return None
 
     def default_branch_holds(self, directory: str, commit: str) -> bool:
         try:

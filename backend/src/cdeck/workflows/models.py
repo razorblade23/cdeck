@@ -374,8 +374,8 @@ class Attempt(SQLModel, table=True):
     )
     # Of a step that changes files, as it began: the ids of the other Tasks of the Project with a
     # live Session or a step still stopping (ADR-0035), as cdeck keeps no history of Sessions. The
-    # branch check leaves out a move of the branch of a Task that was busy. None for an Attempt
-    # made before, where none are known.
+    # branch check lets the branch of a Task that was busy be rewritten. None for an Attempt made
+    # before, where none are known.
     busy_tasks_before: list[int] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
