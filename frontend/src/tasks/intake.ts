@@ -3,6 +3,7 @@
  * whether the text you would take a Task on by is the one on screen.
  */
 
+import type { QueryClient } from '@tanstack/react-query'
 import { taskNumber } from './taskNumber.ts'
 import type { Task } from './api'
 // The `.ts` extension lets node's test runner load this file.
@@ -152,6 +153,30 @@ export function takeOnLine(task: Pick<Task, 'take_on'>): { waiting: boolean; tex
     return { waiting: true, text: `Taking on…${along}` }
   }
   return { waiting: false, text: `Not taken on: ${take.message}` }
+}
+
+type TakeOnState = NonNullable<Task['take_on']>
+
+/** `task` with the mark, if it is the Task pressed and still in Intake. */
+const marked = <T extends Pick<Task, 'id' | 'column'>>(task: T, id: number, take_on: TakeOnState) =>
+  task.id === id && task.column === 'intake' ? { ...task, take_on } : task
+
+/**
+ * Marks the Task with what an accepted press of Take on answered, in every Board and Task read so
+ * far. A reading under way began before that answer, so it is dropped, and can't take the mark off.
+ * Then all of it is read again, which decides, and is not waited for.
+ */
+export async function markTakeOn(queryClient: QueryClient, taskId: number, take_on: TakeOnState) {
+  const boards = { queryKey: ['board'] } // under which the Tasks read by themselves are too
+  await queryClient.cancelQueries(boards)
+  queryClient.setQueriesData<Partial<Task> & { intake?: Task[] }>(boards, (data) => {
+    if (!data) return data
+    if (data.intake) {
+      return { ...data, intake: data.intake.map((task) => marked(task, taskId, take_on)) }
+    }
+    return marked(data as Task, taskId, take_on)
+  })
+  void queryClient.invalidateQueries(boards)
 }
 
 /**

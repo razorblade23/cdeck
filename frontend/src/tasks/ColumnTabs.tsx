@@ -52,6 +52,7 @@ export function ColumnTabs(props: {
                 key={tab.name}
                 type="button"
                 aria-pressed={selected}
+                data-tab={tab.name}
                 onClick={() => props.onSelect(tab.name)}
                 className="column-tab"
                 style={{

@@ -5,7 +5,7 @@ import type { components } from '../api/schema'
 import { useProjects } from '../projects/api'
 import { SHEET_KEY, useAllWorkflows } from '../workflows/api'
 import { useComments, useNotes, type Task } from './api'
-import { intakeHolder, readState, sameText, textKey } from './intake'
+import { intakeHolder, markTakeOn, readState, sameText, textKey } from './intake'
 
 export type TakeOnSheet = components['schemas']['TakeOnSheetRead']
 type Accepted = components['schemas']['TakeOnRead']
@@ -91,8 +91,9 @@ export function useTakeOn(task: Task) {
   const takeOn = useMutation({
     mutationFn: (vars: { approved: TakeOnSheet['approved']; triage: boolean }) =>
       apiPost<Accepted>(`/tasks/${task.id}/take-on`, vars),
-    // The Task says from here on where it stands. Not waited for: the panel is to close at once.
-    onSuccess: () => void refetch(),
+    // The Task says from here on where it stands, by this answer until it is read again. That
+    // reading is not waited for: the panel is to close at once.
+    onSuccess: (accepted) => markTakeOn(queryClient, task.id, accepted.take_on),
     // Refused: show what there is now.
     onError: () => {
       void comments.refetch()

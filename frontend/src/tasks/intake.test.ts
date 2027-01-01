@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import type { Task } from './api'
 import {
   emptiedIntake,
@@ -7,6 +8,7 @@ import {
   intakeButtons,
   intakeCards,
   intakeHolder,
+  markTakeOn,
   readState,
   sameText,
   takeOnLine,
@@ -168,4 +170,88 @@ test('an open Intake folds once it is emptied, not while the board is still bein
   assert.equal(emptiedIntake({ ...read, isPlaceholderData: true }), false)
   // A board kept from an earlier visit, being read again, as when the Desk has just asked for it.
   assert.equal(emptiedIntake({ ...read, isFetching: true }), false)
+})
+
+// The mark of a Take on, set from the answer of the press, before the Board is read again.
+
+const BOARD = ['board', 1]
+const OPENED = ['board', 'task', 1]
+const TAKING_ON = { state: 'taking_on' } as const
+const board = (...intake: Task[]) => ({ intake, next: [] as Task[] })
+const marks = (client: QueryClient) =>
+  client.getQueryData<ReturnType<typeof board>>(BOARD)!.intake.map((one) => takeOnLine(one)?.text)
+
+/** A reading under way: `answer` says what it found. */
+function reading<T>(client: QueryClient, queryKey: unknown[]) {
+  let answer!: (data: T) => void
+  const done = client
+    .fetchQuery({ queryKey, queryFn: () => new Promise<T>((resolve) => (answer = resolve)) })
+    .catch(() => {}) // dropped
+  return { answer: (data: T) => (answer(data), done) }
+}
+
+test('an accepted press marks the Card and the opened Task from its answer', async () => {
+  const client = new QueryClient()
+  client.setQueryData(BOARD, board(task(1), task(2)))
+  client.setQueryData(OPENED, task(1))
+  client.setQueryData(['board', 'notes', 1], [{ id: 1, text: 'A Note' }])
+
+  await markTakeOn(client, 1, TAKING_ON)
+
+  assert.deepEqual(marks(client), ['Taking on…', undefined])
+  assert.deepEqual(client.getQueryData<Task>(OPENED)!.take_on, TAKING_ON)
+  assert.deepEqual(client.getQueryData(['board', 'notes', 1]), [{ id: 1, text: 'A Note' }])
+})
+
+test('the Board on screen is read again, and the press does not wait for it', async (t) => {
+  const client = new QueryClient()
+  t.after(() => client.clear())
+  client.setQueryData(BOARD, board(task(1)))
+  let readings = 0
+  const queryFn = () => {
+    readings++
+    return new Promise<never>(() => {}) // slow: no answer comes
+  }
+  const onScreen = new QueryObserver(client, { queryKey: BOARD, queryFn, staleTime: Infinity })
+  t.after(onScreen.subscribe(() => {}))
+
+  await markTakeOn(client, 1, TAKING_ON)
+
+  assert.equal(readings, 1)
+  assert.deepEqual(marks(client), ['Taking on…'])
+})
+
+test('a Task that has left Intake already gets no mark', async () => {
+  const client = new QueryClient()
+  client.setQueryData(OPENED, task(1, { column: 'later' }))
+  await markTakeOn(client, 1, TAKING_ON)
+  assert.equal(client.getQueryData<Task>(OPENED)!.take_on, undefined)
+})
+
+test('a reading that began before the answer does not take the mark off', async () => {
+  const client = new QueryClient()
+  client.setQueryData(BOARD, board(task(1)))
+  client.setQueryData(OPENED, task(1))
+  const older = reading(client, BOARD)
+  const olderTask = reading(client, OPENED)
+
+  await markTakeOn(client, 1, TAKING_ON)
+  await older.answer(board(task(1)))
+  await olderTask.answer(task(1))
+
+  assert.deepEqual(marks(client), ['Taking on…'])
+  assert.deepEqual(client.getQueryData<Task>(OPENED)!.take_on, TAKING_ON)
+})
+
+test('a later reading decides, so that a Take on that has ended leaves no mark', async () => {
+  const client = new QueryClient()
+  client.setQueryData(BOARD, board(task(1)))
+  await markTakeOn(client, 1, TAKING_ON)
+
+  await reading<ReturnType<typeof board>>(client, BOARD).answer(board(task(1)))
+  assert.deepEqual(marks(client), [undefined])
+
+  await markTakeOn(client, 1, TAKING_ON)
+  await reading<ReturnType<typeof board>>(client, BOARD).answer(board())
+  assert.deepEqual(marks(client), [])
 })
