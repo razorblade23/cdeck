@@ -4,11 +4,12 @@ An Agent in a Session works with cdeck's Tasks through the `cdeck` command, whic
 
 ```
 cdeck task create TITLE [--body TEXT|-] [--label NAME]... [--parent T-40] [--blocked-by T-41]...
-cdeck task show T-42            # or '#42'
+cdeck task show T-42 [--notes LIST | --note NOTE]   # or '#42'
 cdeck task list [--column COLUMN]... [--label NAME]... [--parent T-40] [--ready]
 cdeck task edit T-42 [--title TEXT] [--body TEXT|-]
 cdeck task label T-42 [NAME]... [--remove NAME]...
-cdeck task note T-42 [TEXT|-]
+cdeck task note T-42 [TEXT|-] [--category CATEGORY] [--supersedes NOTE]...
+cdeck task mark NOTE [--category CATEGORY] [--superseded-by NOTE|TASK | --current]
 cdeck task move T-42 later|next
 cdeck task finish T-42 [--wontfix]
 cdeck task parent T-42 T-40     # or: cdeck task parent T-42 --remove
@@ -40,7 +41,7 @@ Every subcommand but the two `guide`s takes `--project NAME` and `--json`.
 
 - **edit** changes a Local Task's title and text (`--body -` reads standard input). A Linked Task's come from its Issue, so it is refused and says so.
 - **label** adds the Labels named and, with `--remove`, takes Labels off. Setting one of the five Triage labels takes any other off. An Agent's Label never begins a Run through a Trigger.
-- **note** adds a Note, with the text given or read from standard input. **show** prints the Task's Notes after its text, each with whether an Agent, cdeck or you wrote it.
+- **note** adds a Note, with the text given or read from standard input. **show** prints the Task's Notes after its text. See [Note Categories and Superseded Notes](#note-categories-and-superseded-notes).
 - **move** puts a Task that is in Later or Next at the bottom of Later or Next, and nothing else: Now and Done are not offered, and a Task that is in Now or in Done is not moved by an Agent.
 - **finish** moves the Task to Done; `--wontfix` also sets the `wontfix` Label. It is refused while another Session is live on the Task, and it never ends a Session. A Session may finish its own Task, and goes on running. A Task with open Child Tasks is refused, with the reason `children_open`: whether to finish them as `wontfix` is for you to say on the board, and an Agent may not. So is a Task with an unfinished Run, since finishing would cancel it (`agent_forbidden`, naming the Run); you may finish it. So is `--wontfix`, or finishing a Task that carries `wontfix`, while Runs wait in the Queue for it as a blocker, which would Cancel them (`agent_forbidden`, naming the Runs). A plain finish is never refused for the Runs waiting for the Task: they start only if it has no branch of its own or its work is merged, and otherwise wait until it is.
 
@@ -121,11 +122,30 @@ The command has to run without asking each time, and, in a sandbox, to reach cde
 - **Claude Code**: the allow rules `Bash(cdeck task *)`, `Bash(cdeck run *)`, `Bash(cdeck workflow *)` and `Bash(cdeck project *)`, in `.claude/settings.json` of the repository or in your own settings.
 - **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`, `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")`, `prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "project"], decision = "allow")`. Without them the sandbox blocks the command. They match `cdeck task`, `cdeck run`, `cdeck workflow` and `cdeck project` only, not the server.
 
+## Note Categories and Superseded Notes
+
+What they are, and what an Agent may not do with them, is in [Comments](comments.md#categories-and-superseded-notes). A Note is named by its number, which **show** prints; it is unique across Projects, so **mark** needs no Task.
+
+```
+cdeck task note T-42 --category brief --supersedes 241 -
+cdeck task show T-42                      # current Notes in full, Superseded ones as one line
+cdeck task show T-42 --notes spec,brief   # only these in full, the other current ones as one line
+cdeck task show T-42 --note 241           # one Note in full, also if Superseded
+cdeck task mark 241 --category spec       # `plain` takes the Category off
+cdeck task mark 241 --superseded-by 245   # or a Task: T-99
+cdeck task mark 241 --current             # takes the mark off
+```
+
+- **note** `--category` takes `spec`, `brief`, `decision`, `research`, `report` or `plain`. `--supersedes` may be repeated. If any of those Notes can't be marked, such as one of yours, the whole command is refused: no Note is added and nothing is marked. Adding a `spec` or `brief` while the Task has a current one, without `--supersedes`, succeeds, names the old Note and says how to mark it (on standard error with `--json`).
+- **show** heads each Note with its number, Category (none for a plain one), author and time. A Superseded one is that line and what superseded it. With `--notes`, a comma-separated list that may name `plain`, the current Notes of other Categories are one line each too, with their length. `--note` prints that one Note and nothing else of the Task.
+- With `--json`, each Note holds `category`, `superseded` and `supersedes`, and `--notes` keeps only the current Notes of the Categories listed.
+- **mark** changes a Category, a mark, or both in one request. `--superseded-by T-99` is read in the Note's own Project, unless `--project` names one.
+
 ## Export
 
 **export** writes Tasks as Markdown, so your specs and Notes can be read or moved without cdeck. `export T-42 --to DIR` writes one Task, `--with-children` also every Task below it, and `export --all --to DIR` the whole Project, Done included. `DIR` is made if it is missing. There is one file for each Task, named `T-42-<slug of the title>.md`.
 
-A file is YAML front matter, then the text, then the Notes, oldest first, each with who wrote it (you, an Agent or cdeck) and when. The front matter holds `number`, `title`, `column`, `labels` (each with `set_by`: you, an Agent, cdeck or the Issue it was copied from), `assessment` (`kind`, `effort` and `areas`, or null while untriaged), `track` (or null), `parent`, `blocked_by`, `issue` (its number and address, or null for a Local Task), `created_at` and `finished_at`. Titles and Labels are quoted, so any of them, with quotes, colons or line breaks, parses back as it was.
+A file is YAML front matter, then the text, then the Notes, oldest first, Superseded ones included, each headed with its number, Category (if it has one), who wrote it (you, an Agent or cdeck), when, and what superseded it. The front matter holds `number`, `title`, `column`, `labels` (each with `set_by`: you, an Agent, cdeck or the Issue it was copied from), `assessment` (`kind`, `effort` and `areas`, or null while untriaged), `track` (or null), `parent`, `blocked_by`, `issue` (its number and address, or null for a Local Task), `created_at` and `finished_at`. Titles and Labels are quoted, so any of them, with quotes, colons or line breaks, parses back as it was.
 
 It never overwrites a file it didn't write. Every file it writes has a line `# written by cdeck task export: T-42` in its front matter. A file of the same name without that line, one of another Task, or a symbolic link, is left alone and named on standard error, the other files are still written, and the exit code is 1. Writing again replaces cdeck's own file, and when the title changed, the earlier file of that Task under its old name (the same number in its marker and the same `created_at`, so that another Task with that number, as of another Project, is not taken for it) is removed, so the new one is not left beside it. A Linked Task's Comments are not exported: they live on GitHub.
 
@@ -155,7 +175,7 @@ Every request says it is an Agent's (`X-Cdeck-Author: agent`), even when you typ
 
 ## What the API refuses an Agent
 
-The refusal is the API's own, so it holds for any caller that sends the header, not only the command. An Agent is refused, with status 403, the reason `agent_forbidden` and a message beginning "An Agent may not", for: moving a Task into Now (by a move, creating a Task there, Start, Resume or New session), to Done by a plain move (it finishes instead) or creating one there, moving a Task that is in Now or in Done, finishing a Task that has an unfinished Run, stopping a Session, deleting a Task, setting or clearing an Assessment, attaching a file to a Task, writing a Handoff note, removing a Worktree, Linking, Publishing as an Issue, opening a Pull request, merging a Task, every way to Dispatch, retry or resume a Run, Run children and Run Next among them, extending a step's time limit, answering a Gate, accepting, cancelling or steering a Run, answering an Agent that is asking, Dismissing a note, editing or deleting a Note, taking a Task on or turning it down, taking an open Task an Agent made out of its Parent Task (unless it is in Intake), and all of Ideas, Project settings, renumbering, syncing, Workflow files, Starter skills, backends, the default Agent and model, notifications and pasting into a Terminal. A Task in Intake it may not move or Claim (409, `task_in_intake`), and a Task that is taken on, or has such a Task below it, in Done or not, it may not put under one there (`parent_in_intake`). It may create Tasks (not in Now or Done), which are in Intake unless made under a Task that is taken on, edit a Local Task's text, set parents and blockers, add and remove Labels (but not remove a blocker or add `wontfix` where that would start or Cancel a waiting Run), add Notes, Claim a Task for its own Session and release that Claim, move a Task between Later and Next, and finish (but not as `wontfix`, or a Task that carries it, where that would Cancel a waiting Run). A test walks every writing route and fails for one that neither allows nor refuses an Agent.
+The refusal is the API's own, so it holds for any caller that sends the header, not only the command. An Agent is refused, with status 403, the reason `agent_forbidden` and a message beginning "An Agent may not", for: moving a Task into Now (by a move, creating a Task there, Start, Resume or New session), to Done by a plain move (it finishes instead) or creating one there, moving a Task that is in Now or in Done, finishing a Task that has an unfinished Run, stopping a Session, deleting a Task, setting or clearing an Assessment, attaching a file to a Task, writing a Handoff note, removing a Worktree, Linking, Publishing as an Issue, opening a Pull request, merging a Task, every way to Dispatch, retry or resume a Run, Run children and Run Next among them, extending a step's time limit, answering a Gate, accepting, cancelling or steering a Run, answering an Agent that is asking, Dismissing a note, editing or deleting a Note, taking a Task on or turning it down, taking an open Task an Agent made out of its Parent Task (unless it is in Intake), and all of Ideas, Project settings, renumbering, syncing, Workflow files, Starter skills, backends, the default Agent and model, notifications and pasting into a Terminal. A Task in Intake it may not move or Claim (409, `task_in_intake`), and a Task that is taken on, or has such a Task below it, in Done or not, it may not put under one there (`parent_in_intake`). It may create Tasks (not in Now or Done), which are in Intake unless made under a Task that is taken on, edit a Local Task's text, set parents and blockers, add and remove Labels (but not remove a blocker or add `wontfix` where that would start or Cancel a waiting Run), add Notes, mark them and change their Categories (within [the rules](comments.md#categories-and-superseded-notes)), Claim a Task for its own Session and release that Claim, move a Task between Later and Next, and finish (but not as `wontfix`, or a Task that carries it, where that would Cancel a waiting Run). A test walks every writing route and fails for one that neither allows nor refuses an Agent.
 
 ## Output and errors
 

@@ -20,6 +20,9 @@ const note = (
   text: `note ${id}`,
   created_at,
   edited_at: null,
+  category: null,
+  superseded: null,
+  supersedes: [],
 })
 const comment = (text: string, created_at: string) => ({
   author: 'octocat',

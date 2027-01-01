@@ -120,6 +120,8 @@ EOF
 ```sh
 cdeck task show T-42
 cdeck task show T-42 --json
+cdeck task show T-42 --note 241
+cdeck task mark 241 --superseded-by 245
 ```
 
 - **List issues**: Done is left out unless asked for, and Intake is listed with the rest (`--column intake` for it alone). `--label` and `--column` repeat; a Task must have every Label given. A line reads `number  column  issue  title  [labels]`; a Task with no Label has no `[...]`, which is how to find the unlabeled ones.

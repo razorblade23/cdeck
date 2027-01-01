@@ -12,6 +12,7 @@ import {
   type Note,
 } from './api'
 import { openRun } from '../navigation'
+import { comingBackSentence } from './comingBack'
 import { mergeTimeline, noteAuthor, noteUnsaved, visibleTimeline } from './timeline'
 import { ClampedBody } from './ClampedBody'
 import { TIMELINE_LINES } from './panelParts'
@@ -226,7 +227,8 @@ function NoteItem({
   const remove = useDeleteNote()
 
   function confirmDelete() {
-    if (window.confirm('Delete this Note?')) remove.mutate(note.id)
+    const back = comingBackSentence(note.supersedes, note.task_id)
+    if (window.confirm(`Delete this Note?${back}`)) remove.mutate(note.id)
   }
 
   return (

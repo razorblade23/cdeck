@@ -3,13 +3,14 @@
 import argparse
 from typing import Any
 
-from cdeck import note_author
+from cdeck.cli import note_lines
 from cdeck.cli.commands.names import task_of
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
 from cdeck.cli.json_output import task_json, without_task_ids
 from cdeck.cli.project_tasks import label_names, place_name
 from cdeck.cli.references import task_name
+from cdeck.note_category import CATEGORIES, PLAIN
 
 NAME = "show"
 HELP = "Show a Task: its text, Labels and, for a Linked Task, the Issue's Comments."
@@ -17,13 +18,29 @@ HELP = "Show a Task: its text, Labels and, for a Linked Task, the Issue's Commen
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("task", help="T-42, or '#42' for the Linked Task of an Issue")
+    notes = parser.add_mutually_exclusive_group()
+    notes.add_argument(
+        "--notes",
+        metavar="LIST",
+        help="print only the current Notes of these Categories in full, as `spec,brief`; "
+        "`plain` for those without one",
+    )
+    notes.add_argument(
+        "--note", metavar="NOTE", type=int, help="print only this Note, also if Superseded"
+    )
 
 
 def run(ctx: Context, args: argparse.Namespace) -> None:
+    wanted = None if args.notes is None else _categories(args.notes)
     task = ctx.api.get(f"/tasks/{task_of(ctx, args)['id']}")
-    comments, comments_error = _comments(ctx, task)
     notes = ctx.api.get(f"/tasks/{task['id']}/notes")
+    if args.note is not None:
+        _show_note(ctx, args, task, notes)
+        return
+    comments, comments_error = _comments(ctx, task)
     if args.json:
+        if wanted is not None:
+            notes = [n for n in notes if n["superseded"] is None and _category(n) in wanted]
         ctx.say_json(
             {
                 **task_json(task),
@@ -33,7 +50,39 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
             }
         )
     else:
-        ctx.say(_text(task, comments, comments_error, notes))
+        ctx.say(_text(task, comments, comments_error, notes, wanted))
+
+
+def _categories(listed: str) -> set[str]:
+    wanted = {name.strip() for name in listed.split(",") if name.strip()}
+    unknown = sorted(wanted - {*CATEGORIES, PLAIN})
+    if unknown or not wanted:
+        raise CliError(
+            f"There is no Category {', '.join(map(repr, unknown)) or repr(listed)}. Use "
+            f"{', '.join(CATEGORIES)} or {PLAIN}, with commas between."
+        )
+    return wanted
+
+
+def _category(note: dict[str, Any]) -> str:
+    return note["category"] or PLAIN
+
+
+def _show_note(
+    ctx: Context, args: argparse.Namespace, task: dict[str, Any], notes: list[dict[str, Any]]
+) -> None:
+    note = next((n for n in notes if n["id"] == args.note), None)
+    if note is None:
+        raise CliError(
+            f"{task_name(task)} has no Note {args.note}. "
+            f"`cdeck task show {task_name(task)}` lists its Notes."
+        )
+    if args.json:
+        ctx.say_json(without_task_ids(note))
+        return
+    mark = note_lines.superseded_by(note)
+    heading = note_lines.heading(note) + (f", {mark}" if mark else "")
+    ctx.say("\n".join([f"{heading}:", *_indented(note["text"])]))
 
 
 def _comments(ctx: Context, task: dict[str, Any]) -> tuple[dict | None, str | None]:
@@ -51,6 +100,7 @@ def _text(
     comments: dict | None,
     comments_error: str | None,
     notes: list[dict[str, Any]],
+    wanted: set[str] | None,
 ) -> str:
     names = label_names(task)
     issue = "none (a Local Task)"
@@ -70,7 +120,7 @@ def _text(
         lines += ["", f"Comments: could not be read ({comments_error})"]
     elif comments is not None:
         lines += ["", *_comment_lines(comments)]
-    lines += ["", *_note_lines(notes)]
+    lines += ["", *_note_lines(task, notes, wanted)]
     return "\n".join(lines)
 
 
@@ -135,14 +185,29 @@ def _blocker_state(blocker: dict[str, Any]) -> str:
     return "done (wontfix)" if blocker["wontfix"] else "done"
 
 
-def _note_lines(notes: list[dict[str, Any]]) -> list[str]:
+def _note_lines(
+    task: dict[str, Any], notes: list[dict[str, Any]], wanted: set[str] | None
+) -> list[str]:
+    """Each current Note in full, or with `wanted` those of these Categories, and every other Note
+    as one line.
+    """
     if not notes:
         return ["Notes: none"]
     lines = [f"Notes ({len(notes)}):"]
+    folded = False
     for note in notes:
-        who = note_author.words(note["author"])
-        edited = ", edited" if note["edited_at"] else ""
-        lines += ["", f"{who}, {note['created_at']}{edited}:", *_indented(note["text"])]
+        heading = note_lines.heading(note)
+        mark = note_lines.superseded_by(note)
+        if mark is not None:
+            lines += ["", f"{heading}: {mark}"]
+            folded = True
+        elif wanted is not None and _category(note) not in wanted:
+            lines += ["", f"{heading}: not shown ({len(note['text']):,} characters)"]
+            folded = True
+        else:
+            lines += ["", f"{heading}:", *_indented(note["text"])]
+    if folded:
+        lines += ["", f"Read one with `cdeck task show {task_name(task)} --note <number>`."]
     return lines
 
 

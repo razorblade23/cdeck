@@ -1599,3 +1599,60 @@ def test_an_issue_reopened_after_the_migration_goes_to_later(tmp_path: Path) -> 
         assert response.status_code == 200, response.text
         later = client.get(f"/api/projects/{project['id']}/board").json()["later"]
         assert 7 in [task["issue_number"] for task in later]
+
+
+def test_the_note_category_migration_marks_only_what_cdeck_can_tell(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    engine = make_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    handoff = "# Continuation Note\n\nGo on."
+    rows = [
+        # id, task, author, text, day
+        (1, 1, "agent", handoff, 1),
+        (2, 1, "agent", handoff, 3),  # the newest of Task 1, though not the last made
+        (3, 1, "agent", handoff, 2),
+        (4, 2, "agent", "  " + handoff + "\n", 1),  # the only one of Task 2
+        (5, 1, "user", handoff, 4),
+        (6, 1, "agent", "# Continuation Note", 4),  # a heading with nothing below it
+        (7, 1, "cdeck", "Answered before this Task moved from small to large. Treat.", 1),
+        (8, 1, "cdeck", "Answered while this Task was triaged as small. Treat.", 2),
+        (9, 1, "agent", "Answered while this Task was triaged as small. Treat.", 2),
+        (10, 1, "cdeck", "Merged anyway at abc, though the Run was not ready to merge.", 2),
+        (11, 1, "agent", "# Spec\n\nBuild it.", 2),
+    ]
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0094")
+        for note_id, task_id, author, body, day in rows:
+            conn.execute(
+                text(
+                    "insert into note (id, task_id, author, text, created_at) "
+                    "values (:id, :task, :author, :text, :at)"
+                ),
+                {"id": note_id, "task": task_id, "author": author, "text": body,
+                 "at": f"2026-01-0{day} 00:00:00.000000"},
+            )  # fmt: skip
+        command.upgrade(config, "head")
+        found = conn.execute(
+            text(
+                "select id, category, superseded_by_note_id, superseded_marked_by, "
+                "superseded_at is not null from note order by id"
+            )
+        ).all()
+    engine.dispose()
+
+    plain = (None, None, None, 0)
+    assert {row[0]: tuple(row[1:]) for row in found} == {
+        1: ("continuation", 2, "cdeck", 1),
+        2: ("continuation", None, None, 0),
+        3: ("continuation", 2, "cdeck", 1),
+        4: ("continuation", None, None, 0),
+        5: plain,
+        6: plain,
+        7: ("carry-over", None, None, 0),
+        8: ("carry-over", None, None, 0),
+        9: plain,
+        10: plain,
+        11: plain,
+    }

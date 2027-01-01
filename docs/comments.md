@@ -10,7 +10,36 @@ With 3 Comments or more, only the newest shows, in its place among the Notes, wh
 
 A **Note** is a message on a Task, by you, an Agent or cdeck, kept in cdeck and never sent to GitHub. A Task may have many. **Add a note** writes one; **Edit** and **Delete** on a Note you can see change or remove it, in both the desktop and the phone layout. Editing keeps the Note's author and its place in the timeline, and shows **edited** beside its time. A Note takes at most 200,000 characters, enough for a spec; a longer one is refused. A Note belongs to its Task: it survives an Unlink, and goes when the Task is deleted.
 
-An Agent, through `X-Cdeck-Author: agent` as `cdeck task` sends, may add Notes. The API refuses it editing or deleting one, with status 403, the reason `agent_forbidden` and a message that it may not edit or delete a Note. This is a record and no security boundary. The API is `GET` and `POST /api/tasks/{id}/notes`, and `PATCH` and `DELETE /api/notes/{id}`.
+An Agent, through `X-Cdeck-Author: agent` as `cdeck task` sends, may add Notes. The API refuses it editing or deleting one, with status 403, the reason `agent_forbidden` and a message that it may not edit or delete a Note. This is a record and no security boundary. The API is `GET` and `POST /api/tasks/{id}/notes`, `GET`, `PATCH` and `DELETE /api/notes/{id}` and `PATCH /api/notes/{id}/mark`.
+
+## Categories and Superseded Notes
+
+A Note has at most one **Category**, and can be **Superseded** ([ADR-0084](adr/0084-a-note-has-a-category-and-can-be-superseded.md)). So far both are set and read through the API and [`cdeck task`](task-command.md#note-categories-and-superseded-notes); the Task panel does not show them yet.
+
+| Category | Holds | Set by |
+| --- | --- | --- |
+| `spec` | What is to be built | anyone |
+| `brief` | Instructions for the Agent that implements it | anyone |
+| `decision` | What was settled and why | anyone |
+| `research` | What an experiment, a prototype, an investigation or a diagnosis found | anyone |
+| `report` | What was done: built, merged, left over | anyone |
+| `continuation` | The handoff of [Continue fresh](sessions.md#writing-the-continuation-note) | cdeck only |
+| `carry-over` | [Your Answers, passed to the next Run](workflows/tracks.md#the-carry-over-note) | cdeck only |
+
+A Note without one is a **plain** Note (`plain` where a command or a request names it). The list is the same in every Project.
+
+- You may change the Category of any Note, except to or from `continuation` or `carry-over`. An Agent may do so only on Notes by Agents.
+- A Note is Superseded by one Note or one Task of the same Project. One that is not is **current**. Refused: a Note by itself, by its own Task, by a Note or Task of another Project, and marks that would form a circle.
+- You may mark any Note and undo any mark. An Agent may mark only Notes by Agents or cdeck, and may neither undo nor change a mark of yours.
+- Who set the mark (you, an Agent or cdeck) and when are kept. Marking, and changing a Category, change neither the Note's text, author, time nor "edited".
+- When what superseded a Note is deleted (a Note, or a Task with its Notes), the Note is current again. The question that deletes it names the Notes that come back.
+- cdeck writes a Continuation Note as `continuation` and marks the earlier current ones of the Task as Superseded by it, a Carry-over Note as `carry-over` (these don't supersede each other) and the Note of [**Merge anyway**](worktrees.md#merging-a-task) as `report`.
+
+A read of a Note gives `category` (null for a plain one), `superseded` (null for a current one, else `note_id`, which is null where a Task superseded it, `task_id` and `task_number` of the superseding Task or of the superseding Note's Task, `marked_by` and `marked_at`) and `supersedes`, the Notes it superseded.
+`POST /api/tasks/{id}/notes` takes `category` and `supersedes`, a list of Note numbers; if one can't be marked, the request is refused and no Note is added.
+`PATCH /api/notes/{id}`, yours alone, takes `category` beside the text.
+`PATCH /api/notes/{id}/mark` changes nothing but the Category and the mark: `category`, and one of `superseded_by_note_id`, `superseded_by_task_id` or `current: true`.
+`GET /api/tasks/{id}/notes-coming-back` gives the Notes that deleting the Task would make current, with its Child Tasks kept (`keep`) or deleted (`delete`).
 
 ## Comments
 

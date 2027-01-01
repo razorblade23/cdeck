@@ -41,6 +41,7 @@ export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
 export type Note = components['schemas']['NoteRead']
+export type NotesComingBack = components['schemas']['NotesComingBack']
 export type Comments = components['schemas']['CommentsRead']
 export type SwapDestination = Exclude<BoardColumnName, 'now'>
 
@@ -201,6 +202,11 @@ export function useNotes(taskId: number) {
     queryKey: [...allBoards, 'notes', taskId],
     queryFn: () => apiGet<Note[]>(`/tasks/${taskId}/notes`),
   })
+}
+
+/** The Superseded Notes that deleting the Task would make current again, read when asked. */
+export function notesComingBack(taskId: number) {
+  return apiGet<NotesComingBack>(`/tasks/${taskId}/notes-coming-back`)
 }
 
 export function useAddNote(taskId: number) {

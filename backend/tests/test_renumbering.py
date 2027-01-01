@@ -365,3 +365,19 @@ def test_a_failure_part_way_leaves_every_row_as_before(
         renumber(client, almanac)
 
     assert everything(client) == before
+
+
+def test_renumbering_keeps_categories_and_superseded_marks(
+    client: TestClient, almanac: dict
+) -> None:
+    tides, moon, _ = of_project(client, almanac)
+    notes = f"/api/tasks/{moon['id']}/notes"
+    old = client.post(notes, json={"text": "a", "category": "spec"}).json()
+    client.patch(f"/api/notes/{old['id']}/mark", json={"superseded_by_task_id": tides["id"]})
+
+    renumbered(client, almanac)
+
+    [found] = read(client, notes)
+    assert found["category"] == "spec"
+    assert found["superseded"]["task_id"] == tides["id"]
+    assert found["superseded"]["task_number"] == read(client, f"/api/tasks/{tides['id']}")["number"]

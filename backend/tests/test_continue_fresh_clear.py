@@ -132,6 +132,7 @@ def test_it_clears_and_sends_the_task_and_the_note_to_the_fresh_conversation(
     [note] = client.get(f"/api/tasks/{task_id}/notes").json()
     found = reaches(client, "done")
     assert (found["reason"], found["note_id"], found["can_cancel"]) == (None, note["id"], False)
+    assert (note["category"], note["author"], note["superseded"]) == ("continuation", "agent", None)
     assert len(typed(session_host, task_id)) == 3
 
 

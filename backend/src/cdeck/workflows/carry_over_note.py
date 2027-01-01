@@ -132,7 +132,13 @@ def write(
             f"Assessment after: {describe(assessments[1])}"
         )
     parts.extend(found)
-    note = Note(task_id=run.task_id, author=notes.CDECK, text="\n\n".join(parts), run_id=run.id)
+    note = Note(
+        task_id=run.task_id,
+        author=notes.CDECK,
+        text="\n\n".join(parts),
+        run_id=run.id,
+        category="carry-over",
+    )
     db.add(note)
     db.flush()
     return note

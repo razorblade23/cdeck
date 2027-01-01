@@ -383,7 +383,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/notes-coming-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notes Coming Back */
+        get: operations["notes_coming_back_api_tasks__task_id__notes_coming_back_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Note */
+        get: operations["get_note_api_notes__note_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Note */
+        delete: operations["delete_note_api_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        /** Edit Note */
+        patch: operations["edit_note_api_notes__note_id__patch"];
+        trace?: never;
+    };
+    "/api/notes/{note_id}/mark": {
         parameters: {
             query?: never;
             header?: never;
@@ -393,12 +429,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Note */
-        delete: operations["delete_note_api_notes__note_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
-        /** Edit Note */
-        patch: operations["edit_note_api_notes__note_id__patch"];
+        /** Mark Note */
+        patch: operations["mark_note_api_notes__note_id__mark_patch"];
         trace?: never;
     };
     "/api/tasks/{task_id}/parent-choices": {
@@ -3964,6 +3999,19 @@ export interface components {
             text: string;
             /** Text From */
             text_from?: string | null;
+            /** Category */
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+        };
+        /** NoteMarkWrite */
+        NoteMarkWrite: {
+            /** Category */
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            /** Superseded By Note Id */
+            superseded_by_note_id?: number | null;
+            /** Superseded By Task Id */
+            superseded_by_task_id?: number | null;
+            /** Current */
+            current?: boolean | null;
         };
         /** NoteRead */
         NoteRead: {
@@ -3989,11 +4037,39 @@ export interface components {
             edited_at: string | null;
             /** Run Id */
             run_id?: number | null;
+            /** Category */
+            category: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | null;
+            superseded: components["schemas"]["SupersededRead"] | null;
+            /** Supersedes */
+            supersedes: components["schemas"]["NoteRef"][];
+        };
+        /** NoteRef */
+        NoteRef: {
+            /** Note Id */
+            note_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Task Number */
+            task_number: number;
         };
         /** NoteWrite */
         NoteWrite: {
             /** Text */
             text: string;
+            /** Category */
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            /** Supersedes */
+            supersedes?: number[] | null;
+        };
+        /**
+         * NotesComingBack
+         * @description The Superseded Notes that deleting a Task would make current again.
+         */
+        NotesComingBack: {
+            /** Keep */
+            keep: components["schemas"]["NoteRef"][];
+            /** Delete */
+            delete: components["schemas"]["NoteRef"][];
         };
         /** NowTaskRead */
         NowTaskRead: {
@@ -5361,6 +5437,25 @@ export interface components {
             /** Attempts */
             attempts: components["schemas"]["AttemptRead"][];
             resolutions?: components["schemas"]["ResolutionsRead"] | null;
+        };
+        /** SupersededRead */
+        SupersededRead: {
+            /** Note Id */
+            note_id: number | null;
+            /** Task Id */
+            task_id: number;
+            /** Task Number */
+            task_number: number;
+            /**
+             * Marked By
+             * @enum {string}
+             */
+            marked_by: "user" | "agent" | "cdeck";
+            /**
+             * Marked At
+             * Format: date-time
+             */
+            marked_at: string;
         };
         /** SyncStatusRead */
         SyncStatusRead: {
@@ -7017,6 +7112,68 @@ export interface operations {
             };
         };
     };
+    notes_coming_back_api_tasks__task_id__notes_coming_back_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesComingBack"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_note_api_notes__note_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_note_api_notes__note_id__delete: {
         parameters: {
             query?: never;
@@ -7062,6 +7219,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NoteEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_note_api_notes__note_id__mark_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                note_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteMarkWrite"];
             };
         };
         responses: {

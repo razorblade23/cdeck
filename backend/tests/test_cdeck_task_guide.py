@@ -13,6 +13,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import TRIAGE_LOCAL, dispatched, finished
 from test_agent_step_runs import succeeds
+from test_notes import AGENT
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
@@ -132,7 +133,9 @@ def test_the_guide_says_what_an_agent_needs_to_be_told() -> None:
 
 
 def fresh_tasks(client: TestClient, project: dict, words: list[str]) -> list[str]:
-    """The words with each `T-n` of the guide replaced by a new Task of its own."""
+    """The words with each `T-n` of the guide replaced by a new Task of its own, and each Note
+    number by a new Note on the Task named, or on one made for it.
+    """
     made: dict[str, str] = {}
 
     def swap(match: re.Match[str]) -> str:
@@ -141,7 +144,16 @@ def fresh_tasks(client: TestClient, project: dict, words: list[str]) -> list[str
             made[name] = f"T-{make_task(client, project['id'], f'for {name}')['id']}"
         return made[name]
 
-    return [re.sub(r"T-\d+", swap, word) for word in words]
+    swapped = [re.sub(r"T-\d+", swap, word) for word in words]
+    for at, word in enumerate(swapped):
+        if not (word.isdigit() and swapped[at - 1] in ("--note", "mark", "--superseded-by")):
+            continue
+        # A fresh database: a Task's id is its number.
+        named = next((w for w in swapped if w.startswith("T-")), None)
+        task = int(named[2:]) if named else make_task(client, project["id"], "noted")["id"]
+        note = client.post(f"/api/tasks/{task}/notes", json={"text": "n"}, headers=AGENT)
+        swapped[at] = str(note.json()["id"])
+    return swapped
 
 
 @pytest.mark.parametrize("example", [e for e in EXAMPLES if e.group == "run"], ids=str)

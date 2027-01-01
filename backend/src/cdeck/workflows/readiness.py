@@ -206,7 +206,7 @@ def note_merged_anyway(db: Session, task_id: int, head: str) -> None:
     db.commit()
     lock_out_other_changes(db)
     text = "\n\n".join(lines)[: notes.NOTE_MAX_LENGTH]
-    db.add(Note(task_id=task_id, author=notes.CDECK, text=text))
+    db.add(Note(task_id=task_id, author=notes.CDECK, text=text, category="report"))
     db.commit()
 
 

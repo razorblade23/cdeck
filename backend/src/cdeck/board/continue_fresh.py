@@ -422,7 +422,7 @@ class ContinueFreshes:
         pressed.written = written
         try:
             with Session(self._engine) as db:
-                note = notes.add_note(db, pressed.task_id, reply, Author.AGENT)
+                note = notes.add_continuation_note(db, pressed.task_id, reply)
                 pressed.note = note.text
                 return Progress("writing_handoff", note_id=note.id)
         except DomainError as error:

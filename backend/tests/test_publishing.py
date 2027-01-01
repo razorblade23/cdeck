@@ -207,6 +207,7 @@ def test_text_written_after_a_half_finished_publish_is_kept_as_a_note_when_the_i
     assert (again["title"], again["body"].startswith("first draft")) == ("mine", True)
     assert publish(client, task["id"], again["digest"]).status_code == 200
     [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
+    assert (note["category"], note["superseded"]) == (None, None)
     assert note["author"] == "cdeck"
     assert "rewritten" in note["text"] and "the real spec" in note["text"]
     assert client.get(f"/api/tasks/{task['id']}").json()["title"] == "mine"
