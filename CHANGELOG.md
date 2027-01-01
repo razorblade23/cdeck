@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- The Merge button on the phone Run page is about 27 px tall ([#739](https://github.com/razorblade23/cdeck/pull/739))
 - Agent steps renew their own login, and a failed login says so ([#738](https://github.com/razorblade23/cdeck/pull/738))
 
 ## 0.2.3 - 2027-01-01
