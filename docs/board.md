@@ -363,4 +363,12 @@ An open page keeps up with the board by itself, without reloading. A change made
 
 cdeck checks tmux for Sessions once a second for as long as it runs, and each page holds one connection to it (`GET /api/events`, server-sent events) over which it is told that something changed; the page then fetches what it shows again, [Comments](comments.md#comments), [listings of skills](sessions.md#how-skills-are-listed) and what the [Merge dialog](worktrees.md#merging-a-task) shows excepted. After a lost connection or a restart of cdeck, the page reconnects and catches up by itself. As a safety net, each page also fetches again every 60 seconds while it is visible, so that the board keeps moving should that connection be broken.
 
+A change that arrives never cancels a fetch under way, so that a page with many changes coming in still finishes its reads. The page handles each thing it fetches on its own, so a slow one holds up no other:
+
+- The first change after a quiet second is acted on at once.
+- However many changes arrive while something is being fetched, it is fetched once more afterwards, so the last change always shows.
+- Under a stream of changes, each thing is fetched again at most about once a second.
+
+What isn't on screen is only marked as out of date, and fetched when it is next shown. Your own save is not held back by these rules: what it changed is fetched again right away, in place of a fetch already under way.
+
 `CDECK_SESSION_WATCH_INTERVAL_SECONDS` sets the pause between two checks of tmux, and `CDECK_SESSION_WATCH_ENABLED=false` turns them off, which leaves a Session that ends by itself to the slow poll, stops the [Notifications](notifications.md#notifications) about Sessions and keeps cdeck from noticing such an end to [remove a Done Task's Worktree](worktrees.md#removal-on-done). [Handoff notes](handoff-notes.md#handoff-notes) are written all the same, as cdeck looks for the exchanges of ended Sessions apart from these checks, though just as often.
