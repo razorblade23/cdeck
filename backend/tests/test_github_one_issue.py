@@ -72,8 +72,8 @@ def test_a_closed_issue_is_told_apart(gh: Answer) -> None:  # noqa: F811
     )
 
 
-# An Issue that doesn't exist and a Pull request's number are answered alike.
-def test_a_number_that_names_no_issue_is_none(gh: Answer) -> None:  # noqa: F811
+# GitHub answers an Issue that doesn't exist and a Pull request's number alike.
+def test_a_missing_issue_or_a_pull_requests_number_is_none(gh: Answer) -> None:  # noqa: F811
     gh(answer(None, not_found(7)))
 
     assert read() is None

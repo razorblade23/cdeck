@@ -174,7 +174,8 @@ def test_a_read_of_one_issue_can_be_held_up_and_released(
     request.start()
     try:
         assert hold.reached.wait(10)
-        assert answers == []
+        request.join(0.5)
+        assert request.is_alive() and answers == []
         github.edit_issue(REPO, 2, body="Edited while held.")
     finally:
         hold.release()
