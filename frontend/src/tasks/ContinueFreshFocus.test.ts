@@ -366,7 +366,7 @@ test('the end of Continue fresh takes no focus that was not on Cancel', async (t
 
   await shown.goesOnTo(cancelled)
 
-  assert.equal(page.activeElement, elsewhere)
+  assert.ok(page.activeElement === elsewhere)
 })
 
 test('the keyboard focus moves from Cancel only once, not again as the panel is redrawn', async (t) => {
