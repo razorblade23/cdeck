@@ -28,7 +28,7 @@ trap 'exit 130' INT TERM
 # Makes the shots of one sample, in a cdeck, home and PATH of its own.
 make_sample() {
   S="$T/$1"
-  mkdir -p "$S/home/projects/pantry" "$S/bin" "$S/tmp"
+  mkdir -p "$S/home/projects/pantry" "$S/bin"
   # The tests' stand-ins: `srt` runs a command with no sandbox, which is safe for the fake Agent only.
   "$ROOT/backend/.venv/bin/python" -B -c 'import sys, pathlib
 sys.path.insert(0, sys.argv[1]); import stand_in_claude
@@ -42,8 +42,9 @@ stand_in_claude.install(pathlib.Path(sys.argv[2]))' "$ROOT/backend/tests" "$S/bi
   # No tmux status line: it holds the time and the name of the machine.
   echo 'set -g status off' > "$S/home/.tmux.conf"
 
-  # `env -i`: nothing of yours is passed on.
-  env -i HOME="$S/home" PATH="$S/bin:/usr/local/bin:/usr/bin:/bin" TMPDIR="$S/tmp" LANG=C.UTF-8 TZ=UTC \
+  # `env -i`: nothing of yours is passed on. TMPDIR is $T, not a directory of the sample: a tmux socket
+  # below it may have a path of 107 bytes at most, and an Agent step's own TMPDIR is long already.
+  env -i HOME="$S/home" PATH="$S/bin:/usr/local/bin:/usr/bin:/bin" TMPDIR="$T" LANG=C.UTF-8 TZ=UTC \
     PREVIEW_SAMPLES=0 MEDIA_ROOT="$S" MEDIA_SAMPLE="$1" MEDIA_CHROME="$CHROME" MEDIA_FFMPEG="$FFMPEG" \
     MEDIA_FFPROBE="$FFPROBE" ONLY="${ONLY:-}" CDECK_HANDOFF_SUMMARY=true CDECK_WIP_LIMIT="$2" CDECK_AGENT_STEP_LIMIT=8 CDECK_READ_ONLY_STEP_LIMIT=8 \
     sh scripts/preview.sh 'exec node website/media/make.mjs'

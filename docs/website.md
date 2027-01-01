@@ -14,6 +14,7 @@ The field tables of the Step pages and the Grants page come from `backend/src/cd
 It builds the frontend and runs a throwaway cdeck (`scripts/preview.sh`) with the invented Pantry sample Project and a stand-in Agent, so it never touches your cdeck and runs no `claude` or `codex`.
 Run it by itself: beside other heavy work, or a second run of it, a page can take longer than a picture waits.
 It needs `uv sync` in `backend`, `npm ci` in `frontend`, Node 22.13 or newer, ffmpeg with libx264, and Chromium. CI doesn't run it.
+An Agent step can run it too, with Grants that let it read Node and Chromium, reach the package registries and use Unix sockets.
 A shot is one file below `website/media/shots/`, named as its picture is: `shots/steps/gate.mjs` makes `assets/steps/gate.png`.
 It gives the `page`, what must be on it before the picture (`ready`), and as needed a `viewport` (`desktop` or `phone`), a `size`, an element to `clip` to and `actions` (`click`, `type`, `wait`, `scroll`, `pause`).
 With `video: true` the actions are recorded, and one of them, `{ still: true }`, takes the still shown to readers who turn motion off.
