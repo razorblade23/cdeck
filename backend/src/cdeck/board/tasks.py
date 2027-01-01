@@ -101,11 +101,6 @@ def _strip_entry(task: Task, names: dict[int, str]) -> dict[str, Any]:
     }
 
 
-def _now_strip(session: Session) -> list[dict[str, Any]]:
-    names = _project_names(session)
-    return [_strip_entry(t, names) for t in _now_tasks(session)]
-
-
 def read_board(
     session: Session,
     project_id: int,
@@ -125,6 +120,10 @@ def read_board(
     `with_children` asks for them, in the Column they are stored in. Those in Done take none of the
     Cards' places: they are given as far back as the last of those Cards. `blocked_total` is how
     many of the Project's Tasks not in Done are Blocked, Child Tasks always included.
+
+    Every Column holds its Tasks. For Now, which spans Projects, `project_names` has each
+    Project's name by id. `tree` is the Task tree of every Project with a Task here, read once
+    for the caller to go on using.
     """
     ensure_not_archived(get_project(session, project_id))
     query = (
@@ -139,13 +138,15 @@ def read_board(
     board: dict[str, Any] = {column: [] for column in BOARD_COLUMNS}
     for task in session.exec(query):
         board[task.column].append(task)
-    strip = _now_strip(session)
-    board["now"] = strip
+    now = _now_tasks(session)
+    board["now"] = now
+    board["project_names"] = _project_names(session)
+    board["tree"] = task_tree.TaskTree.load(session, {project_id, *(t.project_id for t in now)})
     board["wip"] = {
-        "count": len(strip),
+        "count": len(now),
         "target": _wip_target(wip_limit),
         "cap": wip_limit,
-        "over_target": len(strip) > _wip_target(wip_limit),
+        "over_target": len(now) > _wip_target(wip_limit),
     }
     board["done_total"] = session.exec(
         select(func.count()).select_from(Task).where(*_done_cards(project_id))
@@ -153,7 +154,7 @@ def read_board(
     board["done_limit"] = DONE_LIMIT
     board["done"] = _done_tasks(session, project_id, all_done, with_children)
     board["intake"] = _intake_tasks(session, project_id, with_children)
-    board["blocked_total"] = blockers.count_blocked(session, project_id)
+    board["blocked_total"] = blockers.count_blocked(session, project_id, board["tree"])
     return board
 
 
