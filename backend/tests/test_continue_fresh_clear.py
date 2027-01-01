@@ -53,7 +53,7 @@ from cdeck.session_host import SessionHostError, Turn
 
 __all__ = ["client", "quick_looks", "task_id"]  # fixtures
 
-FRESH = f"Task: Answer the bank\n\n{HANDOFF}\n\n{GO_ON}"
+FRESH = f"Task T-1: Answer the bank\n\n{HANDOFF}\n\n{GO_ON}"
 
 
 def send_note(client: TestClient, task_id: int, **options: object) -> Response:
@@ -224,7 +224,7 @@ def answered(reply: str) -> str:
 
 def fresh_prompt_with(*reported: str) -> str:
     since = "\n\n".join([CAME_IN_SINCE, *reported])
-    return f"Task: Answer the bank\n\n{HANDOFF}\n\n{since}\n\n{GO_ON}"
+    return f"Task T-1: Answer the bank\n\n{HANDOFF}\n\n{since}\n\n{GO_ON}"
 
 
 def test_reports_after_the_handoff_are_passed_on_once_each_with_what_the_agent_answered(
@@ -858,7 +858,7 @@ def test_the_time_does_not_run_while_a_report_of_background_work_has_its_turn(
     reaches(client, "done")
 
 
-def test_sending_the_note_again_sends_the_newest_one_alone(
+def test_sending_the_note_again_finds_it_by_its_category_not_its_text(
     client: TestClient,
     session_host: FakeSessionHost,
     task_id: int,
@@ -866,12 +866,10 @@ def test_sending_the_note_again_sends_the_newest_one_alone(
 ) -> None:
     not_delivered(client, session_host, task_id, monkeypatch)
     monkeypatch.setattr(continue_fresh_module, "SENT_SECONDS", 10)
-    newer = "# Continuation Note\n\nWritten since."
     agent = {"X-Cdeck-Author": "agent", "X-Cdeck-Session": str(task_id)}
     notes = f"/api/tasks/{task_id}/notes"
-    client.post(notes, json={"text": newer}, headers=agent)
-    client.post(notes, json={"text": "Just a Note."}, headers=agent)
-    client.post(notes, json={"text": "# Continuation Note\n\nMy own."})
+    # Newer, and opening with the heading, but a plain Note.
+    client.post(notes, json={"text": "# Continuation Note\n\nBy hand."}, headers=agent)
     session_host.when_typed = stand_in(session_host)
     pressed_at = progress(client)["pressed_at"]
 
@@ -879,7 +877,10 @@ def test_sending_the_note_again_sends_the_newest_one_alone(
 
     done(client)
     assert progress(client)["pressed_at"] == pressed_at  # sending again is the same one
-    assert typed(session_host, task_id)[3:] == [f"Task: Answer the bank\n\n{newer}\n\n{GO_ON}"]
+    [fresh] = typed(session_host, task_id)[3:]
+    assert "1 current (1 plain), 0 superseded" in fresh
+    assert fresh.endswith(f"\n\n{HANDOFF}\n\n{GO_ON}")
+    assert "By hand." not in fresh
     assert send_note(client, task_id).json()["reason"] == "nothing_to_send"
 
 
@@ -1061,3 +1062,48 @@ def test_after_a_restart_nothing_more_is_typed(
         assert continue_fresh(client)["progress"] is None
         assert len(typed(session_host, task)) == (1 if at == "before_the_clear" else 2)
         assert note_texts(client, task) == [HANDOFF]
+
+
+def test_the_fresh_conversation_is_told_of_the_other_notes(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    spec = client.post(
+        f"/api/tasks/{task_id}/notes", json={"text": "The spec", "category": "spec"}
+    ).json()["id"]
+    session_host.when_typed = stand_in(session_host)
+
+    hand_off(client, session_host, task_id)
+    done(client)
+
+    fresh = session_host.typed_prompts[task_id][-1].text
+    head = (
+        "Notes on this Task besides the Continuation Note below: 1 current (1 spec), "
+        "0 superseded. Their text is not here: read one with "
+        "`cdeck task show T-1 --note <number>`, with the number after `Note`. In quotes is the "
+        "first line of each, as its author wrote it."
+    )
+    line = f'- Note {spec}, spec, the user, 8 characters: "The spec"'
+    assert fresh.startswith(f"Task T-1: Answer the bank\n\n{head}\n{line}\n\n{HANDOFF}\n\n")
+
+
+def test_sending_is_refused_once_the_continuation_note_is_superseded_or_deleted(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    not_delivered(client, session_host, task_id, monkeypatch)
+    [note] = client.get(f"/api/tasks/{task_id}/notes").json()
+    other = client.post(f"/api/tasks/{task_id}/notes", json={"text": "Instead"}).json()["id"]
+    typed_before = len(session_host.typed_prompts[task_id])
+    client.patch(f"/api/notes/{note['id']}/mark", json={"superseded_by_note_id": other})
+
+    superseded = send_note(client, task_id)
+    assert client.delete(f"/api/notes/{note['id']}").status_code == 204
+    deleted = send_note(client, task_id)
+
+    for refused in (superseded, deleted):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["reason"] == "no_note"
+        assert "marked as Superseded or deleted" in refused.json()["message"]
+    assert len(session_host.typed_prompts[task_id]) == typed_before

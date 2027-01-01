@@ -357,8 +357,8 @@ def create_app(
         app.state.session_host,
         app.state.agents,
         lambda: app.state.changes.publish(),
-        lambda task_id: board_sessions.prompt_of_start(
-            app.state.engine, app.state.github, app.state.agents, task_id
+        lambda task_id, note_id: board_sessions.prompt_of_start(
+            app.state.engine, app.state.github, app.state.agents, task_id, note_id
         ),
         watched=settings.session_watch_enabled,
     )

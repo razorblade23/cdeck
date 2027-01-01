@@ -38,7 +38,8 @@ Give times as clock times, such as "started 09:31, done around 09:41", not as ti
 something: the fresh conversation doesn't know when that was. Find out the time if you don't know \
 it.
 
-Refer to specs, commits and files by name rather than repeating what they say. Leave out \
+Refer to Notes on the Task by their numbers, such as Note 12, and to specs, commits and files by \
+name, rather than repeating what they say. Leave out \
 passwords, keys and other secrets. Start no new work, and use no tool you don't need for writing \
 this. Don't ask me anything: if something is open, write it down as open.
 

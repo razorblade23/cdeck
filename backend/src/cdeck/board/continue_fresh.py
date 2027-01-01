@@ -23,11 +23,10 @@ from threading import Event, Lock, Thread
 from time import monotonic
 
 from sqlalchemy import Engine
-from sqlmodel import Session, col, select
+from sqlmodel import Session
 
 from cdeck.agents.registry import Agent, ContinueFreshSupport
-from cdeck.board import notes, task_numbers, turn_log
-from cdeck.board.authors import Author
+from cdeck.board import note_marks, notes, task_numbers, turn_log
 from cdeck.board.continuation_note import (
     HANDOFF_PROMPT,
     PassedOn,
@@ -100,7 +99,8 @@ class ContinueFreshes:
 
     `changed` is called after each step one takes, from any thread. `watched` is whether something
     calls `follow` again and again: without that, none can be pressed. `starting` gives what a
-    Start would send the Agent for the Task of this id, without a Starter skill.
+    Start would send the Agent for the Task of this id, without a Starter skill, its second argument
+    being the id of the Continuation Note, which follows in full and is not summed up in it.
 
     Nothing is cleared or sent unless `running` is in effect.
     """
@@ -111,7 +111,7 @@ class ContinueFreshes:
         host: SessionHost,
         agents: Mapping[str, Agent],
         changed: Callable[[], object],
-        starting: Callable[[int], str],
+        starting: Callable[[int, int | None], str],
         *,
         watched: bool,
     ) -> None:
@@ -262,14 +262,16 @@ class ContinueFreshes:
         self._in_a_thread(key, pressed, self._send_again)
 
     def _newest_note(self, task_id: int) -> Note:
-        """The Task's newest Continuation Note."""
-        query = select(Note).where(Note.task_id == task_id, Note.author == Author.AGENT.value)
+        """The Task's newest current Continuation Note, refused if there is none."""
         with Session(self._engine) as db:
-            for note in db.exec(query.order_by(col(Note.created_at).desc(), col(Note.id).desc())):
-                if is_continuation_note(note.text):
+            for note in reversed(note_marks.current_notes(db, task_id)):
+                if note.category == "continuation":
                     return note
         raise RuleViolation(
-            "no_note", "This Task has no Continuation Note to send.", task_id=task_id
+            "no_note",
+            "This Task has no current Continuation Note to send, as it was marked as Superseded or "
+            "deleted. If it is still on the Task, take its mark off and send it again.",
+            task_id=task_id,
         )
 
     def _settle(self, key: str, pressed: _Pressed, turns: Sequence[Turn]) -> bool:
@@ -469,7 +471,7 @@ class ContinueFreshes:
             # Before the clear, so that a failure leaves the conversation alone, but only now, as
             # the wait may have been long. It can take a while itself, so the turn is looked at
             # again after it.
-            starting = self._starting(pressed.task_id)
+            starting = self._starting(pressed.task_id, pressed.progress.note_id)
             before = self._when_over(key, pressed, stop, then="clearing")
             if before is not None and self._clear(key, pressed, before, stop):
                 self._send(key, pressed, starting, stop)
@@ -503,7 +505,8 @@ class ContinueFreshes:
     def _send_again(self, key: str, pressed: _Pressed, stop: Event) -> None:
         """Send the Note to the conversation cleared earlier. Never raises."""
         try:
-            self._send(key, pressed, self._starting(pressed.task_id), stop, again=True)
+            starting = self._starting(pressed.task_id, pressed.progress.note_id)
+            self._send(key, pressed, starting, stop, again=True)
         except Exception:
             self._fail(key, pressed)
 

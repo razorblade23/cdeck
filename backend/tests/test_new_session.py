@@ -128,7 +128,7 @@ def test_a_later_start_sends_the_ordinary_starting_prompt(
 
     start(client, task["id"])
 
-    assert session_host.launches[-1].conversation.prompt == "Task: Fix it\n\nNow."
+    assert session_host.launches[-1].conversation.prompt == "Task T-1: Fix it\n\nNow."
 
 
 def test_once_a_prompt_is_reported_resume_continues_that_conversation_with_the_model(
