@@ -2,6 +2,9 @@
 at once and `taking_on.take_on` is carried out in a thread of its own, up to `AT_ONCE` at a time.
 Until it is done the Task stays in Intake, marked, and if it is refused the reason stays on it.
 
+While the database is busy the whole attempt is repeated from its start, reading GitHub again, for
+`KEEP_TRYING_SECONDS` from when a thread takes it up. Nothing else is tried again.
+
 All of it is kept in memory only, and the threads end with the app.
 
 Pages are told of a Task's state by what they read of it. A request's session notes the state as it
@@ -14,6 +17,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Lock, Thread
+from time import monotonic, sleep
 from typing import Literal
 
 from sqlalchemy import Engine
@@ -33,6 +37,9 @@ logger = logging.getLogger(__name__)
 # How many are carried out at once. A further one waits for a place.
 AT_ONCE = 4
 THREAD_NAME = "take-on"
+# How long a Take on is repeated while the database is busy, and the rest before each repeat.
+KEEP_TRYING_SECONDS = 120
+PAUSE_SECONDS = 1
 # The refusals that say there is no longer a Task in Intake to take on, so there is none to mark.
 _NOTHING_TO_TAKE_ON = frozenset({"task_not_found", "project_not_found", "not_in_intake"})
 _SEEN = "take_ons"  # the key in a session's `info`
@@ -133,37 +140,42 @@ class TakeOns:
 
     def _take_on(self, record: _Record) -> TakeOnState | None:
         """Take the Task on, and return why it was not, for the Task to say."""
-        try:
-            with Session(self._engine) as db:
-                taking_on.take_on(
-                    self._runs,
-                    db,
-                    self._github,
-                    record.task_id,
-                    record.identity,
-                    record.approved,
-                    triage=record.triage,
-                )
-        except DomainError as error:
-            if error.reason in _NOTHING_TO_TAKE_ON:
-                return None
-            return TakeOnState("not_taken_on", error.reason, error.message)
-        except Exception as error:
-            if isinstance(error, OperationalError) and "database is locked" in str(error):
-                logger.warning("The database was busy at a Take on: %s", error)
+        give_up_at = monotonic() + KEEP_TRYING_SECONDS
+        while True:
+            try:
+                with Session(self._engine) as db:
+                    taking_on.take_on(
+                        self._runs,
+                        db,
+                        self._github,
+                        record.task_id,
+                        record.identity,
+                        record.approved,
+                        triage=record.triage,
+                    )
+            except DomainError as error:
+                if error.reason in _NOTHING_TO_TAKE_ON:
+                    return None
+                return TakeOnState("not_taken_on", error.reason, error.message)
+            except Exception as error:
+                if isinstance(error, OperationalError) and "database is locked" in str(error):
+                    if monotonic() < give_up_at:
+                        sleep(PAUSE_SECONDS)
+                        continue
+                    logger.warning("The database stayed busy at a Take on: %s", error)
+                    return TakeOnState(
+                        "not_taken_on",
+                        "database_busy",
+                        "The database was busy, so the Task was not taken on. Take it on again.",
+                    )
+                name = task_numbers.log_name(self._engine, record.task_id)
+                logger.exception("Taking on %s", name)
                 return TakeOnState(
                     "not_taken_on",
-                    "database_busy",
-                    "The database was busy, so the Task was not taken on. Take it on again.",
+                    "take_on_failed",
+                    "cdeck could not take the Task on. Try again.",
                 )
-            name = task_numbers.log_name(self._engine, record.task_id)
-            logger.exception("Taking on %s", name)
-            return TakeOnState(
-                "not_taken_on",
-                "take_on_failed",
-                "cdeck could not take the Task on. Try again.",
-            )
-        return None
+            return None
 
 
 def note_seen(db: Session, register: TakeOns) -> None:

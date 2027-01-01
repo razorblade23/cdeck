@@ -147,7 +147,7 @@ def take_on(
         **task_text.held_text(text),
         **run_fields(task, get_project(db, task.project_id)),
     )
-    runs.begin_approved(db, run, task)
+    runs.begin_approved(db, run, task, launch_after_commit=True)
 
 
 def _check_text(text: approval.TaskText, approved: approval.Approved | None) -> None:

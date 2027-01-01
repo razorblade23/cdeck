@@ -299,6 +299,7 @@ FAILURE_TEXT = {
 
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
 _CARRIED_OUT_STEP_TYPES = carried_out_types()
+_LAUNCH_AFTER_COMMIT = "launch_after_commit"  # the key in a session's `info`
 
 
 def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
@@ -832,10 +833,20 @@ class Runs:
         )
         return self.begin_approved(db, run, task)
 
-    def begin_approved(self, db: Session, run: Run, task: Task, *, dispatch: bool = True) -> int:
+    def begin_approved(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        *,
+        dispatch: bool = True,
+        launch_after_commit: bool = False,
+    ) -> int:
         """Begin a Run that the user approved and that the caller prepared with the write lock
         held, and return its id. A Dispatch is one; so is Run children (ADR-0037). `dispatch` is
-        False for a Run that does none of the Task's work, such as resolving a Conflict.
+        False for a Run that does none of the Task's work, such as resolving a Conflict. With
+        `launch_after_commit`, no Attempt starts before the Run is saved, for a caller that may
+        try again where the save fails.
         """
         db.add(run)
         if dispatch and task.track_awaits_dispatch:  # waiting for this
@@ -848,7 +859,9 @@ class Runs:
             raise _already_has_a_run() from error
         assert run.id is not None
         self._forget_what_is_due()
+        db.info[_LAUNCH_AFTER_COMMIT] = launch_after_commit
         self._begin_next(db, run, task)
+        del db.info[_LAUNCH_AFTER_COMMIT]
         run_id = run.id
         db.commit()
         self._do_what_is_due()
@@ -1807,14 +1820,14 @@ class Runs:
             waiting = ("worktree", None)
         if waiting is None and changes_files and not self._stack_blockers(db, run, task, step):
             return
-        if waiting is not None:
-            # Waits for a cancelled step of the Task to stop, for a place under the cap, for the
+        if waiting is not None or db.info.get(_LAUNCH_AFTER_COMMIT):
+            # Waits for the Run to be saved (`begin_approved`), for a cancelled step of the Task to stop, for a place under the cap, for the
             # Task's Session to end, for the Plan limits to fall or for its Worktree to be made,
             # which the next look at the Run finds; it then starts by itself (ADR-0012, ADR-0017).
             run.state = "queued"
             if step.type not in branch_merging.ROUNDS_STEP_TYPES:
                 step.waiting_limits = limits
-            step.waiting_for, step.waiting_reset = waiting
+            step.waiting_for, step.waiting_reset = waiting or (None, None)
             return
         self._start_attempt(replace(to_start, definition=definition))
 
