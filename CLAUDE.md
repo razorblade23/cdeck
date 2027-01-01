@@ -28,6 +28,10 @@ Before designing or changing anything in the interface, read `docs/ui-patterns.m
 
 Issues and specs live in cdeck as Tasks, managed with the `cdeck task` command. GitHub Issues are only an intake. See `docs/agents/issue-tracker.md`.
 
+### Big work
+
+A feature and the decisions behind it (ADRs, Glossary terms, specs) reach `main` in one Pull request, titled by what it adds. Never open a Pull request to `main` for a decision whose feature is still to be built. Before you work on a `/wayfinder` map or ticket, a spec, or a Parent or Child Task, read `docs/agents/big-work.md`.
+
 ### Triage labels
 
 Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
@@ -52,7 +56,7 @@ Project subagents live in `.claude/agents/`. The main session orchestrates: it o
 | `implementer` | Sonnet | Code and tests for one settled slice (a Task number or precise spec), plus running the tests it affects, never the full suite. Leaves changes uncommitted unless told otherwise. |
 | `test-runner` | Haiku | Any test, lint or build run whose full output the orchestrator doesn't need. Give it test IDs, changed files or a suite name; it returns only failures. |
 
-Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` (or `cdeck task` directly for up to three) → `implementer` per Task → `test-runner` for re-runs → the skill `mattpocock-skills:code-review` → full backend suite once, through `test-runner` → Pull request.
+Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` (or `cdeck task` directly for up to three) → `implementer` per Task → `test-runner` for re-runs → the skill `mattpocock-skills:code-review` → full backend suite once, through `test-runner` → one Pull request, decisions included (`docs/agents/big-work.md`).
 
 For a bug: `diagnoser` → `implementer`, given the diagnosis and the failing test → the same review and full suite. If the bug can't be reproduced, ask the user before anything is fixed.
 

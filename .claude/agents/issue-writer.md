@@ -20,6 +20,7 @@ You write the issues of this repository, which are Tasks in cdeck, from decision
 
 - Prefer **vertical slices**: each Task delivers one observable behaviour end to end (model → API → UI as needed), not a layer ("add DB tables").
 - One Task = one PR-sized change. If a slice needs more than a few files across both backend and frontend, split it and link the parts.
+- If the Parent Task or the map names a `Shared branch:`, follow `docs/agents/big-work.md`: each Task's body begins with the merge line given there under **Runs**, and no Task is blocked by a finished decision ticket.
 - Order them so each slice builds on merged work, and express that with blocking links, not prose.
 
 ## Task body template
