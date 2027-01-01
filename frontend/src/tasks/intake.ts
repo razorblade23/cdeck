@@ -3,6 +3,7 @@
  * whether the text you would take a Task on by is the one on screen.
  */
 
+import type { QueryClient } from '@tanstack/react-query'
 import { taskNumber } from './taskNumber.ts'
 import type { Task } from './api'
 // The `.ts` extension lets node's test runner load this file.
@@ -139,18 +140,53 @@ export function readState(reading: {
   return reading.seen === reading.key ? 'ready' : 'changed'
 }
 
-/** What the panel says once a Task has been taken on. */
-export function takenMessage(taken: {
-  task: Pick<Task, 'column' | 'parent_id'>
-  run: { workflow_name: string; state: string } | null
-  no_run_reason: string | null
-}): string {
-  const where = taken.task.parent_id != null ? 'Open' : 'in Later'
-  const { run } = taken
-  if (run) {
-    const began = run.state === 'queued' ? 'is Queued' : 'began'
-    return `Taken on. It is ${where}, and ${run.workflow_name} ${began}.`
+/**
+ * What the Card of a Task in Intake, the opened Task and its row under its Parent Task say of its
+ * Take on; null if there is nothing to say. `waiting` while cdeck is carrying it out, which names
+ * the Parent Task it is taken along with.
+ */
+export function takeOnLine(task: Pick<Task, 'take_on'>): { waiting: boolean; text: string } | null {
+  const take = task.take_on
+  if (!take) return null
+  if (take.state === 'taking_on') {
+    const along = take.with_number == null ? '' : ` with ${taskNumber(take.with_number)}`
+    return { waiting: true, text: `Taking on…${along}` }
   }
-  const why = taken.no_run_reason ? ` No Run began: ${taken.no_run_reason}` : ''
-  return `Taken on. It is ${where}.${why}`
+  return { waiting: false, text: `Not taken on: ${take.message}` }
+}
+
+type TakeOnState = NonNullable<Task['take_on']>
+
+/** `task` with the mark, if it is the Task pressed and still in Intake. */
+const marked = <T extends Pick<Task, 'id' | 'column'>>(task: T, id: number, take_on: TakeOnState) =>
+  task.id === id && task.column === 'intake' ? { ...task, take_on } : task
+
+/**
+ * Marks the Task with what an accepted press of Take on answered, in every Board and Task read so
+ * far. A reading under way began before that answer, so it is dropped, and can't take the mark off.
+ * Then all of it is read again, which decides, and is not waited for.
+ */
+export async function markTakeOn(queryClient: QueryClient, taskId: number, take_on: TakeOnState) {
+  const boards = { queryKey: ['board'] } // under which the Tasks read by themselves are too
+  await queryClient.cancelQueries(boards)
+  queryClient.setQueriesData<Partial<Task> & { intake?: Task[] }>(boards, (data) => {
+    if (!data) return data
+    if (data.intake) {
+      return { ...data, intake: data.intake.map((task) => marked(task, taskId, take_on)) }
+    }
+    return marked(data as Task, taskId, take_on)
+  })
+  void queryClient.invalidateQueries(boards)
+}
+
+/**
+ * Which of the buttons of a Task in Intake can be pressed. **Take on**, its menu entry included,
+ * needs the text read; neither can while a press is on its way or the Task is being taken on.
+ */
+export function intakeButtons(
+  task: Pick<Task, 'take_on'>,
+  at: { state: ReturnType<typeof readState>; canTurnDown: boolean; pending: boolean },
+): { takeOn: boolean; turnDown: boolean } {
+  const busy = at.pending || takeOnLine(task)?.waiting === true
+  return { takeOn: at.state === 'ready' && !busy, turnDown: at.canTurnDown && !busy }
 }

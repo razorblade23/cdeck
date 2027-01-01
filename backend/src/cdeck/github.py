@@ -136,6 +136,15 @@ class Comments:
 
 
 class GitHub(Protocol):
+    def issue(self, repo: str, number: int) -> Issue | None:
+        """Read the one Issue `number` of the `owner/name` repo: a `ClosedIssue` if it is closed,
+        any other `Issue` if it is open, and None if the number names no Issue (none there is, or
+        a Pull request's).
+
+        Raises GitHubError unless GitHub answered. A repo that can't be found is such a failure.
+        """
+        ...
+
     def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
         """Read the `owner/name` repo, accounting for every `tracked` Issue number.
 
@@ -351,6 +360,16 @@ class _Deadline:
 class GhCli:
     """Reads GitHub through the `gh` CLI and its existing login; cdeck holds no credentials."""
 
+    def issue(self, repo: str, number: int) -> Issue | None:
+        try:
+            repository = self._query_repository(
+                repo, _tracked_issues_query({"issue": number}), ("issue",)
+            )
+            node = repository["issue"]
+            return None if node is None else _parse_issue_of_any_state(node)
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise GitHubError(NOT_UNDERSTOOD) from error
+
     def snapshot(self, repo: str, tracked: Collection[int]) -> Snapshot:
         try:
             issues = self._open_issues(repo)
@@ -366,12 +385,12 @@ class GhCli:
                     node = repository[alias]
                     if node is None:
                         gone.add(number)
-                    elif node["state"] == "OPEN":  # reopened while the pages were read
-                        issues[number] = _parse_issue(node)
-                    elif node["state"] == "CLOSED":
-                        closed.append(_parse_closed_issue(node))
-                    else:
-                        raise ValueError(f"unknown Issue state {node['state']!r}")
+                        continue
+                    found = _parse_issue_of_any_state(node)
+                    if isinstance(found, ClosedIssue):
+                        closed.append(found)
+                    else:  # reopened while the pages were read
+                        issues[number] = found
         except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
         return Snapshot(tuple(issues.values()), tuple(closed), frozenset(gone))
@@ -828,6 +847,15 @@ def _parse_closed_issue(node: dict[str, Any]) -> ClosedIssue:
         reason=reason.lower() if reason else None,
         closed_at=closed_at,
     )
+
+
+def _parse_issue_of_any_state(node: dict[str, Any]) -> Issue:
+    """The Issue of a node that has its state: a `ClosedIssue` if it is closed."""
+    if node["state"] == "OPEN":
+        return _parse_issue(node)
+    if node["state"] == "CLOSED":
+        return _parse_closed_issue(node)
+    raise ValueError(f"unknown Issue state {node['state']!r}")
 
 
 def _parse_time(text: str) -> datetime:

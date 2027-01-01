@@ -680,6 +680,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/intake/read-ahead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Intake Ahead
+         * @description What the page asks as Intake is opened: have the text of each Linked Task with a Card there
+         *     that has none kept be read, so that `GET .../take-on` answers without waiting for GitHub. It is
+         *     read in the background, and a read that fails is only logged. No page is told of a change.
+         */
+        post: operations["read_intake_ahead_api_projects__project_id__intake_read_ahead_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/take-on": {
         parameters: {
             query?: never;
@@ -690,15 +712,20 @@ export interface paths {
         /**
          * Read Take On
          * @description Refused for a Task that can't be taken on by itself, and for a Linked Task whose Issue is
-         *     not open or can't be read.
+         *     not open or can't be read. A Linked Task's Issue and Comments are answered as read before if
+         *     they are kept (`kept`), and with `check` are read from GitHub again.
          */
         get: operations["read_take_on_api_tasks__task_id__take_on_get"];
         put?: never;
         /**
          * Take On
-         * @description Move a Task in Intake to Later, or to Open under its Parent Task, and begin what
-         *     `GET .../take-on` says, approved by this press. Text that changed since you were shown it
-         *     (`issue_changed`) or an Issue that is not open (`issue_not_open`) moves nothing.
+         * @description Accept the press, which approves what `GET .../take-on` says. The Task is then moved from
+         *     Intake to Later, or to Open under its Parent Task, and what follows is begun, in the
+         *     background: until then it says it is being taken on, and if it can't be, why not. Text that
+         *     changed since you were shown it (`issue_changed`) or an Issue that is not open
+         *     (`issue_not_open`) are such reasons. Refused at once: a Task not in Intake by itself, one
+         *     already being taken on (`already_taking_on`), a missing approved text, and any press once cdeck
+         *     is stopping (`cdeck_stopping`).
          */
         post: operations["take_on_api_tasks__task_id__take_on_post"];
         delete?: never;
@@ -718,7 +745,8 @@ export interface paths {
         put?: never;
         /**
          * Turn Down
-         * @description Finish a Task in Intake as `wontfix`. Nothing is written to GitHub.
+         * @description Finish a Task in Intake as `wontfix`. Nothing is written to GitHub. Refused for a Task that
+         *     is being taken on, by itself or with its Parent Task (`already_taking_on`).
          */
         post: operations["turn_down_api_tasks__task_id__turn_down_post"];
         delete?: never;
@@ -2961,6 +2989,7 @@ export interface components {
             column: "intake" | "now" | "next" | "later" | "done";
             /** Latest Run State */
             latest_run_state: ("queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled") | null;
+            take_on?: components["schemas"]["TakeOnState"] | null;
         };
         /**
          * ClaimRead
@@ -4157,6 +4186,7 @@ export interface components {
             position: number;
             /** Taken On At */
             taken_on_at: string | null;
+            take_on?: components["schemas"]["TakeOnState"] | null;
             /** Finished At */
             finished_at: string | null;
             /** Source Idea Id */
@@ -5538,12 +5568,12 @@ export interface components {
              */
             triage: boolean;
         };
-        /** TakeOnRead */
+        /**
+         * TakeOnRead
+         * @description A Take on that was accepted, and is carried out from here on.
+         */
         TakeOnRead: {
-            task: components["schemas"]["TaskRead"];
-            run: components["schemas"]["RunRead"] | null;
-            /** No Run Reason */
-            no_run_reason: string | null;
+            take_on: components["schemas"]["TakeOnState"];
         };
         /**
          * TakeOnSheetRead
@@ -5551,6 +5581,7 @@ export interface components {
          */
         TakeOnSheetRead: {
             approved: components["schemas"]["ApprovedText"];
+            comments: components["schemas"]["CommentsRead"] | null;
             /** Workflow Id */
             workflow_id: string | null;
             /** Workflow Name */
@@ -5563,6 +5594,25 @@ export interface components {
             held_by: components["schemas"]["HeldBy"][];
             /** Merges Without You */
             merges_without_you: boolean;
+            /** Kept */
+            kept: boolean;
+        };
+        /**
+         * TakeOnState
+         * @description Where the Take on of a Task in Intake stands.
+         */
+        TakeOnState: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "taking_on" | "not_taken_on";
+            /** Reason */
+            reason?: string | null;
+            /** Message */
+            message?: string | null;
+            /** With Number */
+            with_number?: number | null;
         };
         /**
          * TaskChoiceRead
@@ -5703,6 +5753,7 @@ export interface components {
             position: number;
             /** Taken On At */
             taken_on_at: string | null;
+            take_on?: components["schemas"]["TakeOnState"] | null;
             /** Finished At */
             finished_at: string | null;
             /** Source Idea Id */
@@ -7841,9 +7892,42 @@ export interface operations {
             };
         };
     };
-    read_take_on_api_tasks__task_id__take_on_get: {
+    read_intake_ahead_api_projects__project_id__intake_read_ahead_post: {
         parameters: {
             query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_take_on_api_tasks__task_id__take_on_get: {
+        parameters: {
+            query?: {
+                check?: boolean;
+            };
             header?: never;
             path: {
                 task_id: number;
@@ -7890,7 +7974,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,26 +1,30 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useState } from 'react'
 import { apiGet, apiPost } from '../api/client'
 import type { components } from '../api/schema'
 import { useProjects } from '../projects/api'
 import { SHEET_KEY, useAllWorkflows } from '../workflows/api'
-import { useComments, useNotes, type Task } from './api'
-import { intakeHolder, readState, sameText, takenMessage, textKey } from './intake'
+import { useComments, useNotes, type Comments, type Task } from './api'
+import { intakeHolder, markTakeOn, readState, sameText, textKey } from './intake'
+import { keptTextQueries, readsAgainByCheck, uncheckedLine } from './keptText'
+import { commentsComeWithText, commentsOfTakeOn, issueNotOpen } from './takeOnComments'
 
 export type TakeOnSheet = components['schemas']['TakeOnSheetRead']
-type TakenOn = components['schemas']['TakeOnRead']
+type Accepted = components['schemas']['TakeOnRead']
 type TurnDown = components['schemas']['TurnDown']
 
 /** What was done with the Task here, to say where its buttons were. */
-export type Outcome = { message: string; runId: number | null }
+export type Outcome = { message: string }
 
 /**
  * Take on and Turn down of the Task in the panel (ADR-0082), with the text they are held to.
  *
- * `sheet` is what `GET .../take-on` answers, whose text the panel shows. It is read again when
- * what cdeck holds of the Task changes, as live updates bring it: not on every change, as for a
- * Linked Task it asks GitHub. A text other than the one you were shown leaves `state` `changed`,
- * with the buttons off, until you say you have read it (`readAgain`).
+ * `sheet` is what `GET .../take-on` answers, whose text the panel shows, its Comments included
+ * (`comments`). It is read again when what cdeck holds of the Task changes, as live updates bring
+ * it: not on every change, as for a Linked Task it asks GitHub. A text other than the one you were
+ * shown leaves `state` `changed`, with the buttons off, until you say you have read it
+ * (`readAgain`). Text cdeck kept is usable at once and checked against GitHub behind it
+ * (`keptText`).
  */
 export function useTakeOn(task: Task) {
   const queryClient = useQueryClient()
@@ -29,10 +33,8 @@ export function useTakeOn(task: Task) {
   const own = holder?.id === task.id
   const linked = task.issue_number !== null
   const notes = useNotes(task.id)
-  const comments = useComments(task.id, inIntake ? task.issue_number : null)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
   const workflows = useAllWorkflows(own)
-  const said = comments.data?.comments
   const changes = JSON.stringify([
     task.title,
     task.body,
@@ -43,28 +45,41 @@ export function useTakeOn(task: Task) {
     task.track,
     task.blocked_by,
     task.children,
+    // A Take on that failed may have failed on a text newer than the one read.
+    task.take_on?.state === 'not_taken_on' && task.take_on.reason,
     notes.data?.map((note) => [note.author, note.text, note.category, note.superseded]),
-    said?.map((comment) => [comment.author, comment.text]),
     project && [project.tracks, project.triage_workflow],
     workflows.data?.map((workflow) => [workflow.id, workflow.usable]),
   ])
-  const sheet = useQuery({
+  const queries = keptTextQueries<TakeOnSheet>({
+    client: queryClient,
     // Not under the boards' key: the text is not moved under you by every change.
-    queryKey: [SHEET_KEY, 'take-on', task.id, changes],
-    queryFn: () => apiGet<TakeOnSheet>(`/tasks/${task.id}/take-on`),
+    key: [SHEET_KEY, 'take-on', task.id, changes],
+    taskId: task.id,
+    get: apiGet<TakeOnSheet>,
+  })
+  const sheet = useQuery({
+    ...queries.sheet,
     enabled:
       own &&
-      notes.data !== undefined &&
-      (!linked || !comments.isPending) &&
+      !notes.isPending &&
       project !== undefined &&
       !workflows.isPending,
     placeholderData: keepPreviousData,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
   })
+  const check = useQuery(queries.check(sheet))
+
+  // The Comments of a Linked Task that can be taken on come with its text, from one reading.
+  const [notOpen, setNotOpen] = useState(false)
+  const closed = issueNotOpen(notOpen, sheet)
+  if (closed !== notOpen) setNotOpen(closed)
+  const fromSheet = commentsComeWithText({ own, linked, notOpen: closed })
+  const read = own ? sheet.data?.comments : undefined
+  const [lastRead, setLastRead] = useState<Comments>()
+  if (read && read !== lastRead) setLastRead(read)
+  const alone = useComments(task.id, inIntake && !fromSheet ? task.issue_number : null, lastRead)
+  const comments = fromSheet ? commentsOfTakeOn(sheet, read, lastRead) : alone
+  const said = comments.data?.comments
 
   const approved = own ? sheet.data?.approved : undefined
   // Whether what is read is what there is now, and not on its way.
@@ -77,26 +92,24 @@ export function useTakeOn(task: Task) {
   if (loaded && matches && seen === null) setSeen(key)
   const state = readState({ loaded, matches, key, seen })
 
-  // The Comments on screen may be older than those of the text: read them once more.
-  const readCommentsAgain = useEffectEvent(() => {
-    if (linked && loaded && !matches) void comments.refetch()
-  })
-  useEffect(() => readCommentsAgain(), [sheet.dataUpdatedAt])
-
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const refetch = () => queryClient.invalidateQueries({ queryKey: ['board'] })
+  /** The text and the Comments once more, each from where it is read. */
+  const readGitHubAgain = () => {
+    if (inIntake && linked && !fromSheet) void alone.refetch()
+    // Kept text not yet checked stays usable meanwhile.
+    void (readsAgainByCheck(sheet) ? check.refetch() : sheet.refetch())
+  }
 
   const takeOn = useMutation({
     mutationFn: (vars: { approved: TakeOnSheet['approved']; triage: boolean }) =>
-      apiPost<TakenOn>(`/tasks/${task.id}/take-on`, vars),
-    onSuccess: async (taken) => {
-      await refetch()
-      setOutcome({ message: takenMessage(taken), runId: taken.run?.id ?? null })
-    },
-    // Nothing moved: show what there is now.
+      apiPost<Accepted>(`/tasks/${task.id}/take-on`, vars),
+    // The Task says from here on where it stands, by this answer until it is read again. That
+    // reading is not waited for: the panel is to close at once.
+    onSuccess: (accepted) => markTakeOn(queryClient, task.id, accepted.take_on),
+    // Refused: show what there is now.
     onError: () => {
-      void comments.refetch()
-      void sheet.refetch()
+      readGitHubAgain()
       void refetch()
     },
   })
@@ -111,7 +124,7 @@ export function useTakeOn(task: Task) {
     },
     onSuccess: async () => {
       await refetch()
-      setOutcome({ message: 'Turned down. It is in Done as wontfix.', runId: null })
+      setOutcome({ message: 'Turned down. It is in Done as wontfix.' })
     },
   })
 
@@ -120,8 +133,24 @@ export function useTakeOn(task: Task) {
     inIntake,
     own,
     approved,
+    /**
+     * The Comments for the timeline of a Linked Task that can be taken on, whose refetch reads the
+     * text again too; else the timeline reads its own.
+     */
+    comments: own && linked
+      ? {
+          data: comments.data,
+          error: comments.error,
+          isFetching: comments.isFetching,
+          refetch: readGitHubAgain,
+        }
+      : undefined,
+    /** The last Comments that came with the text, shown while the timeline reads its own. */
+    commentsBefore: lastRead,
     sheet: own ? sheet.data : undefined,
     state,
+    /** That kept text could not be checked against GitHub. */
+    unchecked: own ? uncheckedLine(sheet, check) : null,
     /** Why the text to take the Task on by can't be read. */
     readError: own && !sheet.isFetching ? sheet.error : null,
     /** Turn down needs the text read, and no newer one waiting. */
@@ -130,8 +159,7 @@ export function useTakeOn(task: Task) {
     readAgain: () => {
       takeOn.reset()
       if (loaded && matches) return setSeen(key)
-      void comments.refetch()
-      void sheet.refetch()
+      readGitHubAgain()
     },
     /** Take the text now on screen as read, as after your own edit. */
     reread: () => setSeen(null),

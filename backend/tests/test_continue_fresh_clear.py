@@ -1053,6 +1053,9 @@ def test_after_a_restart_nothing_more_is_typed(
         hand_off(client, session_host, task)
         if at == "clearing":
             wait_until(lambda: len(typed(session_host, task)) == 2)
+        else:
+            stopping.set()  # as the signal that stops the server does, while the app still runs
+            time.sleep(0.5)
 
     with watching_app(tmp_path, github, session_host) as client:
         session_host.report_conversation(task, None)

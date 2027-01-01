@@ -102,7 +102,8 @@ class ContinueFreshes:
     Start would send the Agent for the Task of this id, without a Starter skill, its second argument
     being the id of the Continuation Note, which follows in full and is not summed up in it.
 
-    Nothing is cleared or sent unless `running` is in effect.
+    Nothing is cleared or sent unless `running` is in effect, and no clear is begun once
+    `stopping` is set.
     """
 
     def __init__(
@@ -114,6 +115,7 @@ class ContinueFreshes:
         starting: Callable[[int, int | None], str],
         *,
         watched: bool,
+        stopping: Event,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -121,6 +123,7 @@ class ContinueFreshes:
         self._changed = changed
         self._starting = starting
         self._watched = watched
+        self._stopping = stopping
         self._pressed: dict[str, _Pressed] = {}
         # Held while one is begun or takes a step, the saving of its Note included, so that a
         # Cancel comes either before or after it. What only reads the progress does without. It is
@@ -132,7 +135,11 @@ class ContinueFreshes:
 
     @contextmanager
     def running(self) -> Iterator[None]:
-        """While the app runs. On leaving, each thread under way is told to type nothing more."""
+        """While the app runs. On leaving, each thread under way is told to type nothing more.
+
+        No clear is begun once `stopping` is set, which is before that; what follows a clear
+        already begun is still typed until leaving, so that the Note gets there.
+        """
         stop = self._stop = Event()
         try:
             yield
@@ -547,7 +554,7 @@ class ContinueFreshes:
             settled = _is_settled(over_for)
             with self._lock:
                 before = pressed.progress
-                if before.state not in CANCELLABLE or stop.is_set():
+                if before.state not in CANCELLABLE or stop.is_set() or self._stopping.is_set():
                     return None
                 if settled and then is not None:
                     pressed.progress = replace(before, state=then)

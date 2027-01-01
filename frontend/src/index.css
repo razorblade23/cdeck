@@ -8802,6 +8802,16 @@ input.switch:disabled {
   rotate: -90deg;
 }
 
+/* Why a Task was not taken on is shown whole, however long its words. */
+:is(.intake-card, .intake-actions) .card-status {
+  overflow-wrap: anywhere;
+}
+
+/* Scrolled to after a Take on: clear of the phone's bottom tabs. */
+.has-bottom-tabs .intake-card {
+  scroll-margin-block: 0.75rem calc(5rem + env(safe-area-inset-bottom));
+}
+
 .intake-source {
   display: flex;
   flex-wrap: wrap;

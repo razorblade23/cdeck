@@ -8,21 +8,26 @@ What follows is read by `plan`, both to say it before the press and to do it:
 - a Parent Task: nothing, and every Task below it in Intake is taken on with it.
 
 A Workflow that can't run never keeps a Task in Intake: the Task is taken on, and the plan says why
-no Run began.
+no Run begins.
+
+`take_ons` calls `take_on` in a thread of its own, once the press has been answered.
 
 Free functions that take `Runs`.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
 
 from sqlmodel import Session
 
-from cdeck.board import intake, tasks
+from cdeck import stopwatch
+from cdeck.board import intake, kept_issues, tasks
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.routing import HUMAN
-from cdeck.board.task_lookup import get_task
+from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
 from cdeck.board.task_tree import TaskTree
 from cdeck.board.track_workflow import resolve, routed, run_fields
 from cdeck.db import lock_out_other_changes
@@ -30,6 +35,22 @@ from cdeck.github import GitHub
 from cdeck.workflows import approval, files, task_text
 from cdeck.workflows.models import Run
 from cdeck.workflows.runs import Runs
+
+# A Task as it is while it stays in Intake: which Task it is, and when it last left Done. One that
+# is finished and comes back has another, and what was pressed or said before is not about it.
+Stay = tuple[TaskIdentity, datetime | None]
+
+
+def stay_of(task: Task) -> Stay:
+    return (identity_of(task), task.left_done_at)
+
+
+def _get_pressed(db: Session, task_id: int, stay: Stay) -> Task:
+    """The Task you pressed, refusing one that has left Intake since, also if it came back."""
+    task = get_same_task(db, task_id, stay[0])
+    if stay_of(task) != stay:
+        raise intake.not_in_intake(task)
+    return task
 
 
 @dataclass(frozen=True)
@@ -92,42 +113,54 @@ def take_on(
     db: Session,
     github: GitHub,
     task_id: int,
+    stay: Stay,
     approved: approval.Approved | None,
     *,
     triage: bool,
-) -> tuple[int | None, str | None]:
+    save: Callable[[Session], None],
+) -> None:
     """Take the Task on: move it, and every Task below it that is in Intake, to Later or Open,
-    and, unless `triage` is false, begin what `plan` gives. The move and the Run are one commit.
-    Returns the Run's id, if one began, and why none did where `triage` asked for one.
+    and, unless `triage` is false, begin what `plan` gives. The move and the Run are one commit,
+    which `save` makes, or refuses by raising. The Run's first step is started after it.
+    `stay` is that of the Task you pressed, so that one that left Intake and came back, or a later
+    one given its id, is left alone.
 
     Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it, and then
     nothing has moved.
     """
-    task = get_task(db, task_id)
+    since = kept_issues.of(db).mark()
+    task = _get_pressed(db, task_id, stay)
     check_in_intake(db, task)  # said before whatever is wrong with the text
     text = None
     if task.issue_number is not None:
-        text = task_text.read(db, github, task)
+        # Read anew, not waiting for a read begun before the press.
+        text, _ = task_text.read_in_intake(db, github, task, since, shared=False)
         _check_text(text, approved)
     if triage:
-        runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
+        with stopwatch.spending(stopwatch.GIT):
+            runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
 
     lock_out_other_changes(db)
-    task = get_task(db, task_id)
+    db.expire_all()  # what was read before the lock may have changed since
+    task = _get_pressed(db, task_id, stay)
     ensure_not_archived(get_project(db, task.project_id))
     check_in_intake(db, task)
     if task.issue_number != (text.number if text else None):
         raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-    if text is None:  # a Local Task's text is cdeck's own, read now that changes are locked out
+    # What of the text is cdeck's own is compared now that changes are locked out: all of a Local
+    # Task's, and the Notes of a Linked one, whose Issue was read above.
+    if text is None:
         text = task_text.read(db, github, task)
-        _check_text(text, approved)
+    else:
+        text = replace(text, notes=task_text.notes_of(db, task_id))
+    _check_text(text, approved)
     found = plan(runs, db, task)
     for one in (task_id, *found.takes_along):
         tasks.place_task(db, get_task(db, one), "later")
     if not triage or found.workflow is None:
-        db.commit()
+        save(db)
         runs.changed()
-        return None, found.no_run_reason if triage else None
+        return
     task = get_task(db, task_id)
     workflow = found.workflow
     assert workflow.document is not None
@@ -140,7 +173,7 @@ def take_on(
         **task_text.held_text(text),
         **run_fields(task, get_project(db, task.project_id)),
     )
-    return runs.begin_approved(db, run, task), None
+    runs.begin_approved(db, run, task, save=save)
 
 
 def _check_text(text: approval.TaskText, approved: approval.Approved | None) -> None:

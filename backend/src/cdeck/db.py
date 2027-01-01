@@ -1,14 +1,19 @@
+import logging
 import os
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Event
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from alembic import command
 from alembic.config import Config
 from fastapi import Request
-from sqlalchemy import Engine, make_url
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import Engine, event, make_url
+from sqlalchemy.pool import QueuePool, StaticPool
 from sqlmodel import Session, create_engine
+
+from cdeck import stopwatch
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
@@ -16,6 +21,13 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 # Opening a Session under the lock runs git and tmux commands, up to about 14 s in all when each
 # is as slow as its own timeout allows, so the wait must outlast that.
 BUSY_TIMEOUT_SECONDS = 15
+
+# How often the WAL of a database in WAL mode is copied into the database, and the WAL's length in
+# pages past which a commit does it itself, if that has not kept up.
+CHECKPOINT_SECONDS = 5
+CHECKPOINT_BACKSTOP_PAGES = 16_384  # 64 MB
+
+logger = logging.getLogger(__name__)
 
 
 def make_engine(database_url: str) -> Engine:
@@ -29,15 +41,56 @@ def make_engine(database_url: str) -> Engine:
 
     Every SQLite connection waits up to `BUSY_TIMEOUT_SECONDS` for the write lock, unless the URL
     sets its own `timeout`.
+
+    A database in a file is kept in WAL mode with `synchronous=NORMAL` (ADR-0085), and its pool
+    opens as many connections as are asked for, so that no request waits for one.
     """
     kwargs: dict = {"connect_args": {"check_same_thread": False}, "hide_parameters": True}
-    if make_url(database_url).get_backend_name() == "sqlite" and (
-        "timeout" not in make_url(database_url).query
-    ):
+    url = make_url(database_url)
+    sqlite = url.get_backend_name() == "sqlite"
+    if sqlite and "timeout" not in url.query:
         kwargs["connect_args"]["timeout"] = BUSY_TIMEOUT_SECONDS
     if database_url in ("sqlite://", "sqlite:///:memory:"):
         kwargs["poolclass"] = StaticPool
-    return create_engine(database_url, **kwargs)
+    # SQLAlchemy gives a database in a file a pool of connections, and one in memory none.
+    in_file = sqlite and url.get_dialect().get_pool_class(url) is QueuePool
+    if in_file:
+        # A request holds its connection while it waits for the write lock, or for tmux or git
+        # after a read. A limit would make others, a Take on among them, wait behind it.
+        kwargs["max_overflow"] = -1
+    engine = create_engine(database_url, **kwargs)
+    if in_file:
+        event.listen(engine, "connect", _commit_without_waiting_for_the_disk)
+    return engine
+
+
+def _commit_without_waiting_for_the_disk(connection: sqlite3.Connection, _record: object) -> None:
+    """A commit holds the write lock, and in SQLite's default journal mode it waits for the disk
+    several times: seconds each while other programs write a lot. In WAL mode with
+    `synchronous=NORMAL` a commit doesn't, and readers and the writer don't block each other.
+    A power cut can then undo the latest commits, but not damage the database.
+
+    What does wait for the disk is copying the WAL into the database, which SQLite does inside
+    the commit that finds it long enough. That is left to `run_checkpoints`.
+    """
+    (mode,), *_ = connection.execute("PRAGMA journal_mode=WAL").fetchall()
+    if mode == "wal":  # in the other modes, NORMAL risks the database itself
+        connection.execute("PRAGMA synchronous=NORMAL")
+        connection.execute(f"PRAGMA wal_autocheckpoint={CHECKPOINT_BACKSTOP_PAGES}")
+
+
+def run_checkpoints(engine: Engine, stop: Event) -> None:
+    """Copy the WAL into the database every `CHECKPOINT_SECONDS` until `stop`, so that no request
+    waits for it (ADR-0085). A passive checkpoint holds up no reader and no writer.
+    """
+    if database_file(engine) is None:
+        return  # in memory: one connection, which all threads share
+    while not stop.wait(CHECKPOINT_SECONDS):
+        try:
+            with engine.connect() as connection:
+                connection.exec_driver_sql("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+        except Exception:
+            logger.exception("Copying the WAL into the database")
 
 
 def database_file(engine: Engine) -> str | None:
@@ -74,7 +127,8 @@ def lock_out_other_changes(session: Session) -> None:
     take the lock, or write, wait their turn. Call it before any read it protects, and never
     hold it while reading GitHub. A write that matches no row is enough to take the lock.
     """
-    session.connection().exec_driver_sql("UPDATE project SET id = id WHERE 0")
+    with stopwatch.spending(stopwatch.DATABASE):
+        session.connection().exec_driver_sql("UPDATE project SET id = id WHERE 0")
 
 
 def get_session(request: Request) -> Iterator[Session]:

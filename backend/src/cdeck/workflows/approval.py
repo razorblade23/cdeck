@@ -8,11 +8,11 @@ Category and Superseded mark are part of it too (ADR-0084).
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
-from cdeck.github import Comment, GitHub, GitHubError, Issue
+from cdeck.github import ClosedIssue, Comments, GitHub, GitHubError, Issue
 
 COMMENTS_TIME_LIMIT_SECONDS = 20
 
@@ -44,7 +44,8 @@ def same_notes(read: Sequence[HeldNote], held: Sequence[Mapping[str, Any]]) -> b
 class TaskText:
     """A Task's text: an Issue's title, body and visible Comments (author and text, oldest first),
     and the Task's Notes (oldest first, Superseded ones included). A Local Task's has no number or
-    url, and no Comments.
+    url, and no Comments. `comments_read` is what an Issue's Comments were read as, with their times
+    and how many are hidden; it is not part of the text.
     """
 
     number: int | None
@@ -53,6 +54,7 @@ class TaskText:
     body: str
     comments: tuple[tuple[str | None, str], ...]
     notes: tuple[HeldNote, ...] = ()
+    comments_read: Comments | None = field(default=None, compare=False)
 
     def as_comments(self) -> list[dict[str, str | None]]:
         return [{"author": author, "text": text} for author, text in self.comments]
@@ -85,22 +87,28 @@ class Approved:
         )
 
 
-def read_open_issue(github: GitHub, repo: str, number: int) -> tuple[Issue, tuple[Comment, ...]]:
-    """The open Issue and its visible Comments, with their times, as GitHub has them now.
+def read_open_issue(
+    github: GitHub, repo: str, number: int, *, by_number: bool = False
+) -> tuple[Issue, Comments]:
+    """The open Issue and its Comments, with their times, as GitHub has them now.
+    `by_number` reads that one Issue, which is quicker than finding it among all the open ones.
 
     Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
     """
     try:
-        snapshot = github.snapshot(repo, [number])
-        issue = next((i for i in snapshot.open_issues if i.number == number), None)
-        if issue is None:
+        if by_number:
+            issue = github.issue(repo, number)
+        else:
+            snapshot = github.snapshot(repo, [number])
+            issue = next((i for i in snapshot.open_issues if i.number == number), None)
+        if issue is None or isinstance(issue, ClosedIssue):
             raise RuleViolation(
                 "issue_not_open", f"Issue #{number} is not open, so no Run can begin on it."
             )
         comments = github.comments(repo, number, COMMENTS_TIME_LIMIT_SECONDS)
     except GitHubError as error:
         raise UpstreamFailure("github_unreadable", str(error)) from error
-    return issue, tuple(comments.visible)
+    return issue, comments
 
 
 def read_issue(github: GitHub, repo: str, number: int) -> TaskText:
@@ -108,14 +116,24 @@ def read_issue(github: GitHub, repo: str, number: int) -> TaskText:
 
     Raises UpstreamFailure if they can't be read, and RuleViolation if the Issue is not open.
     """
-    issue, comments = read_open_issue(github, repo, number)
+    return text_of(*read_open_issue(github, repo, number))
+
+
+def text_of(issue: Issue, comments: Comments) -> TaskText:
+    """An open Issue and its Comments, as read, as text to approve."""
     return TaskText(
         number=issue.number,
         url=issue.url,
         title=issue.title,
         body=issue.body or "",
-        comments=tuple((c.author, c.body) for c in comments),
+        comments=tuple((c.author, c.body) for c in comments.visible),
+        comments_read=comments,
     )
+
+
+def required() -> InvalidInput:
+    """Why nothing is done for a text that was not approved."""
+    return InvalidInput("approval_required", "A Run needs the text of its Task that you approve.")
 
 
 def check_approved(read: TaskText, approved: Approved | None) -> None:
@@ -124,10 +142,7 @@ def check_approved(read: TaskText, approved: Approved | None) -> None:
     Raises InvalidInput if nothing was approved, and RuleViolation if the text changed.
     """
     if approved is None:
-        raise InvalidInput(
-            "approval_required",
-            "A Run needs the text of its Task that you approve.",
-        )
+        raise required()
     if (read.title, read.body, read.comments, read.notes) != (
         approved.title,
         approved.body,

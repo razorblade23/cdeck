@@ -4,6 +4,9 @@ Their Projects are laid out unlike this repository and, but where a test says ot
 GitHub repo and only the Workflows a test writes.
 """
 
+import sqlite3
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -49,16 +52,47 @@ def shown(client: TestClient, task_id: int) -> dict:
     return response.json()
 
 
-def take_on(client: TestClient, task_id: int, approved: dict | None = None, **body):
+def press(client: TestClient, task_id: int, approved: dict | None = None, **body):
+    """Press Take on, which is answered before anything is done."""
     if approved is None:
         approved = shown(client, task_id)["approved"]
     return client.post(f"/api/tasks/{task_id}/take-on", json={"approved": approved, **body})
 
 
+def carried_out() -> None:
+    """Wait until every Take on that was accepted has ended."""
+    for thread in [t for t in threading.enumerate() if t.name == "take-on"]:
+        thread.join(20)
+        assert not thread.is_alive(), "A Take on did not end."
+
+
+def take_on(client: TestClient, task_id: int, approved: dict | None = None, **body):
+    """Press Take on, and wait until what it began has ended."""
+    response = press(client, task_id, approved, **body)
+    carried_out()
+    return response
+
+
 def taken(client: TestClient, task_id: int, **body) -> dict:
+    """Take the Task on, and read what then shows: the moved Task, and the Run that began."""
     response = take_on(client, task_id, **body)
-    assert response.status_code == 200, response.text
-    return response.json()
+    assert response.status_code == 202, response.text
+    task = read(client, task_id)
+    assert task["column"] != "intake", task["take_on"]
+    assert task["take_on"] is None
+    runs = runs_of(client, task_id)
+    assert len(runs) <= 1
+    return {"task": task, "run": runs[0] if runs else None}
+
+
+def not_taken(client: TestClient, response, task_id: int, reason: str) -> str:
+    """That the press was accepted, and the Task stays in Intake with this reason and no Run."""
+    assert response.status_code == 202, response.text
+    task = read(client, task_id)
+    assert task["column"] == "intake"
+    assert (task["take_on"]["state"], task["take_on"]["reason"]) == ("not_taken_on", reason)
+    assert runs_of(client, task_id) == []
+    return task["take_on"]["message"]
 
 
 def later(client: TestClient, project: dict) -> list[str]:
@@ -87,8 +121,6 @@ def test_taking_on_moves_the_task_to_the_bottom_of_later_and_begins_triage(
     assert answer["task"]["column"] == "later"
     assert answer["task"]["taken_on_at"] is not None
     assert (answer["run"]["workflow_id"], answer["run"]["state"]) == ("look", "at_gate")
-    assert answer["no_run_reason"] is None
-    assert [r["id"] for r in runs_of(client, task["id"])] == [answer["run"]["id"]]
 
 
 def test_take_on_without_triage_only_moves_the_task(client: TestClient, project: dict) -> None:
@@ -96,9 +128,8 @@ def test_take_on_without_triage_only_moves_the_task(client: TestClient, project:
 
     answer = taken(client, task["id"], triage=False)
 
-    assert (answer["run"], answer["no_run_reason"]) == (None, None)
+    assert answer["run"] is None
     assert read(client, task["id"])["column"] == "later"
-    assert runs_of(client, task["id"]) == []
 
 
 def test_changed_text_moves_nothing_and_the_new_text_can_be_read(
@@ -109,10 +140,10 @@ def test_changed_text_moves_nothing_and_the_new_text_can_be_read(
     client.patch(f"/api/tasks/{task['id']}", json={"body": "and also this"})
 
     for triage in (True, False):
-        refused(take_on(client, task["id"], old, triage=triage), "issue_changed")
+        response = take_on(client, task["id"], old, triage=triage)
+        message = not_taken(client, response, task["id"], "issue_changed")
+        assert "not taken on" in message
 
-    assert read(client, task["id"])["column"] == "intake"
-    assert runs_of(client, task["id"]) == []
     assert shown(client, task["id"])["approved"]["body"] == "and also this"
 
 
@@ -129,9 +160,7 @@ def test_an_issue_that_is_no_longer_open_is_not_taken_on(
     assert (approved["title"], approved["body"]) == ("Stranger's", "Do this.")
 
     github.close_issue(REPO, 1)
-    refused(take_on(client, task["id"], approved), "issue_not_open")
-
-    assert read(client, task["id"])["column"] == "intake"
+    not_taken(client, take_on(client, task["id"], approved), task["id"], "issue_not_open")
 
 
 def test_taking_on_needs_the_text_and_writes_nothing_to_github(
@@ -147,12 +176,12 @@ def test_taking_on_needs_the_text_and_writes_nothing_to_github(
     none = client.post(f"/api/tasks/{task['id']}/take-on", json={})
     assert none.status_code == 422
     assert none.json()["reason"] == "approval_required"
+    # No Triage Workflow is picked: said beforehand, and taken on all the same.
+    assert "Triage" in shown(client, task["id"])["no_run_reason"]
     answer = taken(client, task["id"])
 
     assert answer["task"]["column"] == "later"
-    # No Triage Workflow is picked: taken on all the same.
     assert answer["run"] is None
-    assert "Triage" in answer["no_run_reason"]
     assert github.writes == []
 
 
@@ -196,7 +225,6 @@ def test_a_parent_task_takes_every_task_below_it_along_and_begins_nothing(
     answer = taken(client, parent["id"])
 
     assert answer["run"] is None
-    assert answer["no_run_reason"] == before["no_run_reason"]
     for one in (parent, child, grandchild):
         now = read(client, one["id"])
         assert now["column"] == "later"
@@ -276,7 +304,6 @@ def test_without_a_usable_triage_workflow_the_task_is_still_taken_on(
 
     assert answer["task"]["column"] == "later"
     assert answer["run"] is None
-    assert answer["no_run_reason"] == before["no_run_reason"]
 
 
 def test_a_blocked_tasks_triage_is_queued(client: TestClient, project: dict) -> None:
@@ -303,12 +330,10 @@ def test_the_move_and_the_run_are_saved_together(
         raise RuntimeError("the Run could not begin")
 
     monkeypatch.setattr(client.app.state.runs, "_begin_next", fails)
-    with pytest.raises(RuntimeError):
-        take_on(client, task["id"], approved)
+    response = take_on(client, task["id"], approved)
 
-    now = read(client, task["id"])
-    assert (now["column"], now["taken_on_at"]) == ("intake", None)
-    assert runs_of(client, task["id"]) == []
+    not_taken(client, response, task["id"], "take_on_failed")
+    assert read(client, task["id"])["taken_on_at"] is None
 
 
 # --- Turn down -----------------------------------------------------------------------------
@@ -383,3 +408,46 @@ def test_dismiss_and_delete_still_work_in_intake(
 
     assert response.is_success, response.text
     assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+
+
+# --- What must not delay it ----------------------------------------------------------------
+
+
+def moved_in_time(client: TestClient, task_id: int, let_go: Callable[[], object]) -> None:
+    """Take the Task on, and fail unless it is answered and has moved in time. `let_go` ends what
+    would keep it waiting, so that a failing test ends too.
+    """
+    approved = shown(client, task_id)["approved"]
+    answers = []
+    taking = threading.Thread(
+        target=lambda: answers.append(take_on(client, task_id, approved, triage=False))
+    )
+    taking.start()
+    taking.join(10)  # under the 15 s a locked database and the 30 s a full pool are waited for
+    waiting_still = taking.is_alive()
+    let_go()
+    taking.join(60)
+    assert not waiting_still, "Take on waited"
+    assert [answer.status_code for answer in answers] == [202]
+    assert read(client, task_id)["column"] == "later"
+
+
+def test_taking_on_does_not_wait_for_whoever_is_reading_the_database(
+    client: TestClient, project: dict, database_file: Path
+) -> None:
+    task = waiting(client, project)
+    reader = sqlite3.connect(database_file, isolation_level=None, check_same_thread=False)
+    reader.execute("BEGIN")
+    reader.execute("SELECT * FROM task").fetchall()
+
+    moved_in_time(client, task["id"], reader.close)
+
+
+def test_taking_on_does_not_wait_for_a_connection_that_other_requests_hold(
+    client: TestClient, project: dict
+) -> None:
+    task = waiting(client, project)
+    # As many requests as the server carries out at once, each still holding its connection.
+    held = [client.app.state.engine.connect() for _ in range(40)]
+
+    moved_in_time(client, task["id"], lambda: [one.close() for one in held])

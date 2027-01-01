@@ -31,7 +31,7 @@ from cdeck.board import (
 from cdeck.board.models import utcnow
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
-from cdeck.db import database_file, make_engine, run_migrations
+from cdeck.db import database_file, make_engine, run_checkpoints, run_migrations
 from cdeck.errors import register_error_handlers
 from cdeck.git import Git, GitCli
 from cdeck.github import GhCli, GitHub
@@ -77,8 +77,10 @@ from cdeck.session_host import SessionHost, TmuxSessionHost
 from cdeck.workflows import records
 from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.notifications import RunNotifier
+from cdeck.workflows.read_ahead import ReadAhead
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
+from cdeck.workflows.take_ons import TakeOns
 
 logger = logging.getLogger(__name__)
 # How long a shutdown waits for a merge under way, well within the time systemd gives a stop.
@@ -187,6 +189,11 @@ def sync_timer(app: FastAPI, settings: Settings) -> AbstractContextManager[None]
     )
     run = partial(sync.run_timer, background, settings.sync_interval_seconds)
     return background_thread("sync-timer", run)
+
+
+def database_checkpoints(app: FastAPI) -> AbstractContextManager[None]:
+    """Copy the database's WAL into it while the app runs, off the requests that commit."""
+    return background_thread("database-checkpoints", partial(run_checkpoints, app.state.engine))
 
 
 def daily_backups(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
@@ -329,6 +336,7 @@ def create_app(
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
             app.state.continue_freshes.running(),  # before the watch, so that it ends after it
+            database_checkpoints(app),
             daily_backups(app, settings),
             sync_timer(app, settings),
             session_watch(app, settings),
@@ -336,8 +344,12 @@ def create_app(
             cleanup_of_uploads(app, settings),
             run_observer(app, settings),
             pending_triggers(app),
+            app.state.take_ons.running(),  # last, so that it ends first
         ):
             yield
+            # Before the wait for a merge: no Take on may save during it. The signal that stops the
+            # server has set it already, but the app can be stopped without one.
+            app.state.stopping.set()
             # A merge under way is let finish: the server stops waiting for its request after a
             # few seconds, and then ends the process once the app has shut down.
             merges = merge_progress.of(app.state.engine)
@@ -373,6 +385,7 @@ def create_app(
             app.state.engine, app.state.github, app.state.agents, task_id, note_id
         ),
         watched=settings.session_watch_enabled,
+        stopping=stopping,
     )
     agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()
@@ -421,6 +434,14 @@ def create_app(
             project_id,
         ),
     )
+    app.state.take_ons = TakeOns(
+        app.state.engine,
+        app.state.runs,
+        app.state.github,
+        lambda: app.state.changes.publish(),
+        stopping,
+    )
+    app.state.read_ahead = ReadAhead(app.state.engine, app.state.github, stopping)
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.
     app.add_middleware(AccessMiddleware, allowed_hosts=settings.allowed_hosts.split(","))

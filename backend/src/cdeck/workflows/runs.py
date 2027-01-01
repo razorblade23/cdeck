@@ -305,6 +305,9 @@ FAILURE_TEXT = {
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
 _CARRIED_OUT_STEP_TYPES = carried_out_types()
 
+# Set in a session's `info` while a Run is begun whose first Attempt is to start after the commit.
+_START_AFTER_SAVE = "start_after_save"
+
 
 def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
     """What is wrong with the output by the step's `output` schema, or None if nothing is."""
@@ -837,10 +840,22 @@ class Runs:
         )
         return self.begin_approved(db, run, task)
 
-    def begin_approved(self, db: Session, run: Run, task: Task, *, dispatch: bool = True) -> int:
+    def begin_approved(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        *,
+        dispatch: bool = True,
+        save: Callable[[Session], None] | None = None,
+    ) -> int:
         """Begin a Run that the user approved and that the caller prepared with the write lock
         held, and return its id. A Dispatch is one; so is Run children (ADR-0037). `dispatch` is
         False for a Run that does none of the Task's work, such as resolving a Conflict.
+
+        `save` is a Take on's, which commits in place of `db.commit`. The Attempt of the first
+        step is then started only after it, as for a Queued step, so that nothing is run for a
+        Run that is not saved (ADR-0082), and a save that fails can be tried again.
         """
         db.add(run)
         if dispatch and task.track_awaits_dispatch:  # waiting for this
@@ -853,9 +868,16 @@ class Runs:
             raise _already_has_a_run() from error
         assert run.id is not None
         self._forget_what_is_due()
-        self._begin_next(db, run, task)
+        db.info[_START_AFTER_SAVE] = save is not None
+        try:
+            self._begin_next(db, run, task)
+        finally:
+            del db.info[_START_AFTER_SAVE]
         run_id = run.id
-        db.commit()
+        if save is None:
+            db.commit()
+        else:
+            save(db)
         self._do_what_is_due()
         if run.state == "queued":  # may only be waiting for its Worktree to be made
             admission.try_to_start(self, db, run_id)
@@ -1808,6 +1830,9 @@ class Runs:
             self._fail_step(
                 run, step, "agent_not_available", f"There is no step adapter for {agent}."
             )
+            return
+        if db.info.get(_START_AFTER_SAVE):  # see `begin_approved`
+            run.state = "queued"
             return
         # A Run going straight on passes older Queued Runs only to a step under the limit of the
         # one it just finished; any other step queues by age (ADR-0035).

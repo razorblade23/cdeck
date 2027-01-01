@@ -48,6 +48,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.sessions import SessionStates
 from cdeck.board.task_numbers import numbers_of
 from cdeck.db import lock_out_other_changes
+from cdeck.github import Comments
 from cdeck.note_category import Category, CategoryOrPlain
 from cdeck.routers import desk
 from cdeck.routers.agent_rules import (
@@ -68,9 +69,10 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
-from cdeck.workflows import queued_runs
+from cdeck.workflows import queued_runs, take_ons
 from cdeck.workflows.models import Run, RunState
 from cdeck.workflows.occupancy import unfinished_task_ids
+from cdeck.workflows.take_ons import TakeOnState
 
 router = APIRouter(tags=["tasks"])
 
@@ -100,6 +102,7 @@ class ChildTaskRead(TaskChoiceRead):
     """A Child Task in the list of its Parent Task."""
 
     latest_run_state: RunState | None  # of its latest Run; None for a Task with no Run
+    take_on: TakeOnState | None = None  # its Take on, while it is in Intake
 
 
 class ChildProgress(BaseModel):
@@ -145,6 +148,9 @@ class TaskRead(BaseModel):
     column: ColumnName
     position: int
     taken_on_at: datetime | None  # None for a Task never taken on, as one in Intake
+    # Where your Take on of it, or of a Parent Task that takes it along, stands, while it is in
+    # Intake (ADR-0082); None if there is none.
+    take_on: TakeOnState | None = None
     finished_at: datetime | None
     source_idea_id: int | None
     issue_number: int | None  # None for a Local Task
@@ -251,6 +257,16 @@ class CommentRead(BaseModel):
 class CommentsRead(BaseModel):
     comments: list[CommentRead]  # those not hidden on GitHub, oldest first
     hidden_count: int
+
+    @classmethod
+    def from_read(cls, found: Comments) -> "CommentsRead":
+        return cls(
+            comments=[
+                CommentRead(author=c.author, created_at=c.created_at, text=c.body)
+                for c in found.visible
+            ],
+            hidden_count=found.hidden_count,
+        )
 
 
 class NoteRef(BaseModel):
@@ -470,10 +486,12 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     held = _claims_on(found, states)
     on_track = _tracks_of(found)
     came_from = _sources(found)
+    db = object_session(found[0]) if found else None
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields},
+            take_on=take_ons.state_of(db, task) if isinstance(db, Session) else None,
             labels=own_labels[task.id],
             **in_tree[task.id],
             claim=held.get(task.id),
@@ -577,7 +595,7 @@ def _tree_fields(
             "ancestor_ids": [a.id for a in ancestors],
             "ancestor_numbers": [a.number for a in ancestors],
             "ancestors": [_choice_read(a) for a in ancestors],
-            "children": [_child_read(c, latest_runs.get(c.id)) for c in tree.children(task_id)],
+            "children": [_child_read(db, c, latest_runs.get(c.id)) for c in tree.children(task_id)],
             "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
             "inside": inside and InsideRead(**asdict(inside)),
             "blocked_child_ids": [c.id for c in blocked_children],
@@ -608,9 +626,16 @@ def _choice_read(task: task_tree.Node | Task) -> TaskChoiceRead:
     return TaskChoiceRead(id=task.id, number=task.number, title=task.title, column=task.column)
 
 
-def _child_read(child: task_tree.Node, latest: tuple[Run, Task] | None) -> ChildTaskRead:
+def _child_read(
+    db: Session, child: task_tree.Node, latest: tuple[Run, Task] | None
+) -> ChildTaskRead:
     state = latest[0].state if latest else None
-    return ChildTaskRead(**_choice_read(child).model_dump(), latest_run_state=state)
+    stored = db.get(Task, child.id) if child.column == "intake" else None
+    return ChildTaskRead(
+        **_choice_read(child).model_dump(),
+        latest_run_state=state,
+        take_on=take_ons.state_of(db, stored) if stored else None,
+    )
 
 
 def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
@@ -746,14 +771,7 @@ def get_task(task_id: int, session: SessionDep, host: SessionHostDep):
 
 @router.get("/tasks/{task_id}/comments", response_model=CommentsRead)
 def get_comments(task_id: int, session: SessionDep, github: GitHubDep):
-    found = comments.read_comments(session, github, task_id)
-    return CommentsRead(
-        comments=[
-            CommentRead(author=c.author, created_at=c.created_at, text=c.body)
-            for c in found.visible
-        ],
-        hidden_count=found.hidden_count,
-    )
+    return CommentsRead.from_read(comments.read_comments(session, github, task_id))
 
 
 @router.get("/tasks/{task_id}/notes", response_model=list[NoteRead])
