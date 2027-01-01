@@ -37,7 +37,7 @@ from workflow_helpers import write_workflow
 
 from cdeck.board import finishing
 from cdeck.board.models import Task
-from cdeck.workflows import taking_on
+from cdeck.workflows import take_ons, taking_on
 from cdeck.workflows.models import Run
 
 Until = Callable[[Callable[[], object]], None]
@@ -300,6 +300,7 @@ def busy(client, github, task, monkeypatch) -> None:
                 db.connection().exec_driver_sql("PRAGMA busy_timeout = 15000")
 
     monkeypatch.setattr(taking_on, "lock_out_other_changes", held)
+    monkeypatch.setattr(take_ons, "KEEP_TRYING_SECONDS", 0)
 
 
 @pytest.mark.parametrize(

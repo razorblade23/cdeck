@@ -84,8 +84,13 @@ its own from before.
 | `issue_not_open` | its Issue is no longer open |
 | `github_unreadable` | GitHub could not be read |
 | `project_archived` | its Project was archived; it says so once the Project is unarchived |
-| `database_busy` | cdeck's database was busy |
+| `database_busy` | cdeck's database stayed busy for about 2 minutes: take it on again |
 | `take_on_failed` | something unexpected, which cdeck logs: try again |
+
+While cdeck's database is busy, it repeats the whole Take on from its start, reading GitHub again
+for a Linked Task, for about 2 minutes. They are counted from when cdeck begins on it, not from the
+press, so the wait for its turn is left out. The Task says Taking on… meanwhile. Only a busy database is
+tried again: any other reason ends the Take on at once.
 
 Another rule that stops the move or the Run says its own reason. Delete, which Dismisses a Linked
 Task's Issue, and a finish work while a Task is being taken on: it then says nothing, and no Run
