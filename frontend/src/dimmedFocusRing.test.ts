@@ -207,9 +207,55 @@ test('the ground and edge of a focused aria-disabled button are dimmed, those it
   assert.equal(edge(focused(chip, marked)), half('var(--warning)'))
 })
 
+test('the ground and edge of a focused aria-disabled pressed toggle are dimmed', () => {
+  const pressed = { 'aria-disabled': 'true', 'aria-pressed': 'true' }
+  const tint = 'color-mix(in srgb, var(--accent) 35%, var(--button-bg))'
+  assert.equal(ground(focused([], { 'aria-pressed': 'true' })), tint)
+  assert.equal(ground(focused([], pressed)), half(tint))
+  assert.equal(edge(focused([], pressed)), half('var(--accent)'))
+  assert.equal(ground(focused(['icon-button'], pressed)), 'transparent')
+})
+
+// Rules for a button inside something else are looked for as they are written. The dimmed form is
+// the same selector and more, so it wins.
+for (const [name, selector, colours, dimmed] of [
+  [
+    'the pressed Read-only switch',
+    ":is(.view-bar, .task-title-row) .icon-button[aria-pressed='true']",
+    ['var(--warning)', 'var(--warning)'],
+    // Its ground shows through its edge, which is the same colour.
+    [half('var(--warning)'), 'transparent'],
+  ],
+  [
+    'Take on while the text is edited',
+    '.task-panel-head:has(> .task-text-form) ~ .task-panel-actions .panel-primary',
+    ['var(--button-bg)', 'var(--button-border)'],
+    [half('var(--button-bg)'), half('var(--button-border)')],
+  ],
+] as [string, string, string[], string[]][]) {
+  test(`the ground and edge of ${name} are dimmed while it is aria-disabled and focused`, () => {
+    const looks = (written: string) => {
+      const found = rules.filter((r) => r.selector === written)
+      assert.equal(found.length, 1, `one rule for ${written}`)
+      return ['background', 'border-color'].map((p) => found[0].declarations.get(p))
+    }
+    assert.deepEqual(looks(selector), colours)
+    assert.deepEqual(looks(`${selector}[aria-disabled='true']:focus-visible`), dimmed)
+  })
+}
+
+test('the dimmed ground of a primary button is its own at half strength', () => {
+  const gradient = (name: string) => new RegExp(`${name}: ([^;]+);`).exec(css)?.[1]
+  const full = gradient('--primary-bg')
+  assert.match(full ?? '', /#[0-9a-f]{6}\b/)
+  assert.equal(gradient('--primary-bg-dimmed'), full?.replace(/#[0-9a-f]{6}\b/g, '$&80'))
+})
+
 test('in forced colours, a focused aria-disabled button is in the colour for what is off', () => {
   const block = /@media \(forced-colors: active\) \{\s*button\[aria-disabled='true'\][^{]*\{([^}]*)\}/
   assert.match(block.exec(css)?.[1] ?? '', /-webkit-text-fill-color: GrayText;/)
+  // The icon too, whatever colour a more specific rule gives the button.
+  assert.match(css, /:focus-visible > svg \{\s*color: GrayText;\s*opacity: 1;/)
 })
 
 test('a busy button, and one that can be used, are not dimmed as they take the focus', () => {

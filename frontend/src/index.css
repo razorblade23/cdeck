@@ -205,6 +205,12 @@ button[aria-disabled='true']:not([data-busy]):focus-visible > svg {
   border-color: color-mix(in srgb, var(--button-border) 50%, transparent);
 }
 
+/* Only as specific as a pressed toggle's own ground, which an icon button doesn't have. */
+:where(button:not(.icon-button)[aria-disabled='true']:not([data-busy]):focus-visible)[aria-pressed='true'] {
+  background-color: color-mix(in srgb, color-mix(in srgb, var(--accent) 35%, var(--button-bg)) 50%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
 button[data-variant='primary'][aria-disabled='true']:focus-visible {
   background: var(--primary-bg-dimmed) border-box;
 }
@@ -232,7 +238,9 @@ button:not(.icon-button)[data-variant='danger'][aria-disabled='true']:focus-visi
     -webkit-text-fill-color: GrayText;
   }
 
+  /* Its own colour, as a button's may be set by a more specific rule. */
   button[aria-disabled='true']:not([data-busy]):focus-visible > svg {
+    color: GrayText;
     opacity: 1;
   }
 }
@@ -680,6 +688,12 @@ a.panel-primary {
     border-color: var(--accent);
     filter: none;
   }
+}
+
+/* Dimmed while it shows the focus ring. After the hovered one, which is as specific. */
+.task-panel-head:has(> .task-text-form) ~ .task-panel-actions .panel-primary[aria-disabled='true']:focus-visible {
+  background: color-mix(in srgb, var(--button-bg) 50%, transparent);
+  border-color: color-mix(in srgb, var(--button-border) 50%, transparent);
 }
 
 .panel-actions > .panel-actions-line,
@@ -7954,6 +7968,12 @@ input.switch:disabled {
   color: var(--state-needs-input-text);
   background: var(--warning);
   border-color: var(--warning);
+}
+
+/* Dimmed while it shows the focus ring. Its ground lies under its edge, in the same colour. */
+:is(.view-bar, .task-title-row) .icon-button[aria-pressed='true'][aria-disabled='true']:focus-visible {
+  background: color-mix(in srgb, var(--warning) 50%, transparent);
+  border-color: transparent;
 }
 
 /* The phone layout: icons as big as other controls to tap. */
