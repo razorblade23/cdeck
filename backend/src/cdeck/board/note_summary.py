@@ -75,8 +75,8 @@ def _intro(current: list[Note], superseded: int, name: str, left_out: bool) -> s
 def _line(note: Note) -> str:
     author = note_author.words(note.author, you="the user")
     first = json.dumps(_first_line(note.text), ensure_ascii=False)
-    kind = note.category or PLAIN
-    return f"- Note {note.id}, {kind}, {author}, {len(note.text)} characters: {first}"
+    category = note.category or PLAIN
+    return f"- Note {note.id}, {category}, {author}, {len(note.text)} characters: {first}"
 
 
 def _first_line(text: str) -> str:

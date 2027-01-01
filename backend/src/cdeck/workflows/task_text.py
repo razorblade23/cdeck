@@ -20,6 +20,8 @@ from cdeck.workflows.models import Run
 
 def held_note(db: Session, note: Note) -> approval.HeldNote:
     """The Note as it is now, as a Run holds it."""
+    # A Note is named by its number alone here, unlike in `cli.note_lines`: this is part of the
+    # text you approve, which the browser compares, and no Step is given a Superseded Note to open.
     superseded_by = None
     if note.superseded_by_note_id is not None:
         superseded_by = f"Note {note.superseded_by_note_id}"

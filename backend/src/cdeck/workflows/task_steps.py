@@ -37,7 +37,7 @@ def write(
     if text is not None and not _written(db, run_id, step_key, task_id):
         note_row = Note(
             task_id=task_id,
-            author=notes.CDECK,
+            author=note_marks.CDECK,
             text=text,
             category=definition.get("category"),
             run_id=run_id,
@@ -46,16 +46,7 @@ def write(
         db.add(note_row)
         db.flush()
         if definition.get("supersedes"):
-            _supersede_earlier(db, note_row)
-
-
-def _supersede_earlier(db: Session, new: Note) -> None:
-    """Mark the Task's other current Notes of the new one's Category as Superseded by it, those by
-    Agents or cdeck only: yours stay (ADR-0084).
-    """
-    for old in note_marks.current_notes(db, new.task_id):
-        if old.id != new.id and old.category == new.category and old.author != "user":
-            note_marks.supersede(db, old, by=note_marks.CDECK, note_id=new.id)
+            note_marks.supersede_earlier(db, note_row)
 
 
 def _checked(text: str | None) -> str:

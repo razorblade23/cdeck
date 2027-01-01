@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session
 
-from cdeck.board import notes, publish_marker
+from cdeck.board import note_marks, publish_marker
 from cdeck.board.errors import RuleViolation, UpstreamFailure
 from cdeck.board.models import Note, Task
 from cdeck.board.projects import ensure_not_archived, get_project, require_repo, same_repo
@@ -134,7 +134,9 @@ def publish_task(session: Session, github: GitHub, task_id: int, digest: str) ->
                 project_id=task.project_id,
             )
         if preview.replaces_text:
-            session.add(Note(task_id=task.id, author=notes.CDECK, text=_kept_text(task, issue)))
+            session.add(
+                Note(task_id=task.id, author=note_marks.CDECK, text=_kept_text(task, issue))
+            )
         link_issue(session, task, issue, copy_labels=False)
         task.links_read = True  # a new Issue has no links, and the Task's own stay
         session.add(task)

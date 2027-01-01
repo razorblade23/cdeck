@@ -1,12 +1,4 @@
-import {
-  useId,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-  type FormEvent,
-  type Ref,
-} from 'react'
+import { useId, useRef, useState, type FormEvent, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { Icon, type IconName } from '../icons'
 import { Markdown } from '../markdown/Markdown'
@@ -26,6 +18,7 @@ import { categoryName, type CategoryOrPlain } from './noteCategory'
 import { CategoryField, CategoryFilters, SupersededLine, SupersedeForm } from './NoteMarking'
 import { categoryFilters, passesFilters } from './noteMarks'
 import { mergeTimeline, noteAuthor, noteUnsaved, visibleTimeline } from './timeline'
+import { useNoteFold } from './useNoteFold'
 import { ClampedBody } from './ClampedBody'
 import { TIMELINE_LINES } from './panelParts'
 import { ChosenFiles, FailedActions, FileButton, UploadOutcome } from './taskFiles'
@@ -286,32 +279,8 @@ function NoteItem({
   const remove = useDeleteNote()
   const current = useMarkNote(projectId)
   const superseded = note.superseded !== null
-  // Whether you folded or opened a Superseded Note; until then it is folded, unless all shows.
-  const [unfolded, setUnfolded] = useState<boolean | null>(null)
-  const open = !superseded || (unfolded ?? whole) || editing || marking
-  // The body of a folded Note is made when first opened, and then kept.
-  const [shown, setShown] = useState(open)
-  if (open && !shown) setShown(true)
-  const bodyId = useId()
-
-  // The control to give the focus once it is there, after the one that had it has gone.
-  const focusNext = useRef<'toggle' | 'edit' | 'mark' | null>(null)
-  const [, redraw] = useReducer((times: number) => times + 1, 0)
-  const toggle = useRef<HTMLButtonElement>(null)
-  const editButton = useRef<HTMLButtonElement>(null)
-  const markButton = useRef<HTMLButtonElement>(null)
-  useLayoutEffect(() => {
-    if (!focusNext.current) return
-    const target = { toggle, edit: editButton, mark: markButton }[focusNext.current].current
-    if (!target) return // not there yet: the Note as marked is still on its way
-    focusNext.current = null
-    target.focus()
-  })
-
-  function focusOn(control: 'toggle' | 'edit' | 'mark') {
-    focusNext.current = control
-    redraw()
-  }
+  const { open, folded, shown, bodyId, toggle, editButton, markButton, setUnfolded, focusOn } =
+    useNoteFold({ superseded, whole, writing: editing || marking })
 
   function confirmDelete() {
     const back = comingBackSentence(note.supersedes, note.task_id)
@@ -411,7 +380,7 @@ function NoteItem({
                   edit.reset()
                   setEditing(false)
                   // Marked while you wrote, it folds now, and its Edit with it.
-                  focusOn(superseded && !(unfolded ?? whole) ? 'toggle' : 'edit')
+                  focusOn(folded ? 'toggle' : 'edit')
                 }}
               />
             ) : (

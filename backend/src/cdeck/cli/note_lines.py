@@ -21,6 +21,9 @@ def heading(note: dict[str, Any], *, time_of_edit: bool = False) -> str:
 def superseded_by(note: dict[str, Any]) -> str | None:
     """`superseded by Note 245`, by a Note of this or another Task, or `superseded by T-99`; None
     for a current Note.
+
+    The Task of a Note on another one is named, as whoever reads this needs it to open that Note.
+    The text a Run holds says `Note 245` alone (`workflows.task_text.held_note`).
     """
     mark = note["superseded"]
     if mark is None:

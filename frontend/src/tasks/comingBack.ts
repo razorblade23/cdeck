@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { taskNumber } from './taskNumber.ts'
 
 type NoteRef = components['schemas']['NoteRef']
 
@@ -10,7 +11,7 @@ export function comingBackSentence(notes: NoteRef[], here?: number): string {
   if (notes.length === 0) return ''
   const names = notes.map(
     (note) =>
-      `Note ${note.note_id}` + (note.task_id === here ? '' : ` of T-${note.task_number}`),
+      `Note ${note.note_id}` + (note.task_id === here ? '' : ` of ${taskNumber(note.task_number)}`),
   )
   const last = names.pop()
   const listed = names.length > 0 ? `${names.join(', ')} and ${last}` : last

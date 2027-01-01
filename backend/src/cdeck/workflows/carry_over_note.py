@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import notes
+from cdeck.board import note_marks
 from cdeck.board.models import Note, Track
 from cdeck.workflows import records
 from cdeck.workflows.models import Attempt, Run, Step
@@ -134,7 +134,7 @@ def write(
     parts.extend(found)
     note = Note(
         task_id=run.task_id,
-        author=notes.CDECK,
+        author=note_marks.CDECK,
         text="\n\n".join(parts),
         run_id=run.id,
         category="carry-over",

@@ -77,6 +77,10 @@ type Approved = { title: string; body?: string | null; comments?: Said[]; notes?
 const said = (list: readonly Said[] | undefined) =>
   (list ?? []).map((one) => [one.author ?? null, one.text])
 
+/**
+ * As the approved text names it, which the two are compared by: a Note by its number alone, unlike
+ * on the timeline (`noteMarks.supersededBy`), where its Task is needed to reach it.
+ */
 function supersededBy({ superseded_by, superseded }: SaidNote): string | null {
   if (superseded_by) return superseded_by
   if (!superseded) return null

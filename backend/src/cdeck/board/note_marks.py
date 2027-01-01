@@ -18,6 +18,10 @@ from cdeck.note_category import CDECK_CATEGORIES, PLAIN
 # The author of a Note, or of a mark, that is neither yours nor an Agent's.
 CDECK = "cdeck"
 NoteAuthor = Literal["user", "agent", "cdeck"]
+# The columns of a Note that holds no Superseded mark.
+_NO_MARK = dict.fromkeys(
+    ("superseded_by_note_id", "superseded_by_task_id", "superseded_marked_by", "superseded_at")
+)
 
 
 def current_notes(session: Session, task_id: int) -> list[Note]:
@@ -92,13 +96,22 @@ def supersede(
     session.flush()
 
 
+def supersede_earlier(session: Session, new: Note) -> None:
+    """Have cdeck mark the Task's other current Notes of the new one's Category as Superseded by
+    it, but never the user's. `new` must be flushed, as the marks name it.
+    """
+    for old in current_notes(session, new.task_id):
+        if old.id != new.id and old.category == new.category and old.author != "user":
+            supersede(session, old, by=CDECK, note_id=new.id)
+
+
 def unsupersede(session: Session, note: Note, *, by: NoteAuthor) -> None:
     """Take the mark off, so that the Note is current. An Agent may not take off one of yours."""
     if not is_superseded(note):
         return
     _ensure_may_mark(note, by)
-    note.superseded_by_note_id = note.superseded_by_task_id = None
-    note.superseded_marked_by = note.superseded_at = None
+    for column, none in _NO_MARK.items():
+        setattr(note, column, none)
     session.add(note)
     session.flush()
 
@@ -181,12 +194,7 @@ def forget_superseding(
     session.exec(
         update(Note)  # type: ignore[call-overload]
         .where(_superseded_by(list(note_ids), list(task_ids)))
-        .values(
-            superseded_by_note_id=None,
-            superseded_by_task_id=None,
-            superseded_marked_by=None,
-            superseded_at=None,
-        )
+        .values(**_NO_MARK)
     )
 
 

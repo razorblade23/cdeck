@@ -24,7 +24,10 @@ export function passesFilters(
 /** What superseded a Note, as it is named, and where its link leads. */
 export type SupersededBy = { name: string } & ({ noteId: number } | { taskId: number })
 
-/** A Note of another Task than the superseded one is named with its Task. */
+/**
+ * A Note of another Task than the superseded one is named with its Task, as that is what you open
+ * to reach it. The text you approve names it by its number alone (`intake.ts`).
+ */
 export function supersededBy(note: Pick<Note, 'task_id' | 'superseded'>): SupersededBy | null {
   const mark = note.superseded
   if (!mark) return null

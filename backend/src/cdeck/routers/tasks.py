@@ -263,7 +263,7 @@ class SupersededRead(BaseModel):
     note_id: int | None  # the Note that superseded it; None where a Task did
     task_id: int  # the superseding Task, or the Task of the superseding Note
     task_number: int
-    marked_by: notes.NoteAuthor
+    marked_by: note_marks.NoteAuthor
     marked_at: datetime
 
 
@@ -271,7 +271,7 @@ class NoteRead(BaseModel):
     id: int
     task_id: int
     task_number: int
-    author: notes.NoteAuthor
+    author: note_marks.NoteAuthor
     text: str
     created_at: datetime
     edited_at: datetime | None  # None until it is edited

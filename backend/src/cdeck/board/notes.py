@@ -14,13 +14,11 @@ from cdeck.board.attached_paths import with_files_added_since
 from cdeck.board.authors import Author
 from cdeck.board.errors import DomainError, InvalidInput, NotFound
 from cdeck.board.models import Note, utcnow
-from cdeck.board.note_marks import CDECK, NoteAuthor
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 
 # Room for a spec a Workflow notes on its Task, while still stopping runaway output.
 NOTE_MAX_LENGTH = 200_000
-__all__ = ["CDECK", "NOTE_MAX_LENGTH", "NoteAuthor"]
 
 
 def _clean(text: str) -> str:
@@ -98,16 +96,10 @@ def add_continuation_note(session: Session, task_id: int, text: str) -> Note:
     text = _clean(text)
     lock_out_other_changes(session)
     get_task(session, task_id)
-    earlier = [
-        note
-        for note in note_marks.current_notes(session, task_id)
-        if note.category == "continuation"
-    ]
     note = Note(task_id=task_id, author=Author.AGENT.value, text=text, category="continuation")
     session.add(note)
     session.flush()
-    for old in earlier:
-        note_marks.supersede(session, old, by=CDECK, note_id=note.id)
+    note_marks.supersede_earlier(session, note)
     session.commit()
     session.refresh(note)
     return note

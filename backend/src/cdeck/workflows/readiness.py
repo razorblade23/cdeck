@@ -10,7 +10,7 @@ import logging
 from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
-from cdeck.board import notes
+from cdeck.board import note_marks, notes
 from cdeck.board.models import Note
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
@@ -206,7 +206,7 @@ def note_merged_anyway(db: Session, task_id: int, head: str) -> None:
     db.commit()
     lock_out_other_changes(db)
     text = "\n\n".join(lines)[: notes.NOTE_MAX_LENGTH]
-    db.add(Note(task_id=task_id, author=notes.CDECK, text=text, category="report"))
+    db.add(Note(task_id=task_id, author=note_marks.CDECK, text=text, category="report"))
     db.commit()
 
 

@@ -8,10 +8,12 @@ from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
 from cdeck.cli.json_output import without_task_ids
 from cdeck.cli.references import task_name
-from cdeck.note_category import CATEGORIES, ONE_CURRENT
+from cdeck.note_category import CATEGORIES, CDECK_CATEGORIES, ONE_CURRENT, PLAIN
 
 NAME = "note"
 HELP = "Add a Note to a Task. Without TEXT, or with `-`, it is read from standard input."
+# The Categories anyone may give a Note.
+_OFFERED = [category for category in CATEGORIES if category not in CDECK_CATEGORIES]
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -20,8 +22,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--category",
         metavar="CATEGORY",
-        help="what the Note holds: spec, brief, decision, research or report; without one, a "
-        "plain Note",
+        help=f"what the Note holds: {', '.join(_OFFERED[:-1])} or {_OFFERED[-1]}; without one, "
+        "a plain Note",
     )
     parser.add_argument(
         "--supersedes",
@@ -54,12 +56,9 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         tell(_how_to_mark(task, old, note))
 
 
-def check_category(category: str | None, *, also: tuple[str, ...] = ("plain",)) -> None:
-    if category is not None and category not in (*CATEGORIES, *also):
-        raise CliError(
-            f"There is no Category {category!r}. Use spec, brief, decision, research, report or "
-            "plain."
-        )
+def check_category(category: str | None) -> None:
+    if category is not None and category not in (*CATEGORIES, PLAIN):
+        raise CliError(f"There is no Category {category!r}. Use {', '.join(_OFFERED)} or {PLAIN}.")
 
 
 def _others_of_its_category(
