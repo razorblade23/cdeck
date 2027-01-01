@@ -351,11 +351,15 @@ def test_a_retry_starts_with_the_first_agent_and_the_files_limits(
 
 
 def git_project(client: TestClient, tmp_path: Path) -> dict:
-    """A Project whose repository has nothing but a first commit."""
+    """A Project whose repository has nothing but a first commit, tagged `v1`."""
     repository = tmp_path / "mine"
     repository.mkdir()
     identity = ["-c", "user.name=a", "-c", "user.email=a@b"]
-    for args in (["init", "-b", "trunk"], ["commit", "--allow-empty", "-m", "start"]):
+    for args in (
+        ["init", "-b", "trunk"],
+        ["commit", "--allow-empty", "-m", "start"],
+        ["tag", "v1"],
+    ):
         subprocess.run(["git", *identity, *args], cwd=repository, check=True, capture_output=True)
     project = make_project(client, repository, "mine")
     updated(client, project["id"], parallel_sessions=True)
@@ -370,12 +374,12 @@ def run_in_git(client: TestClient, tmp_path: Path, workflows: Path, text: str) -
 
 
 @pytest.mark.heavy
-def test_a_stopped_attempt_that_moved_a_branch_is_not_followed(
+def test_a_stopped_attempt_that_moved_a_tag_is_not_followed(
     client: TestClient, tmp_path: Path, workflows: Path, agents: tuple[Path, Path]
 ) -> None:
-    """A new Attempt would take the branches as they then are, and the change would go unseen."""
+    """A new Attempt would take the tags as they then are, and the change would go unseen."""
     claude, codex = agents
-    stand_in_codex.script(codex, branches=["elsewhere"], lines=CODEX_REACHED, exit_code=1)
+    stand_in_codex.script(codex, commit={"a": "x"}, tags=["v1"], lines=CODEX_REACHED, exit_code=1)
     text = flow("    agent: codex\n", fallback="{agent: claude-code}").replace(
         "    changes_files: false\n", ""
     )
@@ -384,7 +388,7 @@ def test_a_stopped_attempt_that_moved_a_branch_is_not_followed(
 
     [step] = run["steps"]
     assert (run["state"], step["failure_reason"]) == ("failed", "stopped_by_plan_limit"), step
-    assert "elsewhere" in step["failure_message"]
+    assert "refs/tags/v1" in step["failure_message"]
     assert stand_in_claude.calls(claude) == []
 
 
