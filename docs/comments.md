@@ -15,6 +15,7 @@ An Agent, through `X-Cdeck-Author: agent` as `cdeck task` sends, may add Notes. 
 ## Categories and Superseded Notes
 
 A Note has at most one **Category**, and can be **Superseded** ([ADR-0084](adr/0084-a-note-has-a-category-and-can-be-superseded.md)). Both are set and read [in the timeline](#in-the-timeline), through the API and with [`cdeck task`](task-command.md#note-categories-and-superseded-notes).
+A Run holds them with the text it was approved with, and gives its Steps only current Notes (see [`{{ task }}`](workflows/spec.md)).
 
 | Category | Holds | Set by |
 | --- | --- | --- |

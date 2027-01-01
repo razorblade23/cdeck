@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, RunsDep, SessionDep, SessionHostDep
-from cdeck.routers.runs import RunRead, _get_run, read_run
+from cdeck.routers.runs import ApprovedNote, RunRead, _get_run, read_run
 from cdeck.workflows import run_children
 
 router = APIRouter(tags=["run-children"])
@@ -14,11 +14,6 @@ router = APIRouter(tags=["run-children"])
 
 class ChildCommentRead(BaseModel):
     author: str | None
-    text: str
-
-
-class ChildNoteRead(BaseModel):
-    author: str
     text: str
 
 
@@ -31,7 +26,7 @@ class PlannedChildRead(BaseModel):
     title: str
     body: str
     comments: list[ChildCommentRead]
-    notes: list[ChildNoteRead]
+    notes: list[ApprovedNote]
     labels: list[str]
     blocked_by: list[int]  # the Child Tasks of the set it builds on, by Task id
     blocked_by_numbers: list[int]  # their numbers, in the same order
@@ -119,7 +114,7 @@ def read_plan(
                 title=c.title,
                 body=c.text.body,
                 comments=[ChildCommentRead(author=a, text=t) for a, t in c.text.comments],
-                notes=[ChildNoteRead(author=a, text=t) for a, t in c.text.notes],
+                notes=[ApprovedNote.model_validate(n._asdict()) for n in c.text.notes],
                 labels=list(c.labels),
                 blocked_by=list(c.blocked_by),
                 blocked_by_numbers=[numbers[b] for b in c.blocked_by],

@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { openRun, useBackToClose } from '../navigation'
 import { taskNumber } from '../tasks/taskNumber'
-import { noteByWhom } from '../tasks/timeline'
+import { ApprovedNotes } from './ApprovedNotes'
 import { useBeginRunChildren, useRunChildrenPlan } from './api'
 import { closeRunChildren, useRunChildrenTarget, type RunChildrenTarget } from './overlays'
 import {
@@ -210,12 +210,7 @@ function ChildItem({ child }: { child: PlannedChild }) {
           <pre className="run-plain" aria-label="Body">
             {child.body || '(no body)'}
           </pre>
-          {child.notes.map((note, index) => (
-            <figure key={`note-${index}`} className="run-comment" aria-label="Note">
-              <figcaption>Note by {noteByWhom(note)}</figcaption>
-              <pre className="run-plain">{note.text}</pre>
-            </figure>
-          ))}
+          <ApprovedNotes notes={child.notes} />
           {child.comments.map((comment, index) => (
             <figure key={index} className="run-comment" aria-label="Comment">
               <figcaption>{comment.author ?? 'unknown author'}</figcaption>

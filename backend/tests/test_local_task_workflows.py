@@ -1,5 +1,6 @@
 """Workflows run on Local Tasks: `{{ task }}` holds the title, body, Notes and Comments (#535)."""
 
+import re
 from pathlib import Path
 
 import stand_in_claude
@@ -71,8 +72,8 @@ def test_task_gives_a_local_tasks_title_body_and_notes_with_who_wrote_each(
     assert 'Triage "Fix the thing".' in prompt
     assert f"Task T-{task['id']}: Fix the thing" in prompt
     assert "It breaks." in prompt
-    assert "Note by the user:\nmy thought" in prompt
-    assert "Note by an Agent:\na brief here" in prompt
+    assert re.search(r"Note \d+ by the user:\nmy thought", prompt)
+    assert re.search(r"Note \d+ by an Agent:\na brief here", prompt)
     assert "hidden" not in prompt and "<!--" not in prompt
 
 
@@ -101,7 +102,7 @@ def test_a_linked_tasks_text_has_its_notes_before_the_issues_comments(
 
     prompt = prompt_of(claude)
     assert "Issue #1: issue 1" in prompt
-    assert prompt.index("Note by the user:\ncheck the logs") < prompt.index(
+    assert prompt.index("by the user:\ncheck the logs") < prompt.index(
         "Comment by octocat:\nMe too"
     )
 
@@ -112,12 +113,21 @@ def test_the_sheet_shows_a_local_tasks_text_with_its_notes(
     task = local_task(client, tmp_path)
     note(client, task["id"], "my thought")
     write_workflow(workflows, "triage", TASK_TEXT, projects="mine")
+    [held] = client.get(f"/api/tasks/{task['id']}/notes").json()
 
     assert shown(client, task["id"]) == {
         "title": "Fix the thing",
         "body": "It <!-- hidden -->breaks.",
         "comments": [],
-        "notes": [{"author": "user", "text": "my thought"}],
+        "notes": [
+            {
+                "id": held["id"],
+                "author": "user",
+                "text": "my thought",
+                "category": None,
+                "superseded_by": None,
+            }
+        ],
     }
 
 

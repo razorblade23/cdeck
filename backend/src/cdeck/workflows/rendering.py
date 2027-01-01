@@ -8,10 +8,11 @@ Task's text appears where `{{ task }}` or `{{ issue }}` is written.
 """
 
 import re
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping
 from typing import Any, NamedTuple
 
-from cdeck import note_author
+from cdeck import note_author, note_category
 from cdeck.workflows import findings
 from cdeck.workflows.combining import entry_text, resolved_text
 from cdeck.workflows.files import CONTEXT_REFERENCES, REFERENCE
@@ -31,23 +32,73 @@ def task_text(
     notes: list[dict[str, Any]] | None,
     comments: list[dict[str, Any]] | None,
     assessment: str | None = None,
+    categories: Collection[str] | None = None,
 ) -> str:
     """The approved Task as a Step is given it: its title, body, Notes and the visible Comments of
     its Issue, each with its author kept and every HTML comment, which GitHub doesn't show, left
     out. A Note is text an Agent may have written, so it is set out as a Comment is.
+
+    A Superseded Note is never shown. `categories`, which may name `plain`, narrows the others to
+    those Categories, but your own Notes and Carry-over Notes are always shown. The text ends with
+    how many were left out, of each.
     """
     parts = [f"{heading}: {_visible(title)}"]
     if assessment:
         parts.append(assessment)
     if _visible(body):
         parts.append(_visible(body))
+    left_out: Counter[str] = Counter()
     for note in notes or []:
-        who = note_author.words(note.get("author"), you="the user")
-        parts.append(f"Note by {who}:\n{_visible(note.get('text'))}")
+        category = note.get("category")
+        if note.get("superseded_by"):
+            left_out[SUPERSEDED] += 1
+        elif (
+            categories is not None
+            and note.get("author") != "user"
+            and category != "carry-over"
+            and (category or note_category.PLAIN) not in categories
+        ):
+            left_out[category or note_category.PLAIN] += 1
+        else:
+            parts.append(_note_text(note))
     for comment in comments or []:
         author = comment.get("author") or "a deleted account"
         parts.append(f"Comment by {author}:\n{_visible(comment.get('text'))}")
+    if left_out:
+        parts.append(_not_shown(left_out))
     return "\n\n".join(parts)
+
+
+SUPERSEDED = "superseded"
+
+# How one and several Notes of a Category are counted in the "Not shown" line.
+_COUNTED = {
+    "spec": ("spec", "specs"),
+    "brief": ("brief", "briefs"),
+    "decision": ("decision", "decisions"),
+    "research": ("research", "research"),
+    "report": ("report", "reports"),
+    "continuation": ("continuation", "continuations"),
+    note_category.PLAIN: ("plain Note", "plain Notes"),
+    SUPERSEDED: ("superseded", "superseded"),
+}
+
+
+def _note_text(note: Mapping[str, Any]) -> str:
+    who = note_author.words(note.get("author"), you="the user")
+    # A Run begun before Notes were held with their number has none to give.
+    number = f" {note['id']}" if note.get("id") else ""
+    category = f" ({note['category']})" if note.get("category") else ""
+    return f"Note{number}{category} by {who}:\n{_visible(note.get('text'))}"
+
+
+def _not_shown(left_out: Counter[str]) -> str:
+    counts = (
+        f"{left_out[name]} {one if left_out[name] == 1 else several}"
+        for name, (one, several) in _COUNTED.items()
+        if left_out[name]
+    )
+    return f"Not shown: {', '.join(counts)}"
 
 
 def _visible(text: str | None) -> str:

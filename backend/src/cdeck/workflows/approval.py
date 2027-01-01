@@ -3,11 +3,13 @@ saw it when you Dispatched. The Issue is hostile text, so cdeck reads it from Gi
 is not exactly what you approved, it refuses. What it read, and you approved, is the Run's copy.
 
 A Task's Notes belong to that text, on a Linked Task and on a Local one, whose whole text they
-and its title and body are. A Note is text an Agent may have written, like a Comment.
+and its title and body are. A Note is text an Agent may have written, like a Comment. Each Note's
+Category and Superseded mark are part of it too (ADR-0084).
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.github import Comment, GitHub, GitHubError, Issue
@@ -15,11 +17,34 @@ from cdeck.github import Comment, GitHub, GitHubError, Issue
 COMMENTS_TIME_LIMIT_SECONDS = 20
 
 
+class HeldNote(NamedTuple):
+    """A Note as it is shown, approved and held by a Run. `id` is the Note's number, `category` is
+    None for a plain one, and `superseded_by` names what superseded it (`Note 245` or `T-99`), None
+    for a current one. A Run begun before these were held has only `author` and `text`.
+    """
+
+    author: str
+    text: str
+    id: int | None = None
+    category: str | None = None
+    superseded_by: str | None = None
+
+
+def same_notes(read: Sequence[HeldNote], held: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the Notes as read are those a Run holds, going only by what it holds of each, so
+    that a Run holding less is not taken for changed.
+    """
+    return len(read) == len(held) and all(
+        all(getattr(note, name) == value for name, value in one.items())
+        for note, one in zip(read, held, strict=True)
+    )
+
+
 @dataclass(frozen=True)
 class TaskText:
     """A Task's text: an Issue's title, body and visible Comments (author and text, oldest first),
-    and the Task's Notes (author and text, oldest first). A Local Task's has no number or url,
-    and no Comments.
+    and the Task's Notes (oldest first, Superseded ones included). A Local Task's has no number or
+    url, and no Comments.
     """
 
     number: int | None
@@ -27,13 +52,13 @@ class TaskText:
     title: str
     body: str
     comments: tuple[tuple[str | None, str], ...]
-    notes: tuple[tuple[str, str], ...] = ()
+    notes: tuple[HeldNote, ...] = ()
 
     def as_comments(self) -> list[dict[str, str | None]]:
         return [{"author": author, "text": text} for author, text in self.comments]
 
-    def as_notes(self) -> list[dict[str, str]]:
-        return [{"author": author, "text": text} for author, text in self.notes]
+    def as_notes(self) -> list[dict[str, Any]]:
+        return [note._asdict() for note in self.notes]
 
 
 @dataclass(frozen=True)
@@ -43,7 +68,7 @@ class Approved:
     title: str
     body: str
     comments: tuple[tuple[str | None, str], ...]
-    notes: tuple[tuple[str, str], ...] = ()
+    notes: tuple[HeldNote, ...] = ()
 
     @classmethod
     def from_issue(cls, issue: Any) -> "Approved | None":
@@ -54,7 +79,9 @@ class Approved:
             title=issue.title,
             body=issue.body or "",
             comments=tuple((c.author, c.text) for c in issue.comments),
-            notes=tuple((n.author, n.text) for n in issue.notes),
+            notes=tuple(
+                HeldNote(n.author, n.text, n.id, n.category, n.superseded_by) for n in issue.notes
+            ),
         )
 
 

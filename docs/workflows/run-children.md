@@ -6,7 +6,7 @@ One action on a Parent Task carries out its `ready-for-agent` Child Tasks in the
 
 **Run children** is a button in the panel of a Parent Task that has an open Child Task, under the heading **Child Tasks**, and an icon in its Card's action bar, in the desktop and the phone layout. It opens a dialog that shows:
 
-- the Child Tasks that will be carried out, in order, each with its text as its Run will hold it (body, Notes and, for a Linked Task, its Issue's Comments) and the Child Tasks it builds on;
+- the Child Tasks that will be carried out, in order, each with its text as its Run will hold it (body, Notes with their Categories and Superseded marks and, for a Linked Task, its Issue's Comments) and the Child Tasks it builds on;
 - the Child Tasks left out, each with its reason;
 - the Workflows to choose from, with the one you chose last in this Project first;
 - the choice **Merge when all children are done**, [below](#merging-when-all-children-are-done);
