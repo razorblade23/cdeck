@@ -170,6 +170,7 @@ class TakeOns:
         record.watch.turn_to(None)  # it has its place
         with record.watch.on_this_thread():
             refused = self._take_on(record)
+        record.watch.turn_to(None)  # whatever part it was at has ended
         self._log_if_slow(record)
         with self._lock:
             if self._records.get(record.task_id) is record:
@@ -225,7 +226,6 @@ class TakeOns:
                         triage=record.triage,
                         save=partial(self._save, record),
                     )
-                record.watch.turn_to(None)
             except _Stopped:
                 return None
             except DomainError as error:
@@ -233,7 +233,6 @@ class TakeOns:
                     return None
                 return TakeOnState("not_taken_on", error.reason, error.message)
             except Exception as error:
-                record.watch.turn_to(None)
                 if isinstance(error, OperationalError) and "database is locked" in str(error):
                     # Whatever of the attempt has no name was spent waiting, in whichever statement.
                     waited = record.watch.unnamed() - unnamed

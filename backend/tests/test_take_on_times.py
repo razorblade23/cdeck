@@ -27,7 +27,7 @@ from test_tasks import board
 
 from cdeck.board import merge_check
 from cdeck.db import lock_out_other_changes
-from cdeck.workflows import records, take_ons, taking_on
+from cdeck.workflows import admission, records, take_ons, taking_on
 
 __all__ = ["agent_triage", "linked", "local"]  # fixtures of the modules above
 
@@ -326,6 +326,35 @@ def test_one_held_up_at_the_start_of_the_step_shows_that(
     carried_out()
 
     assert read(client, task["id"])["column"] == "later"
+    held_in(only_line(caplog), "step")
+
+
+def test_what_the_start_of_the_step_waits_for_is_the_steps(
+    client: TestClient,
+    local: dict,
+    agent_triage: Path,
+    database_file: Path,
+    slow: None,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    try_to_start = admission.try_to_start
+
+    def behind_the_write_lock(*args) -> None:
+        if not in_take_on():
+            return try_to_start(*args)
+        with write_lock(database_file) as other:
+            release = threading.Timer(DELAY, other.execute, ["COMMIT"])
+            release.start()
+            try_to_start(*args)
+            release.join()
+
+    monkeypatch.setattr(admission, "try_to_start", behind_the_write_lock)
+    accepted(press(client, task["id"], approved))
+    carried_out()
+
     held_in(only_line(caplog), "step")
 
 
