@@ -121,7 +121,13 @@ after(() => {
   globalThis.fetch = realFetch
 })
 
-type Progress = { state: string; can_cancel?: boolean; reason?: object | null } | null
+type Progress = {
+  state: string
+  can_cancel?: boolean
+  reason?: object | null
+  /** When this one was pressed, which stays the same until it ends. */
+  pressed_at?: string
+} | null
 
 /** What cdeck says of one Task's live Session. */
 type Live = { progress: Progress; context?: number; ended?: boolean }
@@ -165,7 +171,13 @@ async function shownAt(
     continue_fresh: {
       available: true,
       refusal: null,
-      progress: progress && { can_cancel: false, reason: null, note_id: null, ...progress },
+      progress: progress && {
+        can_cancel: false,
+        reason: null,
+        note_id: null,
+        pressed_at: '2027-01-01T10:00:00Z',
+        ...progress,
+      },
     },
   })
   globalThis.fetch = async (url, init) => {
@@ -448,6 +460,87 @@ for (const { where, View, PRESS } of [inBar, inPanel]) {
     await shown.moveOn(writing)
 
     await answer()
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+}
+
+const LATER = { pressed_at: '2027-01-01T10:05:00Z' }
+
+for (const { where, View, PRESS } of [inBar, inPanel]) {
+  for (const [after, start] of [
+    ['the first', null],
+    ['one after a cancelled one', cancelled],
+  ] as const) {
+    test(`${where}, a refused press goes once another, ${after}, ran while the Sessions couldn't be read`, async (t) => {
+      const shown = await shownAt(View, start)
+      t.after(shown.leave)
+      await shown.press(PRESS)
+      assert.equal(shown.alert(), PRESS_REFUSED)
+
+      // Started and cancelled on another page, unseen by this one.
+      await shown.list(false)
+      await shown.moveOn({ ...writing, ...LATER })
+      await shown.moveOn({ ...cancelled, ...LATER })
+      await shown.list(true)
+
+      assert.ok(shown.button(PRESS), 'Continue fresh is offered')
+      assert.equal(shown.alert(), undefined)
+    })
+
+    test(`${where}, a press refused only after another, ${after}, has ended isn't left on show`, async (t) => {
+      const shown = await shownAt(View, start)
+      t.after(shown.leave)
+      const answer = shown.holdAnswer()
+      await shown.press(PRESS)
+      await shown.moveOn({ ...writing, ...LATER })
+      await shown.moveOn({ ...cancelled, ...LATER })
+
+      await answer()
+
+      assert.ok(shown.button(PRESS), 'Continue fresh is offered')
+      assert.equal(shown.alert(), undefined)
+    })
+  }
+
+  test(`${where}, a refused press stays while only the one before it is listed`, async (t) => {
+    const shown = await shownAt(View, cancelled)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+
+    await shown.list(false)
+    await shown.list(true)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+
+  // A press is listed in place of the one before it, and no longer once typing its prompt has failed.
+  test(`${where}, a refused press stays once neither it nor the one before it is listed`, async (t) => {
+    const shown = await shownAt(View, cancelled)
+    t.after(shown.leave)
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    await shown.moveOn({ ...writing, ...LATER })
+
+    await answer()
+    assert.equal(shown.alert(), PRESS_REFUSED)
+    await shown.moveOn(null)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+
+  test(`${where}, a second refused press stays while the one that dropped the first is listed`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    await shown.moveOn({ ...cancelled, ...LATER })
+    assert.equal(shown.alert(), undefined)
+    // Past the double tap, which the bar takes for nothing.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    await shown.press(PRESS)
+    await shown.list(false)
+    await shown.list(true)
 
     assert.equal(shown.alert(), PRESS_REFUSED)
   })
