@@ -147,7 +147,8 @@ class TaskRead(BaseModel):
     column: ColumnName
     position: int
     taken_on_at: datetime | None  # None for a Task never taken on, as one in Intake
-    # Where your Take on of it stands, while it is in Intake (ADR-0082); None if not pressed.
+    # Where your Take on of it, or of a Parent Task that takes it along, stands, while it is in
+    # Intake (ADR-0082); None if there is none.
     take_on: TakeOnState | None = None
     finished_at: datetime | None
     source_idea_id: int | None
