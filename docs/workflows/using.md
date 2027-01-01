@@ -53,9 +53,9 @@ taken on, and, with `triage`:
 | has an Assessment, and its Track [starts when taken on](tracks.md#start-when-taken-on) | the Track's Workflow |
 | has an Assessment, and its Track doesn't, or is `human` | nothing |
 
-The move and the Run are saved together. A Workflow that is not picked, missing, invalid or
-[can't be used](#dispatch) on the Task doesn't keep it in Intake: the Task is taken on, and
-`GET .../take-on` has said beforehand why no Run begins. The Run of a Blocked Task
+The move and the Run are saved together, and the Run's first Agent starts once they are. A
+Workflow that is not picked, missing, invalid or [can't be used](#dispatch) on the Task doesn't keep
+it in Intake: the Task is taken on, and `GET .../take-on` has said beforehand why no Run begins. The Run of a Blocked Task
 [waits in the Queue](#queued-runs).
 
 Until it has moved, the Task stays in Intake, and wherever it is read for a page (the board's
@@ -73,8 +73,13 @@ Until it has moved, the Task stays in Intake, and wherever it is read for a page
 | `issue_not_open` | its Issue is no longer open |
 | `github_unreadable` | GitHub could not be read |
 | `project_archived` | its Project was archived; it says so once the Project is unarchived |
-| `database_busy` | cdeck's database was busy |
+| `database_busy` | cdeck's database stayed busy for about 2 minutes: take it on again |
 | `take_on_failed` | something unexpected, which cdeck logs: try again |
+
+While cdeck's database is busy, it repeats the whole Take on from its start, reading GitHub again
+for a Linked Task, for about 2 minutes. They are counted from when cdeck begins on it, not from the
+press, so the wait for its turn is left out. The Task says Taking on… meanwhile. Only a busy database is
+tried again: any other reason ends the Take on at once.
 
 Another rule that stops the move or the Run says its own reason. A Task that is gone, or no longer
 in Intake, when its turn comes says nothing. All of this is kept in memory only: after a restart, a

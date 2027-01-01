@@ -333,10 +333,13 @@ def test_nothing_of_an_attempt_that_could_not_be_saved_is_saved_or_started(
 
     def busy_once(db: Session) -> None:
         """The database is busy when the move and the Run are about to be saved."""
-        if threading.current_thread().name == take_ons.THREAD_NAME and not refused:
-            if db.connection().exec_driver_sql("SELECT count(*) FROM run").scalar():
-                refused.append(True)
-                raise OperationalError("COMMIT", {}, sqlite3.OperationalError("database is locked"))
+        if (
+            not refused
+            and threading.current_thread().name == take_ons.THREAD_NAME
+            and db.connection().exec_driver_sql("SELECT count(*) FROM run").scalar()
+        ):
+            refused.append(True)
+            raise OperationalError("COMMIT", {}, sqlite3.OperationalError("database is locked"))
 
     event.listen(Session, "before_commit", busy_once)
     try:

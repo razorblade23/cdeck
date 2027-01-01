@@ -1821,9 +1821,10 @@ class Runs:
         if waiting is None and changes_files and not self._stack_blockers(db, run, task, step):
             return
         if waiting is not None or db.info.get(_LAUNCH_AFTER_COMMIT):
-            # Waits for the Run to be saved (`begin_approved`), for a cancelled step of the Task to stop, for a place under the cap, for the
-            # Task's Session to end, for the Plan limits to fall or for its Worktree to be made,
-            # which the next look at the Run finds; it then starts by itself (ADR-0012, ADR-0017).
+            # Waits for the Run to be saved (`begin_approved`), for a cancelled step of the Task
+            # to stop, for a place under the cap, for the Task's Session to end, for the Plan
+            # limits to fall or for its Worktree to be made, which the next look at the Run
+            # finds; it then starts by itself (ADR-0012, ADR-0017).
             run.state = "queued"
             if step.type not in branch_merging.ROUNDS_STEP_TYPES:
                 step.waiting_limits = limits
