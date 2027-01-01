@@ -243,7 +243,8 @@ export function Board(props: {
     if (!takenOn) return
     const focused = focusInIntake(takenOn.taskId)
     // Once the panel's history entry is left, which puts the scroll position back.
-    afterClosing(() => focused?.scrollIntoView({ block: 'nearest' }))
+    // The whole Card, for the line that says where its Take on stands.
+    afterClosing(() => (focused?.closest('.card') ?? focused)?.scrollIntoView({ block: 'nearest' }))
   }, [takenOn])
 
   useImperativeHandle(props.ref, () => ({

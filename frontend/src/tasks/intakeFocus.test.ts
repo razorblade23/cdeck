@@ -12,9 +12,14 @@ afterEach(() => {
   page.activeElement = body
 })
 
-/** An element that takes the focus, unless it is out of sight. */
-function element(inSight = true) {
+/** An element that takes the focus, unless it is out of sight; `ring`, as by keyboard. */
+function element(inSight = true, ring = false) {
   const one = {
+    scrolled: false,
+    matches: (selector: string) => ring && selector === ':focus-visible',
+    scrollIntoView() {
+      one.scrolled = true
+    },
     focus() {
       if (inSight) page.activeElement = one
     },
@@ -90,6 +95,21 @@ test('a focused Card that leaves hands the focus to the next one, else the one b
   assert.equal(page.activeElement, shown.titles[intake(1)])
   shown = await leave([1, 3])
   assert.equal(page.activeElement, shown.tab)
+})
+
+test('what is handed the focus is brought into view only where its ring shows', async () => {
+  for (const ring of [true, false]) {
+    const list = cards(1)
+    list[0].title.focus()
+    const cleanUp = handOnFocus(list[0] as unknown as Element, 1)
+    cleanUp()
+    page.activeElement = body
+    const moved = element(true, ring)
+    show({ [anywhere(1)]: moved })
+    await drawn()
+    assert.equal(page.activeElement, moved)
+    assert.equal(moved.scrolled, ring)
+  }
 })
 
 test('a Card without the focus moves nothing as it leaves', async () => {

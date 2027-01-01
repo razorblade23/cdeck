@@ -8801,6 +8801,11 @@ input.switch:disabled {
   overflow-wrap: anywhere;
 }
 
+/* Scrolled to after a Take on: clear of the phone's bottom tabs. */
+.has-bottom-tabs .intake-card {
+  scroll-margin-block: 0.75rem calc(5rem + env(safe-area-inset-bottom));
+}
+
 .intake-source {
   display: flex;
   flex-wrap: wrap;

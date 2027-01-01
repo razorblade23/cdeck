@@ -48,7 +48,10 @@ export function handOnFocus(card: Element, taskId: number) {
     )
     // Once the page has been drawn without it.
     queueMicrotask(() => {
-      if (document.activeElement === document.body) focusInIntake(taskId, neighbours)
+      if (document.activeElement !== document.body) return
+      const focused = focusInIntake(taskId, neighbours)
+      // Where its ring shows, it is in view; else a reading doesn't move your page.
+      if (focused?.matches(':focus-visible')) focused.scrollIntoView({ block: 'nearest' })
     })
   }
 }
