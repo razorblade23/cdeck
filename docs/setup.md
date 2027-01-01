@@ -147,7 +147,7 @@ Keep the cap at `1`: a second local Attempt at once only halves the speed of eac
 
 ## The database
 
-A database in a file is in SQLite's WAL mode with `synchronous=NORMAL` ([ADR-0085](adr/0085-the-database-is-in-wal-mode-and-a-commit-does-not-wait-for-the-disk.md)), so that saving doesn't wait for the disk, and reading and saving don't block each other. A database from before is switched when cdeck first opens it. A power cut or a crash of the machine can undo what was saved just before it, but doesn't damage the database; a crash or stop of cdeck alone loses nothing.
+A database in a file is in SQLite's WAL mode with `synchronous=NORMAL` ([ADR-0085](adr/0085-the-database-is-in-wal-mode-and-a-commit-does-not-wait-for-the-disk.md)), so that saving doesn't wait for the disk, and reading and saving don't block each other. What does wait for the disk, copying the saved changes into the database file, is done every 5 seconds apart from your requests. A database from before is switched when cdeck first opens it. A power cut or a crash of the machine can undo what was saved just before it, but doesn't damage the database; a crash or stop of cdeck alone loses nothing.
 
 Beside the database file, SQLite keeps two files named after it, ending in `-wal` and `-shm`. The `-wal` file can hold changes that are not yet in the database file, so don't copy the database file alone: use a backup. Keep the database on a disk of the machine, as WAL mode doesn't work on a network filesystem.
 

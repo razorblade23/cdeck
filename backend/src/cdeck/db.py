@@ -1,7 +1,9 @@
+import logging
 import os
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from threading import Event
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from alembic import command
@@ -17,6 +19,13 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 # Opening a Session under the lock runs git and tmux commands, up to about 14 s in all when each
 # is as slow as its own timeout allows, so the wait must outlast that.
 BUSY_TIMEOUT_SECONDS = 15
+
+# How often the WAL of a database in WAL mode is copied into the database, and the WAL's length in
+# pages past which a commit does it itself, if that has not kept up.
+CHECKPOINT_SECONDS = 5
+CHECKPOINT_BACKSTOP_PAGES = 16_384  # 64 MB
+
+logger = logging.getLogger(__name__)
 
 
 def make_engine(database_url: str) -> Engine:
@@ -56,12 +65,30 @@ def make_engine(database_url: str) -> Engine:
 def _commit_without_waiting_for_the_disk(connection: sqlite3.Connection, _record: object) -> None:
     """A commit holds the write lock, and in SQLite's default journal mode it waits for the disk
     several times: seconds each while other programs write a lot. In WAL mode with
-    `synchronous=NORMAL` it waits for none, and readers and the writer don't block each other.
+    `synchronous=NORMAL` a commit doesn't, and readers and the writer don't block each other.
     A power cut can then undo the latest commits, but not damage the database.
+
+    What does wait for the disk is copying the WAL into the database, which SQLite does inside
+    the commit that finds it long enough. That is left to `run_checkpoints`.
     """
     (mode,), *_ = connection.execute("PRAGMA journal_mode=WAL").fetchall()
     if mode == "wal":  # in the other modes, NORMAL risks the database itself
         connection.execute("PRAGMA synchronous=NORMAL")
+        connection.execute(f"PRAGMA wal_autocheckpoint={CHECKPOINT_BACKSTOP_PAGES}")
+
+
+def run_checkpoints(engine: Engine, stop: Event) -> None:
+    """Copy the WAL into the database every `CHECKPOINT_SECONDS` until `stop`, so that no request
+    waits for it (ADR-0085). A passive checkpoint holds up no reader and no writer.
+    """
+    if database_file(engine) is None:
+        return  # in memory: one connection, which all threads share
+    while not stop.wait(CHECKPOINT_SECONDS):
+        try:
+            with engine.connect() as connection:
+                connection.exec_driver_sql("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+        except Exception:
+            logger.exception("Copying the WAL into the database")
 
 
 def database_file(engine: Engine) -> str | None:
