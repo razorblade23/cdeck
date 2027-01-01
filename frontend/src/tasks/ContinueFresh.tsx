@@ -115,9 +115,9 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
 function useKeptFocus(listed: boolean) {
   const button = useRef<HTMLButtonElement>(null)
   const lost = useRef(false)
-  // A clean-up runs while its button is still in the page, and so still has the focus. `cancel` and
-  // `main` must stay the same functions, or each drawing would run them.
-  const cancel = useCallback((element: HTMLButtonElement) => {
+  // A clean-up runs while its button is still in the page, and so still has the focus. `noteLossOf`
+  // and `main` must stay the same functions, or each drawing would run them.
+  const noteLossOf = useCallback((element: HTMLButtonElement) => {
     return () => {
       if (element.contains(document.activeElement)) lost.current = true
     }
@@ -125,13 +125,13 @@ function useKeptFocus(listed: boolean) {
   const main = useCallback(
     (element: HTMLButtonElement) => {
       button.current = element
-      const noteLoss = cancel(element)
+      const noteLoss = noteLossOf(element)
       return () => {
         noteLoss()
         button.current = null
       }
     },
-    [cancel],
+    [noteLossOf],
   )
   useEffect(() => {
     const forget = () => {
@@ -151,5 +151,5 @@ function useKeptFocus(listed: boolean) {
     // Never from what the user has moved to since.
     if (document.activeElement === document.body) button.current?.focus({ preventScroll: true })
   })
-  return { main, cancel }
+  return { main, cancel: noteLossOf }
 }
