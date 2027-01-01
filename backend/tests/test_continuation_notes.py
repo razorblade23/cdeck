@@ -277,6 +277,23 @@ def test_cancel_stops_the_waiting_and_types_nothing(
     assert len(session_host.live_sessions()) == 1
 
 
+def test_one_cancelled_can_be_told_from_the_one_cancelled_before_it(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    """A page that saw neither under way is to know that a later one ran."""
+    pressed(client, task_id)
+    cancel(client, task_id)
+    first = progress(client)
+    session_host.end_turn(task_id, "No handoff.")
+    assert progress(client) == first
+
+    pressed(client, task_id)
+    cancel(client, task_id)
+
+    assert state(client) == "stopped"
+    assert progress(client) != first
+
+
 def test_a_cancel_with_none_under_way_changes_nothing(
     client: TestClient, session_host: FakeSessionHost, task_id: int
 ) -> None:
