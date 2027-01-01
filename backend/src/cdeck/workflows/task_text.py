@@ -11,7 +11,7 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck import stopwatch
-from cdeck.board import notes, task_numbers
+from cdeck.board import kept_issues, notes, task_numbers
 from cdeck.board.models import Note, Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.github import GitHub
@@ -74,6 +74,45 @@ def read(db: Session, github: GitHub, task: Task, *, by_number: bool = False) ->
     with stopwatch.spending(stopwatch.GITHUB):
         issue = approval.read_issue(github, repo, number, by_number=by_number)
     return replace(issue, notes=notes_of(db, task_id))
+
+
+def read_in_intake(
+    db: Session,
+    github: GitHub,
+    task: Task,
+    since: int,
+    *,
+    from_kept: bool = False,
+    shared: bool = True,
+) -> tuple[approval.TaskText, bool]:
+    """As `read`, by number, for a Task in Intake, whose Issue and Comments are kept as read
+    (`kept_issues`). With `from_kept`, what is kept is the answer if there is any, and GitHub is
+    not asked; the second value says whether it was. `since` and `shared` are as `KeptIssues.read`
+    has them.
+    """
+    assert task.id is not None
+    if task.issue_number is None:
+        return local_text(db, task), False
+    repo, number, task_id = (
+        require_repo(get_project(db, task.project_id)),
+        task.issue_number,
+        task.id,
+    )
+    db.commit()  # no transaction stays open while GitHub is read
+    kept = kept_issues.of(db)
+    found = kept.get(repo, number) if from_kept else None
+    was_kept = found is not None
+    if found is None:
+        with stopwatch.spending(stopwatch.GITHUB):
+            found = kept.read(
+                task_id,
+                repo,
+                number,
+                since,
+                lambda: approval.read_open_issue(github, repo, number, by_number=True),
+                shared=shared,
+            )
+    return replace(approval.text_of(*found), notes=notes_of(db, task_id)), was_kept
 
 
 def held_text(text: approval.TaskText) -> dict[str, Any]:

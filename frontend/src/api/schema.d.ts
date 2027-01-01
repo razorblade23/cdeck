@@ -680,6 +680,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/intake/read-ahead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Intake Ahead
+         * @description What the page asks as Intake is opened: have the text of each Linked Task with a Card there
+         *     that has none kept be read, so that `GET .../take-on` answers without waiting for GitHub. It is
+         *     read in the background, and a read that fails is only logged. No page is told of a change.
+         */
+        post: operations["read_intake_ahead_api_projects__project_id__intake_read_ahead_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/take-on": {
         parameters: {
             query?: never;
@@ -690,7 +712,8 @@ export interface paths {
         /**
          * Read Take On
          * @description Refused for a Task that can't be taken on by itself, and for a Linked Task whose Issue is
-         *     not open or can't be read.
+         *     not open or can't be read. A Linked Task's Issue and Comments are answered as read before if
+         *     they are kept (`kept`), and with `check` are read from GitHub again.
          */
         get: operations["read_take_on_api_tasks__task_id__take_on_get"];
         put?: never;
@@ -721,7 +744,8 @@ export interface paths {
         put?: never;
         /**
          * Turn Down
-         * @description Finish a Task in Intake as `wontfix`. Nothing is written to GitHub.
+         * @description Finish a Task in Intake as `wontfix`. Nothing is written to GitHub. Refused for a Task that
+         *     is being taken on, by itself or with its Parent Task (`already_taking_on`).
          */
         post: operations["turn_down_api_tasks__task_id__turn_down_post"];
         delete?: never;
@@ -5556,6 +5580,7 @@ export interface components {
          */
         TakeOnSheetRead: {
             approved: components["schemas"]["ApprovedText"];
+            comments: components["schemas"]["CommentsRead"] | null;
             /** Workflow Id */
             workflow_id: string | null;
             /** Workflow Name */
@@ -5568,6 +5593,8 @@ export interface components {
             held_by: components["schemas"]["HeldBy"][];
             /** Merges Without You */
             merges_without_you: boolean;
+            /** Kept */
+            kept: boolean;
         };
         /**
          * TakeOnState
@@ -5583,6 +5610,8 @@ export interface components {
             reason?: string | null;
             /** Message */
             message?: string | null;
+            /** With Number */
+            with_number?: number | null;
         };
         /**
          * TaskChoiceRead
@@ -7862,9 +7891,42 @@ export interface operations {
             };
         };
     };
-    read_take_on_api_tasks__task_id__take_on_get: {
+    read_intake_ahead_api_projects__project_id__intake_read_ahead_post: {
         parameters: {
             query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_take_on_api_tasks__task_id__take_on_get: {
+        parameters: {
+            query?: {
+                check?: boolean;
+            };
             header?: never;
             path: {
                 task_id: number;

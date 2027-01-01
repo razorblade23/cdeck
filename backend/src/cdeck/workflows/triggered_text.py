@@ -39,7 +39,7 @@ def read_issue(github: GitHub, repo: str, number: int) -> IssueRead:
     be read, and RuleViolation if the Issue is not open.
     """
     issue, comments = approval.read_open_issue(github, repo, number)
-    return IssueRead(number, issue.url, issue.title, issue.body or "", comments)
+    return IssueRead(number, issue.url, issue.title, issue.body or "", comments.visible)
 
 
 def _without_later_mark(

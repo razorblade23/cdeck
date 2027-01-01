@@ -139,3 +139,16 @@ test('a Child Task says where it is with no Run to say, and Done whatever its Ru
     tone: null,
   })
 })
+
+test('a Child Task being taken on says so in place of its Run, and with which Parent Task', () => {
+  const along = { state: 'taking_on', with_number: 3 } as const
+  assert.deepEqual(
+    childPlace({ column: 'intake', latest_run_state: 'failed', take_on: along }, 1),
+    { text: 'Taking on… with T-3', tone: null, waiting: true },
+  )
+  const refused = { state: 'not_taken_on', message: 'It is closed.' } as const
+  assert.deepEqual(childPlace({ column: 'intake', latest_run_state: null, take_on: refused }, 1), {
+    text: 'Intake',
+    tone: null,
+  })
+})

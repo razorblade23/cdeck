@@ -50,6 +50,7 @@ def test_a_task_is_put_under_a_parent_and_listed_with_its_column(
             "title": "ticket",
             "column": "later",
             "latest_run_state": None,
+            "take_on": None,
         }
     ]
     assert shown["child_progress"] == {"done": 0, "total": 1}

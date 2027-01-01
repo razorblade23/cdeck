@@ -311,7 +311,7 @@ def deleted(client: TestClient, task_id: int) -> None:
 
 
 def finished(client: TestClient, task_id: int) -> None:
-    assert client.post(f"/api/tasks/{task_id}/turn-down", json={}).is_success
+    assert client.post(f"/api/tasks/{task_id}/finish", json={}).is_success
 
 
 @pytest.mark.parametrize("gone", [deleted, finished])

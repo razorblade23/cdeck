@@ -23,10 +23,23 @@ you only: an Agent is refused with `agent_forbidden`. A Task that is not in Inta
 `GET /api/tasks/{id}/take-on` is what you read before the press:
 
 - `approved`: the Task's text as it is now, which Take on is held to, as at a Dispatch;
+- `comments`: a Linked Task's [Comments](../comments.md#comments) as `GET /api/tasks/{id}/comments`
+  gives them, with their times and `hidden_count`, from the same reading of GitHub as `approved`,
+  which is where the Task panel gets them; null for a Local Task;
+- `kept`: whether the Issue and its Comments are as cdeck read them before, and GitHub was not
+  asked;
 - `workflow_id` and `workflow_name`: the Workflow that would begin, or null with `no_run_reason`
   saying why none will;
 - `takes_along`: the numbers of the Tasks below it that are taken on with it;
 - `held_by`: the Tasks a Run would wait for, and `merges_without_you` as on the Dispatch sheet.
+
+cdeck [keeps in memory](../comments.md#comments) the Issue and Comments of a Linked Task in Intake
+as it last read them, so that a later reading is answered at once, and
+[reads them ahead](../board.md#intake-on-the-board) as you open Intake. The Notes are never kept. With
+`?check=true` GitHub is read again, which is what the Task panel asks for behind a kept text, and
+what it reads takes the kept text's place. If GitHub can't be read (`github_unreadable`) the kept
+text stays; an Issue found closed (`issue_not_open`) keeps none. Requests at the same time for one
+Issue share one read of GitHub.
 
 `POST /api/tasks/{id}/take-on` takes that text as `approved`, and `triage` (false for **Take on
 without Triage**). It is answered at once, with status 202 and `take_on`, what the Task now says of
@@ -53,9 +66,9 @@ taken on, and, with `triage`:
 | has an Assessment, and its Track [starts when taken on](tracks.md#start-when-taken-on) | the Track's Workflow |
 | has an Assessment, and its Track doesn't, or is `human` | nothing |
 
-The move and the Run are saved together, and the Run's first Agent starts once they are. A
-Workflow that is not picked, missing, invalid or [can't be used](#dispatch) on the Task doesn't keep
-it in Intake: the Task is taken on, and `GET .../take-on` has said beforehand why no Run begins. The Run of a Blocked Task
+The move and the Run are saved together. A Workflow that is not picked, missing, invalid or
+[can't be used](#dispatch) on the Task doesn't keep it in Intake: the Task is taken on, and
+`GET .../take-on` has said beforehand why no Run begins. The Run of a Blocked Task
 [waits in the Queue](#queued-runs).
 
 The save of the move is where the Take on ends: the Task is no longer marked, and pages are told right
@@ -73,6 +86,11 @@ Until it has moved, the Task stays in Intake, and wherever it is read for a page
   again clears it;
 - `null`: nothing was pressed, or the Task has left Intake.
 
+While a Parent Task is being taken on, every Task below it in Intake, at any depth, says
+`{"state": "taking_on", "with_number": …}`, with that Parent Task's number. If the Take on fails,
+the Parent Task says why and the Tasks below it say nothing, also where one of them had a reason of
+its own from before.
+
 | `reason` | Why the Task was not taken on |
 | --- | --- |
 | `issue_changed` | its text is another than `approved`: the Issue and Comments, read from GitHub again, or the Notes, or a Local Task's title or Body |
@@ -87,8 +105,14 @@ for a Linked Task, for about 2 minutes. They are counted from when cdeck begins 
 press, so the wait for its turn is left out. The Task says Taking on… meanwhile. Only a busy database is
 tried again: any other reason ends the Take on at once.
 
-Another rule that stops the move or the Run says its own reason. A Task that is gone, or no longer
-in Intake, when its turn comes says nothing.
+A Take on never goes by kept text: it reads GitHub again, and what it reads is kept, so that after
+`issue_changed` the Task opens with the new text at once.
+
+Another rule that stops the move or the Run says its own reason. Delete, which Dismisses a Linked
+Task's Issue, and a finish work while a Task is being taken on: it then says nothing, and no Run
+begins. A Child Task finished or deleted meanwhile is left out of its Parent Task's Take on, and the
+rest move. A Parent Task still begins nothing if its last Child Task is deleted meanwhile. A reason
+is gone once its Task leaves Intake, and does not return with a Task that comes back.
 
 A Take on that took longer than 3 seconds, or failed on a busy database however long it took, logs
 one line in cdeck's log, as a warning, naming the Task and its Project and nothing of the Task's text:
@@ -118,8 +142,9 @@ next look.
 
 `POST /api/tasks/{id}/turn-down` finishes a Task in Intake as `wontfix`, as `cdeck task finish
 --wontfix` by you does, with the same questions about open Child Tasks (`children`) and Queued Runs
-(`runs_answered`). Nothing is written to GitHub, so an Issue stays open there. Delete, which
-Dismisses a Linked Task's Issue, works in Intake too.
+(`runs_answered`). Nothing is written to GitHub, so an Issue stays open there. It is refused with
+`already_taking_on` for a Task that is being taken on, by itself or with its Parent Task. Delete,
+which Dismisses a Linked Task's Issue, works in Intake too.
 
 A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
 It begins the Workflow of the Task's [Track](tracks.md), the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).

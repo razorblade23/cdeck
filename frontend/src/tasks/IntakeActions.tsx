@@ -4,7 +4,7 @@ import { IconButton } from '../IconButton'
 import { heldNote } from '../workflows/runSummary'
 import type { Task } from './api'
 import { FinishChildrenDialog } from './FinishChildrenDialog'
-import { intakeButtons } from './intake'
+import { intakeButtons, takeOnLine } from './intake'
 import { refusalQuestion } from './refusals'
 import { RunsDialog } from './RunsDialog'
 import { TakeOnLine } from './TakeOnLine'
@@ -71,7 +71,7 @@ export function IntakeActions({
         <div className="intake-held">
           <p>
             {taskNumber(task.number)} is in Intake with its Parent Task {namedTask(holder.number, holder.title)}.
-            Take {taskNumber(holder.number)} on first.
+            {!takeOnLine(task)?.waiting && ` Take ${taskNumber(holder.number)} on first.`}
           </p>
           <button type="button" onClick={() => onOpenTask(holder.id)}>
             Open {taskNumber(holder.number)}
@@ -79,6 +79,11 @@ export function IntakeActions({
         </div>
       )}
       {error && state !== 'changed' && <p role="alert">{error.message}</p>}
+      {take.unchecked && (
+        <p role="status" className="muted">
+          {take.unchecked}
+        </p>
+      )}
       {state === 'changed' && (
         <div className="intake-changed">
           {/* A refused press says why itself. */}

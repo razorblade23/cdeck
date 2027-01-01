@@ -56,7 +56,9 @@
 #            a Parent Task with Child Tasks ($SPEC, one of them $PART), a long title ($WORDY), and
 #            one Task in Later so the Board isn't bare. `issue_body N TEXT` then rewrites an Issue
 #            on the stand-in GitHub, and `issue_close N` closes it. `issue_slow N` has the next
-#            read of that Issue take 25 s, to see a Task that is being taken on
+#            read of that Issue take 25 s, to see a Task that is being taken on, and `issue_fail N
+#            TEXT` has every later read of it fail with TEXT, to see why a Task was not taken on.
+#            `github_down` makes every read of the stand-in GitHub fail until `github_up`
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -258,6 +260,8 @@ if "graphql" not in sys.argv:
     print("[]")
     sys.exit()
 repo = f"{fields['owner']}/{fields['name']}"
+if os.path.exists(os.environ["CDECK_PREVIEW_ISSUES"] + ".down"):
+    sys.exit("error connecting to api.github.com")
 with open(os.environ["CDECK_PREVIEW_ISSUES"]) as file:
     repos = json.load(file)
 issues = repos.get(repo, {})
@@ -267,6 +271,8 @@ for number in re.findall(r"issue\(number: (\d+)\)", query):
         with open(os.environ["CDECK_PREVIEW_ISSUES"], "w") as file:
             json.dump(repos, file)
         time.sleep(25)
+    if why := issues.get(number, {}).get("fail"):
+        sys.exit(why)
 
 
 def node(number):
@@ -1102,6 +1108,9 @@ intake_samples() {
 issue_body() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" body "\$2"; }
 issue_close() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" closed yes; }
 issue_slow() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" slow yes; }
+issue_fail() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" fail "\$2"; }
+github_down() { touch "$S/issues.json.down"; }
+github_up() { rm -f "$S/issues.json.down"; }
 SH
 cat > "$S/issue.py" <<'PYTHON'
 import json, sys

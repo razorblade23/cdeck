@@ -96,7 +96,7 @@ def test_an_issue_that_is_not_open_or_cannot_be_read_is_refused(
     approved = shown(client, linked["id"])["approved"]
     happens(github)
 
-    refusal(client.get(f"/api/tasks/{linked['id']}/take-on"), status, reason)
+    refusal(client.get(f"/api/tasks/{linked['id']}/take-on?check=true"), status, reason)
     not_taken(client, take_on(client, linked["id"], approved), linked["id"], reason)
     assert github.snapshot_reads == []
 

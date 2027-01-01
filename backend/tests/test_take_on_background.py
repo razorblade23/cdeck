@@ -8,26 +8,37 @@ import threading
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from sqlite3 import connect
+from sqlite3 import OperationalError, connect
 from time import monotonic
 
 import pytest
 from fake_git import FakeGit
-from fake_github import FakeGitHub
+from fake_github import FakeGitHub, Hold
 from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 from test_intake import read, runs_of, set_parent, waiting
 from test_projects import make_project
 from test_sync import REPO, sync
-from test_take_on import GATE, carried_out, not_taken, press, shown, take_on, with_parent
+from test_take_on import (
+    GATE,
+    carried_out,
+    not_taken,
+    press,
+    shown,
+    take_on,
+    turn_down,
+    with_parent,
+)
 from test_tasks import board, make_task
 from track_helpers import pick
 from workflow_helpers import write_workflow
 
+from cdeck.board import finishing
 from cdeck.board.models import Task
 from cdeck.workflows import take_ons, taking_on
+from cdeck.workflows.models import Run
 
 Until = Callable[[Callable[[], object]], None]
 
@@ -115,7 +126,13 @@ def column(client: TestClient, task: dict) -> str:
 
 def accepted(response) -> None:
     assert response.status_code == 202, response.text
-    assert response.json() == {"take_on": {"state": "taking_on", "reason": None, "message": None}}
+    assert response.json() == {"take_on": along(None)}
+
+
+def along(parent: dict | None) -> dict:
+    """What a Task being taken on says, with the Parent Task it is taken along with."""
+    number = None if parent is None else parent["number"]
+    return {"state": "taking_on", "reason": None, "message": None, "with_number": number}
 
 
 @pytest.mark.parametrize("triage", [True, False])
@@ -519,7 +536,7 @@ def test_a_task_taken_out_of_intake_before_its_turn_is_left_alone(
         accepted(press(client, task["id"], text))
     gone = waiting(client, local)
     accepted(press(client, gone["id"]))
-    assert client.post(f"/api/tasks/{gone['id']}/turn-down", json={}).is_success
+    finished(client, gone)
 
     hold.release()
     for thread in [t for t in threading.enumerate() if t.name == "take-on"]:
@@ -541,3 +558,350 @@ def test_a_task_under_a_parent_in_intake_is_refused_at_once(
 
     assert (response.status_code, response.json()["reason"]) == (409, "task_in_intake")
     assert read(client, child["id"])["take_on"] is None
+
+
+# --- The Tasks and presses a Take on meets -------------------------------------------------
+
+
+def below(client: TestClient, project: dict, parent: dict, title: str = "child") -> dict:
+    """A new Child Task in Intake under this Task."""
+    child = waiting(client, project, title)
+    assert set_parent(client, child["id"], parent["id"]).status_code == 200
+    return read(client, child["id"])
+
+
+def listed(client: TestClient, parent: dict, child: dict) -> dict:
+    """The Child Task as its Parent Task's list has it."""
+    [found] = [c for c in read(client, parent["id"])["children"] if c["id"] == child["id"]]
+    return found
+
+
+def held_before_the_move(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Hold:
+    """Keeps every Take on waiting after its first look at the Task, with the database free."""
+    hold = Hold()
+    runs = client.app.state.runs
+    check_merges = runs.check_merges
+
+    def waits(db, task_id: int) -> None:
+        hold.wait()
+        check_merges(db, task_id)
+
+    monkeypatch.setattr(runs, "check_merges", waits)
+    return hold
+
+
+def all_runs(client: TestClient) -> list[Run]:
+    with Session(client.app.state.engine) as db:
+        return list(db.exec(select(Run)))
+
+
+def finished(client: TestClient, task: dict) -> None:
+    response = client.post(f"/api/tasks/{task['id']}/finish", json={})
+    assert response.is_success, response.text
+
+
+def reopened_on_github(client: TestClient, github: FakeGitHub, project: dict) -> None:
+    """Issue 1 is closed and opened again, and Sync sees both."""
+    github.close_issue(REPO, 1)
+    sync(client, project["id"])
+    github.reopen_issue(REPO, 1)
+    sync(client, project["id"])
+
+
+def test_the_child_tasks_of_a_parent_being_taken_on_say_so_and_move_with_it(
+    client: TestClient, local: dict, until: Until, database_file: Path
+) -> None:
+    parent = waiting(client, local, "spec")
+    child = below(client, local, parent)
+    grandchild = below(client, local, child, "grandchild")
+    approved = shown(client, parent["id"])["approved"]
+
+    with write_lock(database_file) as other:
+        accepted(press(client, parent["id"], approved))
+
+        assert read(client, parent["id"])["take_on"] == along(None)
+        assert read(client, child["id"])["take_on"] == along(parent)
+        assert read(client, grandchild["id"])["take_on"] == along(parent)
+        assert listed(client, parent, child)["take_on"] == along(parent)
+        assert listed(client, child, grandchild)["take_on"] == along(parent)
+        other.execute("COMMIT")
+
+    until(lambda: column(client, parent) == "later")
+    for one in (child, grandchild):
+        found = read(client, one["id"])
+        assert (found["column"], found["take_on"]) == ("later", None)
+    assert listed(client, parent, child)["take_on"] is None
+
+
+def test_a_parents_failed_take_on_is_said_on_it_and_unmarks_its_child_tasks(
+    client: TestClient, github: FakeGitHub, linked: dict, until: Until
+) -> None:
+    [parent] = issues(client, github, linked, 1)
+    child = waiting(client, linked, "child")
+    old = shown(client, child["id"])["approved"]
+    client.patch(f"/api/tasks/{child['id']}", json={"body": "and also this"})
+    not_taken(client, take_on(client, child["id"], old), child["id"], "issue_changed")
+    assert set_parent(client, child["id"], parent["id"]).status_code == 200
+    grandchild = below(client, linked, child, "grandchild")
+    approved = shown(client, parent["id"])["approved"]
+    hold = github.hold_issue_reads()
+    accepted(press(client, parent["id"], approved))
+    assert read(client, child["id"])["take_on"] == along(parent)
+
+    github.close_issue(REPO, 1)
+    hold.release()
+    carried_out()
+
+    assert state_of(card(client, linked, parent)) == ("not_taken_on", "issue_not_open")
+    assert read(client, child["id"])["take_on"] is None  # its own old reason included
+    assert read(client, grandchild["id"])["take_on"] is None
+    assert listed(client, parent, child)["take_on"] is None
+
+
+def test_turn_down_is_refused_for_a_task_being_taken_on_or_along(
+    client: TestClient, github: FakeGitHub, linked: dict
+) -> None:
+    [parent] = issues(client, github, linked, 1)
+    child = below(client, linked, parent)
+    grandchild = below(client, linked, child, "grandchild")
+    approved = shown(client, parent["id"])["approved"]
+    hold = github.hold_issue_reads()
+    accepted(press(client, parent["id"], approved))
+
+    for task in (parent, child, grandchild):
+        response = turn_down(client, task["id"], children="wontfix")
+        assert (response.status_code, response.json()["reason"]) == (409, "already_taking_on")
+        assert f"T-{task['number']}" in response.json()["message"]
+        found = read(client, task["id"])
+        assert (found["column"], found["labels"]) == ("intake", [])
+
+    hold.release()
+    carried_out()
+    assert [column(client, t) for t in (parent, child, grandchild)] == ["later"] * 3
+
+
+@pytest.mark.parametrize("attempt", range(5))
+def test_turn_down_and_take_on_at_once_end_in_one_of_the_two(
+    client: TestClient, local: dict, attempt: int
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    answers: dict = {}
+    start = threading.Barrier(2, timeout=10)
+
+    def pressing(name: str, do: Callable) -> None:
+        start.wait()
+        answers[name] = do()
+
+    threads = [
+        threading.Thread(target=pressing, args=("on", lambda: press(client, task["id"], approved))),
+        threading.Thread(target=pressing, args=("down", lambda: turn_down(client, task["id"]))),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    carried_out()
+
+    found = read(client, task["id"])
+    labels = [label["name"] for label in found["labels"]]
+    ended = (found["column"], labels, len(all_runs(client)), answers["down"].status_code)
+    assert ended in [("done", ["wontfix"], 0, 200), ("later", [], 1, 409)], ended
+    assert found["take_on"] is None
+
+
+def test_a_take_on_pressed_while_a_turn_down_is_saved_does_nothing(
+    client: TestClient, local: dict, database_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    turning_down = finishing.turn_down
+    answers: list = []
+
+    def pressed_meanwhile(*args, **kwargs):
+        """Between the Turn down's look at the Take ons and its move."""
+        with (  # no Take on can move it now
+            closing(connect(database_file, timeout=0)) as other,
+            pytest.raises(OperationalError, match="locked"),
+        ):
+            other.execute("BEGIN IMMEDIATE")
+        thread = threading.Thread(
+            target=lambda: answers.append(press(client, task["id"], approved))
+        )
+        thread.start()
+        thread.join(10)
+        return turning_down(*args, **kwargs)
+
+    monkeypatch.setattr(finishing, "turn_down", pressed_meanwhile)
+
+    assert turn_down(client, task["id"]).status_code == 200
+    carried_out()
+    [answer] = answers
+    accepted(answer)
+
+    found = read(client, task["id"])
+    assert (found["column"], found["take_on"]) == ("done", None)
+    assert all_runs(client) == []
+
+
+@pytest.mark.parametrize("happens", ["delete", "finish"])
+@pytest.mark.parametrize("kind", ["local", "linked"])
+def test_a_task_deleted_dismissed_or_finished_meanwhile_has_no_mark_reason_or_run(
+    client: TestClient,
+    github: FakeGitHub,
+    local: dict,
+    linked: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    happens: str,
+) -> None:
+    if kind == "local":
+        task = waiting(client, local)
+    else:
+        [task] = issues(client, github, linked, 1)
+    approved = shown(client, task["id"])["approved"]
+    hold = held_before_the_move(client, monkeypatch)
+    accepted(press(client, task["id"], approved))
+    assert hold.reached.wait(10)
+
+    if happens == "delete":  # which Dismisses a Linked Task's Issue
+        assert client.delete(f"/api/tasks/{task['id']}").is_success
+    else:
+        finished(client, task)
+        assert read(client, task["id"])["take_on"] is None
+    hold.release()
+    carried_out()
+
+    if happens == "delete":
+        assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+    else:
+        found = read(client, task["id"])
+        assert (found["column"], found["take_on"]) == ("done", None)
+    assert all_runs(client) == []
+
+
+def test_a_reason_for_a_task_finished_meanwhile_does_not_come_back_with_it(
+    client: TestClient, github: FakeGitHub, linked: dict
+) -> None:
+    [task] = issues(client, github, linked, 1)
+    approved = shown(client, task["id"])["approved"]
+    hold = github.hold_issue_reads()
+    accepted(press(client, task["id"], approved))
+    assert hold.reached.wait(10)
+
+    finished(client, task)
+    github.edit_issue(REPO, 1, body="Something else.")  # which the held read then finds
+    hold.release()
+    carried_out()
+    reopened_on_github(client, github, linked)
+
+    found = read(client, task["id"])
+    assert (found["column"], found["take_on"]) == ("intake", None)
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["left", "pressed-again"])
+def test_a_take_on_leaves_alone_a_task_that_was_finished_and_came_back(
+    client: TestClient,
+    github: FakeGitHub,
+    linked: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    again: bool,
+) -> None:
+    [task] = issues(client, github, linked, 1)
+    approved = shown(client, task["id"])["approved"]
+    hold = held_before_the_move(client, monkeypatch)
+    accepted(press(client, task["id"], approved))
+    assert hold.reached.wait(10)
+    finished(client, task)
+    reopened_on_github(client, github, linked)
+    found = read(client, task["id"])
+    assert (found["column"], found["take_on"]) == ("intake", None)
+
+    if again:  # the old press is not in its way
+        accepted(press(client, task["id"], approved))
+    hold.release()
+    carried_out()
+
+    found = read(client, task["id"])
+    assert (found["column"], found["take_on"]) == ("later" if again else "intake", None)
+    assert len(all_runs(client)) == int(again)
+
+
+def test_a_child_task_finished_or_deleted_meanwhile_is_left_out(
+    client: TestClient, github: FakeGitHub, linked: dict
+) -> None:
+    [parent] = issues(client, github, linked, 1)
+    done, gone, kept = (below(client, linked, parent, name) for name in ("done", "gone", "kept"))
+    approved = shown(client, parent["id"])["approved"]
+    hold = github.hold_issue_reads()
+    accepted(press(client, parent["id"], approved))
+
+    finished(client, done)
+    assert client.delete(f"/api/tasks/{gone['id']}").is_success
+    assert read(client, done["id"])["take_on"] is None
+    assert listed(client, parent, done)["take_on"] is None
+    assert listed(client, parent, kept)["take_on"] == along(parent)
+    hold.release()
+    carried_out()
+
+    assert [column(client, t) for t in (parent, done, kept)] == ["later", "done", "later"]
+    assert all_runs(client) == []
+
+
+def test_a_parent_whose_only_child_task_is_deleted_meanwhile_still_begins_nothing(
+    client: TestClient, github: FakeGitHub, linked: dict
+) -> None:
+    [parent] = issues(client, github, linked, 1)
+    child = below(client, linked, parent)
+    sheet = shown(client, parent["id"])
+    assert sheet["workflow_id"] is None  # what the press was told
+    hold = github.hold_issue_reads()
+    accepted(press(client, parent["id"], sheet["approved"]))
+
+    assert client.delete(f"/api/tasks/{child['id']}").is_success
+    hold.release()
+    carried_out()
+
+    assert column(client, parent) == "later"
+    assert all_runs(client) == []
+
+
+def test_a_local_task_edited_just_before_it_would_move_is_not_taken_on(
+    client: TestClient, local: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    hold = Hold()
+    lock = taking_on.lock_out_other_changes
+
+    def waits(db) -> None:
+        hold.wait()
+        lock(db)
+
+    monkeypatch.setattr(taking_on, "lock_out_other_changes", waits)
+    accepted(press(client, task["id"], approved, triage=False))
+    assert hold.reached.wait(10)
+
+    assert client.patch(f"/api/tasks/{task['id']}", json={"body": "Something else."}).is_success
+    hold.release()
+    carried_out()
+
+    assert state_of(card(client, local, task)) == ("not_taken_on", "issue_changed")
+    assert all_runs(client) == []
+
+
+def test_turning_down_a_task_with_a_reason_clears_it_for_good(
+    client: TestClient, github: FakeGitHub, linked: dict
+) -> None:
+    [task] = issues(client, github, linked, 1)
+    old = shown(client, task["id"])["approved"]
+    github.edit_issue(REPO, 1, body="Something else.")
+    not_taken(client, take_on(client, task["id"], old), task["id"], "issue_changed")
+
+    response = turn_down(client, task["id"])
+
+    assert response.status_code == 200, response.text
+    assert response.json()["take_on"] is None
+    reopened_on_github(client, github, linked)
+    found = read(client, task["id"])
+    assert (found["column"], found["take_on"]) == ("intake", None)

@@ -65,6 +65,20 @@ Look in the directory for work you want to keep, and copy it out. Then delete th
 
 If the message says the Worktree **has no folder** of some name, deleting it doesn't help. Your Project's working directory is a folder inside the repository, and the Task's branch doesn't have that folder. Merge a branch that has it into the Task's branch.
 
+## Intake
+
+### "Not taken on:"
+
+A Card in [Intake](/cdeck/intake/#take-on-the-next-one) says this when your **Take on** failed. The Task has not moved and no Run has begun. The words after it tell you why. When you have dealt with the reason, open the Task and press **Take on** again.
+
+| It says | Do this |
+| --- | --- |
+| The Task's text changed since you were shown it | Something has changed since you read it: the Issue, a Comment or a Note, or the title or text of a Task without an Issue. Open the Task and read it as it is now, pressing **Read the new text** if cdeck offers it. |
+| Issue #41 is not open | Someone closed the Issue on GitHub, and **Sync now** moves the Task to **Done**. If you still want the work done, reopen the Issue before you take the Task on. |
+| Something about GitHub or `gh`, such as "gh is not logged in." | cdeck could not read the Issue. Fix what the message names, as under [Sync failed](#sync-failed). |
+| The database was busy | cdeck kept trying for about 2 minutes. Press **Take on** again. |
+| cdeck could not take the Task on | Something unexpected happened. If it fails again, look at what cdeck printed in its terminal, or with `journalctl --user -u cdeck` for the service. |
+
 ## Starting a Run
 
 ### Run is greyed out on a Card

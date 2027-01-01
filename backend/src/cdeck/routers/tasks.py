@@ -48,6 +48,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.sessions import SessionStates
 from cdeck.board.task_numbers import numbers_of
 from cdeck.db import lock_out_other_changes
+from cdeck.github import Comments
 from cdeck.note_category import Category, CategoryOrPlain
 from cdeck.routers import desk
 from cdeck.routers.agent_rules import (
@@ -147,7 +148,8 @@ class TaskRead(BaseModel):
     column: ColumnName
     position: int
     taken_on_at: datetime | None  # None for a Task never taken on, as one in Intake
-    # Where your Take on of it stands, while it is in Intake (ADR-0082); None if not pressed.
+    # Where your Take on of it, or of a Parent Task that takes it along, stands, while it is in
+    # Intake (ADR-0082); None if there is none.
     take_on: TakeOnState | None = None
     finished_at: datetime | None
     source_idea_id: int | None
@@ -255,6 +257,16 @@ class CommentRead(BaseModel):
 class CommentsRead(BaseModel):
     comments: list[CommentRead]  # those not hidden on GitHub, oldest first
     hidden_count: int
+
+    @classmethod
+    def from_read(cls, found: Comments) -> "CommentsRead":
+        return cls(
+            comments=[
+                CommentRead(author=c.author, created_at=c.created_at, text=c.body)
+                for c in found.visible
+            ],
+            hidden_count=found.hidden_count,
+        )
 
 
 class NoteRef(BaseModel):
@@ -759,14 +771,7 @@ def get_task(task_id: int, session: SessionDep, host: SessionHostDep):
 
 @router.get("/tasks/{task_id}/comments", response_model=CommentsRead)
 def get_comments(task_id: int, session: SessionDep, github: GitHubDep):
-    found = comments.read_comments(session, github, task_id)
-    return CommentsRead(
-        comments=[
-            CommentRead(author=c.author, created_at=c.created_at, text=c.body)
-            for c in found.visible
-        ],
-        hidden_count=found.hidden_count,
-    )
+    return CommentsRead.from_read(comments.read_comments(session, github, task_id))
 
 
 @router.get("/tasks/{task_id}/notes", response_model=list[NoteRead])

@@ -1,10 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { duration } from '../duration'
 import { Icon } from '../icons'
 import { useNow } from '../useNow'
 import { useProjectColourStyle } from '../projects/api'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import type { CardTask } from './api'
+import { handOnFocus } from './intakeFocus'
 import { CardLabels } from './LabelsSection'
 import { ParentCardPart } from './ParentCardPart'
 import { TakeOnLine } from './TakeOnLine'
@@ -74,8 +75,15 @@ function IntakeCard({
   const projectStyle = useProjectColourStyle(task.project_id)
   const now = useNow(60_000)
   const age = duration(now - Date.parse(task.created_at))
+  const card = useRef<HTMLLIElement>(null)
+  useLayoutEffect(() => handOnFocus(card.current!, task.id), [task.id])
   return (
-    <li className="card intake-card" data-task-id={task.id} style={projectStyle as CSSProperties}>
+    <li
+      ref={card}
+      className="card intake-card"
+      data-task-id={task.id}
+      style={projectStyle as CSSProperties}
+    >
       <button
         type="button"
         className="card-title"
