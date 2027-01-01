@@ -19,7 +19,7 @@ A **Project** is a directory with your code, and optionally its GitHub repo. Pan
 
 A **Task** is one piece of work in a Project. This one is called "Scale a recipe to any number of servings", and its text says that a recipe for four should also work for two, or for twelve. On the Board it is a Card in one of four Columns: **Now**, **Next**, **Later** or **Done**. A Task you didn't write, such as one from a GitHub Issue, first waits in a fifth Column, **[Intake](/cdeck/intake/)**, until you take it on.
 
-**File** attaches a log, a screenshot or any other file of up to 30 MB, and cdeck writes its path into the text. You find it in the form for a new Task, in **Edit** on a Task that didn't come from a GitHub Issue, and on a Note, a message on the Task that stays in cdeck. A Task in Done takes no files.
+**File** attaches a log, a screenshot or any other file of up to 30 MB, and cdeck writes its path into the text. You find it in the form for a new Task, in **Edit** on a Task that didn't come from a GitHub Issue, and on a [Note](#notes-on-a-task), a message on the Task that stays in cdeck. A Task in Done takes no files.
 
 <Shot src={board} alt="The Board of Pantry. Now holds two Cards, one of them Scale a recipe to any number of servings, which is At a Gate. Next, Later and Done are below." caption="The Task is in Now, and its Run is waiting for an answer." />
 
@@ -44,6 +44,29 @@ Pantry has **[Parallel Sessions](/cdeck/sessions/parallel/)** on, so each Task g
 Read the changes, then open the Task and press **Merge**. In a Project with a GitHub repo it goes through a Pull request. Otherwise cdeck merges the branch with git. Either way the Task moves to Done.
 
 You can mix the two ways. A Task can start in a Session and get a Run later, or the other way round.
+
+## Notes on a Task
+
+A **Note** is a message on a Task, written by you, an Agent or cdeck. It stays in cdeck and never goes to GitHub. A Note can have a **Category** that says what it is for, and the list is the same in every Project:
+
+| Category | Holds |
+| --- | --- |
+| **Spec** | What is to be built |
+| **Brief** | Instructions for the Agent that builds it |
+| **Decision** | What was settled and why |
+| **Research** | What an experiment, a prototype or an investigation found |
+| **Report** | What was done, and what is left over |
+| **Continuation** | Where a Session stood when you pressed [**Continue fresh**](/cdeck/sessions/start/#continue-fresh-when-the-context-fills-up). Only cdeck gives this one |
+| **Carry-over** | Your Answers, passed on to the next Run. Only cdeck gives this one |
+
+A Note without one is a plain Note. Choose the **Category** as you write or **Edit** a Note. With two or more Categories on a Task, buttons above the Notes show only those you press.
+
+A Note that no longer holds can be **Superseded**. Press **Mark superseded** and name what replaced it: another Note by its number, or another Task of the Project, such as `T-12`. The old Note folds to one line that links to its replacement. Press the line to read it, and **Mark current** to take the mark off. If you delete what replaced it, it is current again.
+
+Agents can set Categories and mark Notes too, but they can't mark yours. This is what they read:
+
+- A [Session](/cdeck/sessions/start/) starts with a list of the current Notes, and its Agent reads the ones it needs.
+- A Step of a Run gets every current Note in full, or [only the Categories it asks for](/cdeck/steps/agent/#give-a-step-only-some-notes).
 
 ## Start with less
 

@@ -25,6 +25,7 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
 - taking a Task an Agent made out of its Parent Task (`parent --remove`), unless it is in Intake or Done: that would put it on the board. You may move it under another Parent Task
 - starting, resuming or stopping a Session
 - deleting a Task
+- editing or deleting a Note, and marking or recategorising some of them (see **Notes**)
 - Dispatching or steering a Run
 - editing a Linked Task's title or text (they come from its Issue)
 - finishing a Task that still has open Child Tasks (`children_open`): the user says whether they are finished as `wontfix`
@@ -46,7 +47,38 @@ Work is closed with `cdeck task finish`, never through a pull request. `finish` 
 
 ## Keeping Tasks current
 
-Whatever skill or request you are working from, the Task is the record of the work. This holds for a Task the user gave you and for a sub-issue created from a spec or Parent Task. Finish each with `cdeck task finish` as soon as its work is done, before you start the next one. Do this one Task at a time as you go, not for all of them at the end. Post a Note first if there is something to say (see **Close** under Triage Notes). Finish the Child Tasks before their Parent Task. If `finish` is refused, that is the answer: see **What an Agent may not do** and ask the user.
+Whatever skill or request you are working from, the Task is the record of the work. This holds for a Task the user gave you and for a sub-issue created from a spec or Parent Task. Finish each with `cdeck task finish` as soon as its work is done, before you start the next one. Do this one Task at a time as you go, not for all of them at the end. Post a Note first if there is something to say (see **Close** under Conventions). Finish the Child Tasks before their Parent Task. If `finish` is refused, that is the answer: see **What an Agent may not do** and ask the user.
+
+## Notes
+
+A **Note** is a message on a Task. Give yours the Category that says what it holds, with `--category`, also when a skill only says "post a comment":
+
+| Category | For |
+| --- | --- |
+| `spec` | what is to be built |
+| `brief` | instructions for the Agent that implements it, such as an agent brief |
+| `decision` | what was settled and why: an answer to a question, a choice, why a request is turned down |
+| `research` | what an experiment, a prototype, an investigation or a diagnosis found |
+| `report` | what was done: built, merged, left over |
+| none: leave `--category` out | anything else, such as questions for the user or triage notes |
+
+`continuation` and `carry-over` are cdeck's own: you can't give them.
+
+**Where a spec goes**, one place and never both: a Task you make for the spec has it as its text. A Task that holds the user's own request keeps its text and gets a `spec` Note.
+
+**Superseded** means that a Note or a Task has taken a Note's place. Its text stays. Mark a Note when none of it holds any more: a new spec or brief replaces it, a decision is reversed, or its work moved to a Task of its own. If part of it still holds, leave it. Do it as you add the new Note (`--supersedes`, which may be repeated), or afterwards:
+
+```sh
+cdeck task note T-42 --category brief --supersedes 241 - <<'EOF'
+The whole new brief.
+EOF
+cdeck task mark 241 --superseded-by 245
+cdeck task mark 241 --category research
+```
+
+`--superseded-by` also takes a Task, as `T-99`, other than the Note's own. `--current` takes a mark off, and `--category plain` a Category. A second `spec` or `brief` added without `--supersedes` is saved, and the command names the older one: mark it if it is replaced.
+
+You may not mark a Note of the user's (say in yours that it no longer holds, so they can), change or undo a mark the user set, change the Category of a Note by the user or cdeck, or edit or delete any Note. If one Note named by `--supersedes` can't be marked, nothing is saved.
 
 ## Claims
 
@@ -115,13 +147,13 @@ The app follows the system theme.
 EOF
 ```
 
-- **Read an issue**: prints the title, Column, Labels, Parent, Child Tasks, blockers, the text, and the Notes with who wrote each and when. For a Linked Task it also prints the Issue's Comments.
+- **Read an issue**: prints the title, Column, Labels, Assessment, Parent, Child Tasks, blockers and the text, for a Linked Task the Issue's Comments, and the Notes. Each Note has its number, Category (none for a plain one), author and time; current ones are printed in full, a Superseded one as one line. `--notes` prints only the Categories listed in full (`plain` for those without one) and the other current Notes as one line each. `--note` prints one Note alone, also if Superseded. A Session starts with a list of its Task's Notes, not their text: read those you need.
 
 ```sh
 cdeck task show T-42
 cdeck task show T-42 --json
+cdeck task show T-42 --notes spec,brief
 cdeck task show T-42 --note 241
-cdeck task mark 241 --superseded-by 245
 ```
 
 - **List issues**: Done is left out unless asked for, and Intake is listed with the rest (`--column intake` for it alone). `--label` and `--column` repeat; a Task must have every Label given. A line reads `number  column  issue  title  [labels]`; a Task with no Label has no `[...]`, which is how to find the unlabeled ones.
@@ -152,10 +184,15 @@ cdeck task block T-42 --by T-41 --remove
 ```
 
 - **Count open blockers**: `show` lists each blocker as open, done, or done (wontfix); zero open means startable. `show --json` gives `blocked` (true while a blocker is open) and `blocked_by`, each with its `column`.
-- **Comment on an issue**: add a Note. Without text, or with `-`, it is read from standard input.
+- **Comment on an issue**: add a Note, with its Category (see **Notes**). Without text, or with `-`, it is read from standard input.
 
 ```sh
-cdeck task note T-42 "Reproduced on main; the redirect drops the query string."
+cdeck task note T-42 --category research "Reproduced on main; the redirect drops the query string."
+cdeck task note T-42 --category brief - <<'EOF'
+## Agent Brief
+
+Keep the query string through the redirect, with a test.
+EOF
 cdeck task note T-42 - <<'EOF'
 > *This was generated by AI during triage.*
 
@@ -181,11 +218,12 @@ The full new text.
 EOF
 ```
 
-- **Close**: post the explanation as a Note, then finish. A finished Task is listed with `--column done`.
+- **Close**: post the explanation as a Note (`report` for what was done, `decision` for why it won't be), then finish. A finished Task is listed with `--column done`.
 
 ```sh
-cdeck task note T-42 "Fixed by the redirect change; no further work."
+cdeck task note T-42 --category report "Fixed by the redirect change; no further work."
 cdeck task finish T-42
+cdeck task note T-42 --category decision "Not doing this: the old address is being removed."
 cdeck task finish T-42 --wontfix
 ```
 
@@ -200,7 +238,7 @@ cdeck task move T-42 later
 
 ## When a skill says "publish to the issue tracker"
 
-Create a Task, as in **Create an issue**.
+Create a Task, as in **Create an issue**. A spec for a Task that holds the user's own request goes on it as a `spec` Note instead (see **Notes**).
 
 ## When a skill says "fetch the relevant ticket"
 
@@ -246,10 +284,10 @@ cdeck task claim T-41
 cdeck task claim T-41 --release
 ```
 
-- **Resolve**: post the answer as a Note, finish the ticket, then append a context pointer (gist and `T-` number) to the map's Decisions-so-far: read the map's text, then write it back whole.
+- **Resolve**: post the answer as a Note (`decision` for what was settled, `research` for what was found, `report` for what was done), finish the ticket, then append a context pointer (gist and `T-` number) to the map's Decisions-so-far: read the map's text, then write it back whole.
 
 ```sh
-cdeck task note T-41 "Stripe: it covers the invoicing we need."
+cdeck task note T-41 --category decision "Stripe: it covers the invoicing we need."
 cdeck task finish T-41
 cdeck task show T-40
 cdeck task edit T-40 --body - <<'EOF'

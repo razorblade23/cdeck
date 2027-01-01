@@ -1,6 +1,6 @@
 # A Note has a Category and can be Superseded
 
-Status: accepted (T-1133), to be built. Amends [ADR-0059](0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md): a Follow-on Run leaves out the Notes that were Superseded in its chain. Amends [ADR-0072](0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md): the Continuation Note is known by its Category, and the fresh conversation is told of the Task's other Notes.
+Status: accepted and built (T-1133). Amends [ADR-0059](0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md): a Follow-on Run leaves out the Notes that were Superseded in its chain. Amends [ADR-0072](0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md): the Continuation Note is known by its Category, and the fresh conversation is told of the Task's other Notes.
 
 Specs, briefs, decisions, research and reports of finished work all ended up in the same list of Notes. Every step of a Run got all of them in full, while a Session was never told that there were any. Nothing said which of two briefs still held.
 

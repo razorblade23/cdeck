@@ -52,7 +52,16 @@ Skip an ingredient if the pantry holds enough of it.
 Notes: none
 ```
 
-A Session begins with the Task's title and text only. `show` is how its Agent gets to the Notes, and to the Comments of a Task that came from a GitHub Issue. Such a Task can also be named by its Issue, in quotes: `cdeck task show '#42'`.
+Where a Task has [Notes](/cdeck/how-it-fits-together/#notes-on-a-task), each is printed with its number, Category, author and time, and a Superseded one as one line. A Session begins with a list of the current ones, not their text. `show` is how its Agent reads them:
+
+```sh
+cdeck task show T-14 --notes spec,brief
+cdeck task show T-14 --note 241
+```
+
+The first prints in full only the Notes of those Categories, `plain` meaning those without one, and one line for each other current Note. The second prints one Note, also a Superseded one.
+
+A Task that came from a GitHub Issue can also be named by its Issue, in quotes: `cdeck task show '#42'`.
 
 ## List them
 
@@ -69,13 +78,21 @@ The first lists all Tasks of the Project that aren't in Done, those in Intake in
 ## Change one
 
 ```sh
-cdeck task note T-13 "Counts by weight. Pieces come later."
+cdeck task note T-13 --category decision "Counts by weight. Pieces come later."
 cdeck task label T-13 needs-info
 cdeck task move T-13 next
 cdeck task finish T-13
 ```
 
 `finish` moves the Task to Done and leaves the Session running. `finish --wontfix` marks it as work you decided against. `edit` changes the title or text, `parent` and `block` change what a Task belongs to and waits for, and `cdeck task --help` lists the rest.
+
+`--category` is `spec`, `brief`, `decision`, `research` or `report`, and may be left out. When a new Note replaces an older one, name the old one with `--supersedes`. A Note already there can be marked too:
+
+```sh
+cdeck task note T-13 --category brief --supersedes 241 "Count by weight and by piece."
+cdeck task mark 238 --superseded-by 245
+cdeck task mark 238 --category research
+```
 
 What an Agent adds this way is marked as an Agent's, also when you type the command yourself.
 
@@ -133,6 +150,7 @@ cdeck: An Agent may not finish T-12 while its Run 17 is unfinished (running), as
 | Merge, open a Pull request, publish a Task as an Issue | Create a Task, with a parent and blockers |
 | Take a Task on from Intake, or turn it down | Read, note, label and finish a Task there |
 | Delete a Task, or edit or delete a Note | Add a Note, add and remove Labels |
+| Mark your Note as Superseded, undo your mark, or change the Category of a Note that isn't an Agent's | Mark other Notes, and set the Category of Agents' Notes |
 | Set an Assessment | Read it |
 | Change a Project's settings or a Workflow file | Submit a Draft of a Workflow, or of a Project's Kinds, Areas and Tracks |
 

@@ -99,7 +99,7 @@ Notes on this Task: 2 current (1 spec, 1 plain), 1 superseded. Their text is not
 - Note 250, plain, the user, 64 characters: "Keep the old column order."
 ```
 
-A first line is somebody's words, so it is put in quotes (with `"` and `\` escaped), stripped of control and formatting characters and cut after 120 characters. The whole takes at most 8 KiB, and no more than is left after the Task's text within what the Agent takes; it is taken before the Comments get their share. If not every current Note fits, the newest are listed and a line says how many older ones are not. If not even the first line fits, nothing is said.
+A first line is somebody's words, so it is put in quotes (with `"` and `\` escaped), stripped of control and formatting characters and cut after 120 characters. The whole takes at most 8 KiB, and no more than is left after the Task's text within what the Agent takes; it is taken before the Comments get their share. If not every current Note fits, the newest are listed and a line says how many older ones are not. If not even the opening line fits, with the one that counts those left out, nothing is said.
 
 ## Settings
 

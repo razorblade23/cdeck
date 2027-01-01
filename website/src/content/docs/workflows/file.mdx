@@ -47,7 +47,7 @@ An Agent builds the Task in its own Worktree, a separate checkout on a branch fo
 
 **`steps`** is the list. Every Step has an `id` of your choosing, unique in the file, and a `type` that says what it does, such as [`agent`](/cdeck/steps/agent/) or [`notify`](/cdeck/steps/notify/). The other fields depend on the type.
 
-`{{ task }}` is replaced by the Task's title, body and Notes, and the Comments of its GitHub Issue if it has one. An Agent isn't told about the Task unless you write it.
+`{{ task }}` is replaced by the Task's title, body and current Notes, and the Comments of its GitHub Issue if it has one. An Agent isn't told about the Task unless you write it.
 
 ## Where the files live
 

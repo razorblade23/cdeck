@@ -21,6 +21,7 @@ from workflow_helpers import write_workflow
 from cdeck.cli import main
 from cdeck.cli.api import Reply
 from cdeck.cli.app import build_parser
+from cdeck.note_category import CATEGORIES
 
 GUIDE = resources.files("cdeck.cli").joinpath("guide.md").read_text(encoding="utf-8")
 
@@ -113,6 +114,7 @@ def test_the_guide_covers_what_a_ticket_goes_through() -> None:
         "parent",
         "block",
         "claim",
+        "mark",
     }
 
 
@@ -120,6 +122,16 @@ def test_the_guide_covers_reading_a_run() -> None:
     assert "## Reading a Run" in GUIDE
     assert {e.verb for e in EXAMPLES if e.group == "run"} == {"list", "show", "log"}
     assert any("--output" in e.argv for e in EXAMPLES if e.group == "run")
+
+
+def test_the_guide_says_which_category_a_note_gets() -> None:
+    for category in (*CATEGORIES, "plain"):
+        assert f"`{category}`" in GUIDE
+    notes = [e.argv for e in EXAMPLES if e.group == "task" and e.verb == "note"]
+    used = {argv[argv.index("--category") + 1] for argv in notes if "--category" in argv}
+    assert used >= {"brief", "decision", "research", "report"}
+    assert "Superseded" in GUIDE
+    assert "never both" in GUIDE
 
 
 def test_the_guide_says_what_an_agent_needs_to_be_told() -> None:
@@ -146,7 +158,8 @@ def fresh_tasks(client: TestClient, project: dict, words: list[str]) -> list[str
 
     swapped = [re.sub(r"T-\d+", swap, word) for word in words]
     for at, word in enumerate(swapped):
-        if not (word.isdigit() and swapped[at - 1] in ("--note", "mark", "--superseded-by")):
+        names_a_note = ("--note", "mark", "--superseded-by", "--supersedes")
+        if not (word.isdigit() and swapped[at - 1] in names_a_note):
             continue
         # A fresh database: a Task's id is its number.
         named = next((w for w in swapped if w.startswith("T-")), None)
