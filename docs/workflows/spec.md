@@ -1619,11 +1619,11 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - A step that fails because the Agent's login did not work fails as `login_failed`, with the Agent's own message after cdeck's text.
   cdeck doesn't try again by itself, and no [`fallback`](#fall-back-at-a-plan-limit-adr-0081) starts.
   Claude Code marks such a failure in its stream (`error: "authentication_failed"` on the last message of the turn that failed, or `api_error_type: "authentication_error"` on its result).
-  Codex gives only words, so cdeck looks for them in the error its turn ended with, and for "Not logged in" on standard error where the stream has no error.
+  Codex gives only words, so cdeck looks for them in the error its stream ended with, and for "Not logged in" on standard error where the stream is empty.
   A login error the Agent recovered from fails nothing.
 - A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it.
   A `node` on cdeck's `PATH` that can't be run, or can't say within 10 seconds where the real program is (`process.execPath`), fails it the same way: the message names its path and what it printed, and says to put a real `node` on cdeck's `PATH`.
-  So does an `srt` that ends with an error before the Agent in it starts and prints nothing on standard output, whatever its error says: the Sandbox notes its start in a file of the step's private temporary directory. An Agent that did start and then failed is `error_result`.
+  So does an `srt` that ends with an error before the Agent in it starts and prints nothing on standard output, whatever its error says: the Sandbox notes its start in a file of the step's private temporary directory. An Agent that did start and then failed is `error_result`, unless its failure has a reason of its own.
   A server that can't be contained or isn't connected is `mcp_unavailable` instead, and so is anything above that is found while a step's servers are wrapped, which comes first: the message is the same, after the server's name.
   Nothing is checked at Dispatch.
   `srt` exits 0 for a child ended by SIGINT or SIGTERM, so the outcome is judged from the Agent's record, not its exit code.

@@ -159,8 +159,8 @@ FAILURE_TEXT = {
     "description_empty": "The step wrote no description of the Pull request.",
     "error_result": "The Agent reported an error.",
     "login_failed": (
-        "The Agent's login did not work. Log in again in a Terminal on cdeck's machine "
-        "(a New session in cdeck will do), then Retry."
+        "The Agent's login did not work. Log in again on cdeck's machine, such as in a "
+        "New session, then Retry."
     ),
     "no_structured_output": "The Agent finished without the structured output the step asks for.",
     "unknown_skill": "The Agent has no such skill.",

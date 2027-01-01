@@ -119,8 +119,8 @@ def test_a_login_that_did_not_work_is_said_on_the_step_and_in_the_notification(
     run = finished(client, dispatched(client, task["id"], "triage")["id"])
 
     told = (
-        "The Agent's login did not work. Log in again in a Terminal on cdeck's machine "
-        f"(a New session in cdeck will do), then Retry. {own}"
+        "The Agent's login did not work. Log in again on cdeck's machine, such as in a "
+        f"New session, then Retry. {own}"
     )
     [step] = run["steps"]
     assert (step["failure_reason"], step["failure_message"]) == ("login_failed", told)

@@ -663,6 +663,41 @@ def test_an_ordinary_failure_that_names_a_namespace_or_a_sandbox_is_not_one_that
     assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
 
 
+RECONNECTING = {
+    "type": "error",
+    "message": "Reconnecting... 1/5 (workspace routing discovery unauthorized (401))",
+}
+
+
+@pytest.mark.parametrize(
+    ("events", "stderr"),
+    [
+        # It got past the login error, and then failed for something else.
+        ([STARTED, RECONNECTING, stand_in_codex.agent_message("hi")], "thread 'main' panicked"),
+        (
+            [STARTED, RECONNECTING, stand_in_codex.agent_message("hi"), {"type": "turn.failed"}],
+            "",
+        ),
+        # Another program's login, not Codex's.
+        ([STARTED], "gh: Not logged in to any hosts"),
+        (
+            [
+                STARTED,
+                {"type": "turn.failed", "error": {"message": "x.test said 401 Unauthorized"}},
+            ],
+            "",
+        ),
+    ],
+    ids=["crashed-later", "failed-later", "other-program", "other-host"],
+)
+def test_a_failure_the_login_did_not_end_is_an_ordinary_one(
+    codex: Path, events: list[dict], stderr: str
+) -> None:
+    outcome = judged(*events, exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
+
+
 REACHED = {
     "primary": {"used_percent": 100.0, "window_minutes": 300, "resets_at": 1_800_000_000},
     "secondary": {"used_percent": 45.0, "window_minutes": 10080, "resets_at": 1_800_100_000},
