@@ -29,9 +29,22 @@ you only: an Agent is refused with `agent_forbidden`. A Task that is not in Inta
 - `held_by`: the Tasks a Run would wait for, and `merges_without_you` as on the Dispatch sheet.
 
 `POST /api/tasks/{id}/take-on` takes that text as `approved`, and `triage` (false for **Take on
-without Triage**). If the text has changed since you read it (`issue_changed`), or a Linked Task's
-Issue is no longer open (`issue_not_open`), nothing moves. Otherwise the Task goes to the bottom of
-Later, or becomes Open under its Parent Task, is recorded as taken on, and, with `triage`:
+without Triage**). It is answered at once, with status 202 and `take_on`, what the Task now says of
+it, and it is carried out in the background: you can take on the next Task meanwhile. The press
+itself only reads cdeck's database: GitHub, git and tmux are asked afterwards. These are refused at
+once:
+
+| Reason | The press |
+| --- | --- |
+| `agent_forbidden` | is an Agent's |
+| `task_not_found` | names no Task |
+| `not_in_intake` | is on a Task that is not in Intake |
+| `task_in_intake` | is on a Child Task that is in Intake with its Parent Task, which the message names |
+| `approval_required` | has no `approved` |
+| `already_taking_on` | is on a Task that is being taken on |
+
+Then the Task goes to the bottom of Later, or becomes Open under its Parent Task, is recorded as
+taken on, and, with `triage`:
 
 | The Task | What begins |
 | --- | --- |
@@ -41,10 +54,31 @@ Later, or becomes Open under its Parent Task, is recorded as taken on, and, with
 | has an Assessment, and its Track doesn't, or is `human` | nothing |
 
 The move and the Run are saved together. A Workflow that is not picked, missing, invalid or
-[can't be used](#dispatch) on the Task doesn't keep it in Intake: the Task is taken on and the
-answer (`task`, `run`, `no_run_reason`) says why no Run began. The Run of a Blocked Task
-[waits in the Queue](#queued-runs). A Child Task that is in Intake with its Parent Task is not taken
-on by itself (`task_in_intake`, naming the Parent Task).
+[can't be used](#dispatch) on the Task doesn't keep it in Intake: the Task is taken on, and
+`GET .../take-on` has said beforehand why no Run begins. The Run of a Blocked Task
+[waits in the Queue](#queued-runs).
+
+Until it has moved, the Task stays in Intake, and wherever it is read for a page (the board's
+`intake`, the Task, a Parent Task's `children`) its `take_on` says where it stands:
+
+- `{"state": "taking_on"}`: it is being carried out, or waits for its turn, as cdeck carries out 4
+  at a time;
+- `{"state": "not_taken_on", "reason": …, "message": …}`: nothing moved and no Run began. Pressing
+  again clears it;
+- `null`: nothing was pressed, or the Task has left Intake.
+
+| `reason` | Why the Task was not taken on |
+| --- | --- |
+| `issue_changed` | its text is another than `approved`: the Issue and Comments, read from GitHub again, or the Notes, or a Local Task's title or Body |
+| `issue_not_open` | its Issue is no longer open |
+| `github_unreadable` | GitHub could not be read |
+| `project_archived` | its Project was archived; it says so once the Project is unarchived |
+| `database_busy` | cdeck's database was busy |
+| `take_on_failed` | something unexpected, which cdeck logs: try again |
+
+Another rule that stops the move or the Run says its own reason. A Task that is gone, or no longer
+in Intake, when its turn comes says nothing. All of this is kept in memory only: after a restart, a
+Task that had not moved is in Intake as before the press.
 
 `POST /api/tasks/{id}/turn-down` finishes a Task in Intake as `wontfix`, as `cdeck task finish
 --wontfix` by you does, with the same questions about open Child Tasks (`children`) and Queued Runs

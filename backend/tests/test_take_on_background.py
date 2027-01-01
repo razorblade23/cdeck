@@ -21,7 +21,7 @@ from sqlmodel import Session
 from test_intake import read, runs_of, set_parent, waiting
 from test_projects import make_project
 from test_sync import REPO, sync
-from test_take_on import GATE, not_taken, press, shown, take_on, with_parent
+from test_take_on import GATE, carried_out, not_taken, press, shown, take_on, with_parent
 from test_tasks import board, make_task
 from track_helpers import pick
 from workflow_helpers import write_workflow
@@ -90,7 +90,7 @@ def until(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Until:
 
 def write_lock(database_file: Path):
     """Another connection that holds the database's write lock until it is committed."""
-    connection = connect(database_file, isolation_level=None)
+    connection = connect(database_file, isolation_level=None, check_same_thread=False)
     connection.execute("BEGIN IMMEDIATE")
     return closing(connection)
 
@@ -178,6 +178,7 @@ def test_a_fifth_press_waits_for_a_place(
     client: TestClient,
     github: FakeGitHub,
     session_host: FakeSessionHost,
+    git: FakeGit,
     linked: dict,
     until: Until,
     monkeypatch: pytest.MonkeyPatch,
@@ -191,11 +192,14 @@ def test_a_fifth_press_waits_for_a_place(
     for hold in holds:
         assert hold.reached.wait(10)
 
-    def no_tmux():
-        raise AssertionError("The press asked for the Sessions.")
+    def asked(*_args, **_kwargs):
+        raise AssertionError("The press asked tmux or git.")
 
     with monkeypatch.context() as patched:
-        patched.setattr(session_host, "live_sessions", no_tmux)
+        patched.setattr(session_host, "live_sessions", asked)
+        for name in dir(git):
+            if not name.startswith("_") and callable(getattr(git, name)):
+                patched.setattr(git, name, asked)
         accepted(press(client, tasks[4]["id"], approved[4]))
 
     assert len(github.issue_reads) == 4  # the press asked GitHub nothing, and it has no place
@@ -299,6 +303,7 @@ def test_what_stops_a_take_on_is_said_on_the_task(
     linked: dict,
     push_sender: FakePushSender,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     happens,
     reason: str,
 ) -> None:
@@ -319,6 +324,8 @@ def test_what_stops_a_take_on_is_said_on_the_task(
     assert message
     if reason == "take_on_failed":
         assert "could not take the Task on" in message and "Try again" in message
+        assert f"Taking on T-{task['number']}" in caplog.text  # logged, with its error
+        assert "RuntimeError" in caplog.text
     assert read(client, task["id"])["taken_on_at"] is None
     assert push_sender.sent == []
     assert client.get("/api/desk").json()["needs_you"] == []
@@ -370,6 +377,82 @@ def test_a_note_added_after_the_text_was_read_stops_the_take_on(
     response = take_on(client, task["id"], approved)
 
     not_taken(client, response, task["id"], "issue_changed")
+
+
+def test_a_page_that_read_the_task_before_it_moved_still_marks_it(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    local: dict,
+    database_file: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    live_sessions = session_host.live_sessions
+
+    with write_lock(database_file) as other:
+        accepted(press(client, task["id"], approved, triage=False))
+        moved: list = []
+
+        def it_moves_meanwhile():
+            """Between the Board's reading of Intake and its answer."""
+            if not moved:
+                moved.append(other.execute("COMMIT"))
+                carried_out()
+            return live_sessions()
+
+        with monkeypatch.context() as patched:
+            patched.setattr(session_host, "live_sessions", it_moves_meanwhile)
+            found = card(client, local, task)
+
+    assert moved and state_of(found) == TAKING_ON
+    assert column(client, task) == "later"
+
+
+def test_a_task_that_has_moved_says_nothing_while_the_take_on_still_ends(
+    client: TestClient, local: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    moved, go_on = threading.Event(), threading.Event()
+
+    def held() -> None:
+        """Called once the move is saved."""
+        moved.set()
+        go_on.wait(10)
+
+    monkeypatch.setattr(client.app.state.runs, "changed", held)
+    accepted(press(client, task["id"], approved, triage=False))
+    try:
+        assert moved.wait(10)
+        found = read(client, task["id"])
+        assert (found["column"], found["take_on"]) == ("later", None)
+    finally:
+        go_on.set()
+        carried_out()
+
+
+def test_pages_are_told_when_a_take_on_fails(
+    client: TestClient, github: FakeGitHub, linked: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    [task] = issues(client, github, linked, 1)
+    approved = shown(client, task["id"])["approved"]
+    hold = github.hold_issue_reads()
+    accepted(press(client, task["id"], approved))
+    told = threading.Event()
+    monkeypatch.setattr(client.app.state.changes, "publish", told.set)
+
+    github.close_issue(REPO, 1)
+    hold.release()
+
+    assert told.wait(10)
+    assert state_of(card(client, linked, task)) == ("not_taken_on", "issue_not_open")
+
+
+def test_a_press_on_an_unknown_task_is_refused(client: TestClient) -> None:
+    response = press(client, 999, {"title": "none"})
+
+    assert (response.status_code, response.json()["reason"]) == (404, "task_not_found")
 
 
 def test_a_press_without_the_approved_text_is_refused(client: TestClient, local: dict) -> None:

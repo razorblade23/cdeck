@@ -80,7 +80,7 @@ The words and rules of a Workflow Draft hold in Edit project too: the **Draft** 
 Every list and panel has all three:
 
 - **Empty:** one muted sentence. "Nothing needs you." Where there is a next step, say it: "Nothing to triage. Tap Capture idea to capture an Idea." Keep the heading, so that the place stays known.
-- **Loading:** a muted "Loading…" in place, with no skeletons and no full-page spinner. While data is refreshed, what was there stays. What stands in for something still loading can't be typed in. A wait of seconds on GitHub or git says instead what it waits for, with the [loading ring](../DESIGN.md#loading-ring) after it: "Looking at the branch and asking GitHub…".
+- **Loading:** a muted "Loading…" in place, with no skeletons and no full-page spinner. While data is refreshed, what was there stays. What stands in for something still loading can't be typed in. A wait of seconds on GitHub or git says instead what it waits for, with the [loading ring](../DESIGN.md#loading-ring) after it: "Looking at the branch and asking GitHub…". Work that goes on after you have left, as a Take on does, says so on its Card with the same ring ("Taking on…"), and there why it failed.
 - **Failed:** what went wrong, in the danger colour with `role="alert"`, beside what failed. The rest of the page goes on working.
 
 ## Acting

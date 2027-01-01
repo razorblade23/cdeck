@@ -333,7 +333,7 @@ A long text, a Body, a Note or a Comment, is shortened with `ClampedBody` (`fron
 
 ### Intake
 
-The wide Board's **Intake** button (`intake-toggle`) is a default button with the count chip and a chevron, which points right while folded. A Card in Intake (`intake-card`) is a Card with no action bar: its title, then where it came from and its age in muted at Meta size, then its Labels. Take on and Turn down (`intake-actions`) are the Task panel's one large button with the rest beside it, with what a press will do in muted above and below; in the phone layout they are pinned at the panel's foot (`intake-foot`), on the panel's ground with a line above.
+The wide Board's **Intake** button (`intake-toggle`) is a default button with the count chip and a chevron, which points right while folded. A Card in Intake (`intake-card`) is a Card with no action bar: its title, then where it came from and its age in muted at Meta size, then its Labels. While it is being taken on, a status line says **Taking on…** with the [loading ring](#loading-ring), and one that was not says why in the danger colour (`card-status`, the same line above the buttons of the opened Task). Take on and Turn down (`intake-actions`) are the Task panel's one large button with the rest beside it, with what a press will do in muted above and below; in the phone layout they are pinned at the panel's foot (`intake-foot`), on the panel's ground with a line above.
 
 ### Inputs
 
@@ -353,7 +353,7 @@ The files a form has chosen (a Task's **+** and **Edit**, **Add a Note** and a N
 
 ### Loading ring
 
-The class `loading-line` on a status line (`role="status"`) draws a small ring after its text: a 2px `currentColor` circle open on one side, turning once in 800ms, and once in 2.4s under `prefers-reduced-motion`. It is for a wait of seconds on GitHub or git, or to read a Task while another stands in for it, on a line that says what is waited for ("Looking at the branch and asking GitHub…"). It is the one spinner: no other, and never one over a whole panel.
+The class `loading-line` on a status line (`role="status"`) draws a small ring after its text: a 2px `currentColor` circle open on one side, turning once in 800ms, and once in 2.4s under `prefers-reduced-motion`. It is for a wait of seconds on GitHub or git, or to read a Task while another stands in for it, on a line that says what is waited for ("Looking at the branch and asking GitHub…"). It also turns on a Card in Intake, and above the buttons of that Task opened, while cdeck takes the Task on. It is the one spinner: no other, and never one over a whole panel.
 
 ### Form page parts
 
@@ -395,7 +395,7 @@ In the phone layout it has a tab to itself instead, beside **Run**, in the look 
 
 ### Motion
 
-Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. The only looping motion is a Desk item's small activity icon and a loading ring. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
+Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. The only looping motion is a Desk item's small activity icon and a loading ring, on a Card too while its Task is being taken on. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
 
 ## Do's and Don'ts
 
