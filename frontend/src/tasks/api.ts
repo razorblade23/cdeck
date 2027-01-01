@@ -349,11 +349,7 @@ export function useUpdateTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: TaskUpdate) => apiPatch<Task>(`/tasks/${taskId}`, body),
-    onSuccess: () => {
-      // Read ahead with the old title. An open Merge dialog is told by `useReadMergeAhead`.
-      queryClient.removeQueries({ queryKey: [MERGE_ASSESSMENT_KEY, taskId], type: 'inactive' })
-      return queryClient.invalidateQueries({ queryKey: allBoards })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
 
@@ -452,8 +448,9 @@ export function useMergeAssessment(taskId: number) {
 
 /**
  * Read the assessment before the dialog is opened, while `wanted`, and keep it a few minutes. One
- * with another title or description than `state`, which live updates keep current, is out of date:
- * it is thrown away, or read again where the dialog shows it.
+ * with another title or description than `state`, which live updates keep current, is out of date
+ * and thrown away. While the dialog is open, pass `false` for `wanted`: it keeps what it shows until
+ * its slow poll, and what is kept is looked at again once it closes.
  */
 export function useReadMergeAhead(
   taskId: number,
@@ -468,8 +465,7 @@ export function useReadMergeAhead(
     const kept = queryClient.getQueryData<MergeAssessment>(queryKey)
     if (kept && kept.title === title && kept.body === body) return
     queryClient.removeQueries({ queryKey, type: 'inactive' })
-    void queryClient.invalidateQueries({ queryKey })
-  }, [queryClient, taskId, title, body])
+  }, [queryClient, taskId, wanted, title, body])
   useEffect(() => {
     if (wanted) void queryClient.prefetchQuery(mergeAssessmentQuery(taskId))
   }, [queryClient, taskId, wanted, title, body])

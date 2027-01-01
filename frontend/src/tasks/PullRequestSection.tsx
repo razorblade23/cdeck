@@ -48,7 +48,11 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun, style }: 
   useDiscardAssessment(taskId, state, dialogOpen)
   useReadMergeAhead(
     taskId,
-    state !== undefined && state !== 'working' && button !== null && !button.disabled,
+    !dialogOpen &&
+      state !== undefined &&
+      state !== 'working' &&
+      button !== null &&
+      !button.disabled,
     standing,
   )
   const working = state === 'working'

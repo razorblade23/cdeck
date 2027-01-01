@@ -388,8 +388,8 @@ async function open(t: TestContext, where: 'section' | 'panel' = 'section') {
       await act(async () => streams.at(-1)!.onmessage!())
       await settle()
     },
-    async rename(title: string) {
-      await act(async () => void (await update.mutateAsync({ title })))
+    async edit(changes: Record<string, unknown>) {
+      await act(async () => void (await update.mutateAsync(changes)))
       await settle()
     },
     async rereadQuietly() {
@@ -577,13 +577,13 @@ for (const [after, how] of [
           Response.json({ reason: 'merge_in_progress', message: 'Wait.' }, { status: 409 }),
         )
       await press(shown.merge()!)
+      shown.server.assessment = held().response // read ahead again as the drawer closes
       await press(shown.find('BUTTON', 'Cancel')!)
     } else {
       await shown.told(progress({ state: 'working' }))
       shown.server.assessment = held().response
       await shown.told(progress({ state: 'failed', message: 'No.' }))
     }
-    shown.server.assessment = held().response
 
     await shown.openDrawer()
 
@@ -652,35 +652,51 @@ test('a field you did not type in follows a re-read, and one you did stays', asy
   assert.equal(shown.presses[0].body, 'My own words')
 })
 
-test('your own rename throws the read kept away at once, before GitHub has answered', async (t) => {
+test('an edit that changes nothing the drawer shows keeps what was read ahead', async (t) => {
   const shown = await open(t)
-  const reading = held()
-  shown.server.assessment = reading.response
+  shown.server.assessment = held().response
 
-  await shown.rename('Renamed') // the Pull request still says the old title
+  await shown.edit({ body: 'Another body' })
+  await shown.told(progress())
   await shown.openDrawer()
 
-  assert.equal(shown.merge(), undefined)
-  reading.answer(Response.json(assessment({ title: 'Renamed' })))
-  await settle()
-  assert.equal(shown.find('INPUT')!.value, 'Renamed')
+  assert.equal(shown.asked.assessment, 1)
+  assert.equal(disabled(shown.merge()!), false)
 })
 
-for (const drawer of ['closed', 'open'] as const) {
-  test(`a Task renamed anywhere has the assessment read again, the drawer ${drawer}`, async (t) => {
+test('a Task renamed anywhere has the assessment read again, the drawer closed', async (t) => {
+  const shown = await open(t)
+  shown.server.title = 'Renamed'
+  shown.server.assessment = () => Promise.resolve(Response.json(assessment({ title: 'Renamed' })))
+
+  await shown.told(progress())
+  await shown.openDrawer()
+
+  assert.equal(shown.find('INPUT')!.value, 'Renamed')
+  assert.equal(shown.asked.assessment, 2)
+  await shown.told(progress())
+  assert.equal(shown.asked.assessment, 2, 'once')
+})
+
+for (const age of [0, 61_000]) {
+  test(`a Task renamed while the drawer is open asks nothing, the read ${age} ms old`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
     const shown = await open(t)
-    if (drawer === 'open') await shown.openDrawer()
+    await shown.openDrawer()
+    t.mock.timers.tick(age)
     shown.server.title = 'Renamed'
-    shown.server.assessment = () =>
-      Promise.resolve(Response.json(assessment({ title: 'Renamed' })))
+    shown.server.assessment = () => Promise.resolve(Response.json(assessment({ title: 'Renamed' })))
 
     await shown.told(progress())
-    if (drawer === 'closed') await shown.openDrawer()
 
-    assert.equal(shown.find('INPUT')!.value, 'Renamed')
+    assert.equal(shown.asked.assessment, 1, 'no request')
+    assert.equal(shown.find('INPUT')!.value, 'The title')
+
+    await press(shown.find('BUTTON', 'Cancel')!)
+    await shown.openDrawer()
+
+    assert.equal(shown.find('INPUT')!.value, 'Renamed', 'the old title is not shown again')
     assert.equal(shown.asked.assessment, 2)
-    await shown.told(progress())
-    assert.equal(shown.asked.assessment, 2, 'once')
   })
 }
 
