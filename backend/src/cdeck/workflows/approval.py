@@ -124,16 +124,18 @@ def read_issue(github: GitHub, repo: str, number: int, *, by_number: bool = Fals
     )
 
 
+def required() -> InvalidInput:
+    """Why nothing is done for a text that was not approved."""
+    return InvalidInput("approval_required", "A Run needs the text of its Task that you approve.")
+
+
 def check_approved(read: TaskText, approved: Approved | None) -> None:
     """Refuse unless the text cdeck read is exactly what was approved.
 
     Raises InvalidInput if nothing was approved, and RuleViolation if the text changed.
     """
     if approved is None:
-        raise InvalidInput(
-            "approval_required",
-            "A Run needs the text of its Task that you approve.",
-        )
+        raise required()
     if (read.title, read.body, read.comments, read.notes) != (
         approved.title,
         approved.body,

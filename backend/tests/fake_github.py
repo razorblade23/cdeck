@@ -70,7 +70,7 @@ class FakeGitHub:
         # the tracked numbers, in order.
         self.issue_reads: list[tuple[str, int]] = []
         self.snapshot_reads: list[tuple[str, tuple[int, ...]]] = []
-        self._issue_hold: Hold | None = None
+        self._issue_holds: dict[int | None, Hold] = {}  # by number; None holds every one
         # Set to make every read fail with this message.
         self.failure: str | None = None
         # Set to make only snapshots, which Syncs read, fail with this message.
@@ -229,17 +229,18 @@ class FakeGitHub:
         visible = tuple(comment for comment, hidden in found if not hidden)
         return Comments(visible, len(found) - len(visible))
 
-    def hold_issue_reads(self) -> Hold:
-        """Keep every read of one Issue from now on waiting until the Hold is released. What it
-        then answers is what GitHub is like by then.
+    def hold_issue_reads(self, number: int | None = None) -> Hold:
+        """Keep every read of one Issue from now on waiting until the Hold is released, or only
+        those of the Issue with this number. What it then answers is what GitHub is like by then.
         """
-        self._issue_hold = Hold()
-        return self._issue_hold
+        self._issue_holds[number] = Hold()
+        return self._issue_holds[number]
 
     def issue(self, repo: str, number: int) -> Issue | None:
         self.issue_reads.append((repo, number))
-        if self._issue_hold is not None:
-            self._issue_hold.wait()
+        for hold in (self._issue_holds.get(number), self._issue_holds.get(None)):
+            if hold is not None:
+                hold.wait()
         if repo in self.crashes:
             raise self.crashes[repo]
         repo = self._named(repo)

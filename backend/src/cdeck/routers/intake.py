@@ -11,13 +11,21 @@ from cdeck.board.parent_rules import ChildrenAnswer
 from cdeck.board.projects import get_project
 from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.agent_rules import user_only
-from cdeck.routers.deps import ChangedDep, GitDep, GitHubDep, RunsDep, SessionDep, SessionHostDep
+from cdeck.routers.deps import (
+    ChangedDep,
+    GitDep,
+    GitHubDep,
+    RunsDep,
+    SessionDep,
+    SessionHostDep,
+    TakeOnsDep,
+)
 from cdeck.routers.dispatch_sheet import merges_without_you
-from cdeck.routers.runs import ApprovedText, RunRead, read_run
+from cdeck.routers.runs import ApprovedText
 from cdeck.routers.tasks import TaskRead, read_task_by_id
 from cdeck.workflows import approval, queue_wait, taking_on, task_text
-from cdeck.workflows.models import Run
 from cdeck.workflows.queue_wait import HeldBy
+from cdeck.workflows.take_ons import TakeOnState
 
 router = APIRouter(tags=["intake"])
 
@@ -45,9 +53,9 @@ class TakeOn(BaseModel):
 
 
 class TakeOnRead(BaseModel):
-    task: TaskRead
-    run: RunRead | None  # the Run that began
-    no_run_reason: str | None  # why none did, where you did not ask for that
+    """A Take on that was accepted, and is carried out from here on."""
+
+    take_on: TakeOnState  # what the Task now says of it
 
 
 class TurnDown(BaseModel):
@@ -86,34 +94,21 @@ def read_take_on(task_id: int, session: SessionDep, github: GitHubDep, runs: Run
 @router.post(
     "/tasks/{task_id}/take-on",
     response_model=TakeOnRead,
+    status_code=202,
     dependencies=[user_only("take on a Task")],
 )
-def take_on(
-    task_id: int,
-    body: TakeOn,
-    session: SessionDep,
-    github: GitHubDep,
-    runs: RunsDep,
-    host: SessionHostDep,
-):
-    """Move a Task in Intake to Later, or to Open under its Parent Task, and begin what
-    `GET .../take-on` says, approved by this press. Text that changed since you were shown it
-    (`issue_changed`) or an Issue that is not open (`issue_not_open`) moves nothing.
+def take_on(task_id: int, body: TakeOn, session: SessionDep, take_ons: TakeOnsDep):
+    """Accept the press, which approves what `GET .../take-on` says. The Task is then moved from
+    Intake to Later, or to Open under its Parent Task, and what follows is begun, in the
+    background: until then it says it is being taken on, and if it can't be, why not. Text that
+    changed since you were shown it (`issue_changed`) or an Issue that is not open
+    (`issue_not_open`) are such reasons. Refused at once: a Task not in Intake by itself, one
+    already being taken on (`already_taking_on`) and a missing approved text.
     """
-    run_id, reason = taking_on.take_on(
-        runs,
-        session,
-        github,
-        task_id,
-        approval.Approved.from_issue(body.approved),
-        triage=body.triage,
+    state = take_ons.press(
+        session, task_id, approval.Approved.from_issue(body.approved), triage=body.triage
     )
-    run = None if run_id is None else session.get(Run, run_id)
-    return TakeOnRead(
-        task=read_task_by_id(session, host, task_id),
-        run=None if run is None else read_run(session, run, runs),
-        no_run_reason=reason,
-    )
+    return TakeOnRead(take_on=state)
 
 
 @router.post(

@@ -76,6 +76,7 @@ from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.notifications import RunNotifier
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
+from cdeck.workflows.take_ons import TakeOns
 
 api = APIRouter(prefix="/api")
 
@@ -408,6 +409,12 @@ def create_app(
             ),
             project_id,
         ),
+    )
+    app.state.take_ons = TakeOns(
+        app.state.engine,
+        app.state.runs,
+        app.state.github,
+        lambda: app.state.changes.publish(),
     )
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.

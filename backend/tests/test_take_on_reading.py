@@ -8,10 +8,10 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import dispatched
-from test_intake import read, runs_of, waiting
+from test_intake import runs_of, waiting
 from test_projects import make_project
 from test_sync import REPO, sync
-from test_take_on import GATE, shown, take_on, taken
+from test_take_on import GATE, not_taken, shown, take_on, taken
 from test_tasks import board
 from track_helpers import pick
 from workflow_helpers import write_workflow
@@ -97,10 +97,7 @@ def test_an_issue_that_is_not_open_or_cannot_be_read_is_refused(
     happens(github)
 
     refusal(client.get(f"/api/tasks/{linked['id']}/take-on"), status, reason)
-    refusal(take_on(client, linked["id"], approved), status, reason)
-
-    assert read(client, linked["id"])["column"] == "intake"
-    assert runs_of(client, linked["id"]) == []
+    not_taken(client, take_on(client, linked["id"], approved), linked["id"], reason)
     assert github.snapshot_reads == []
 
 
@@ -119,9 +116,8 @@ def test_changed_text_of_an_issue_is_refused(
     approved = shown(client, linked["id"])["approved"]
     change(github)
 
-    refusal(take_on(client, linked["id"], approved), 409, "issue_changed")
+    not_taken(client, take_on(client, linked["id"], approved), linked["id"], "issue_changed")
 
-    assert read(client, linked["id"])["column"] == "intake"
     assert github.snapshot_reads == []
 
 

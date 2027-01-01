@@ -1,0 +1,183 @@
+"""Every Take on of this run of the app (ADR-0082), from the press to its end. A press is answered
+at once and `taking_on.take_on` is carried out in a thread of its own, up to `AT_ONCE` at a time.
+Until it is done the Task stays in Intake, marked, and if it is refused the reason stays on it.
+
+All of it is kept in memory only, and the threads end with the app.
+
+Pages are told of a Task's state by what they read of it. A request's session notes the state as it
+begins (`note_seen`), before anything of it is read from the database: a Task that moves meanwhile
+is then read either moved or still marked, never in Intake without its mark.
+"""
+
+import logging
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from threading import Lock, Thread
+from typing import Literal
+
+from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
+from sqlmodel import Session
+
+from cdeck.board import task_numbers
+from cdeck.board.errors import DomainError, RuleViolation
+from cdeck.board.models import Task
+from cdeck.board.task_lookup import TaskIdentity, get_task, identity_of, is_same_task
+from cdeck.github import GitHub
+from cdeck.workflows import approval, taking_on
+from cdeck.workflows.runs import Runs
+
+logger = logging.getLogger(__name__)
+
+# How many are carried out at once. A further one waits for a place.
+AT_ONCE = 4
+THREAD_NAME = "take-on"
+# The refusals that say there is no longer a Task in Intake to take on, so there is none to mark.
+_NOTHING_TO_TAKE_ON = frozenset({"task_not_found", "project_not_found", "not_in_intake"})
+_SEEN = "take_ons"  # the key in a session's `info`
+
+
+@dataclass(frozen=True)
+class TakeOnState:
+    """Where the Take on of a Task in Intake stands."""
+
+    state: Literal["taking_on", "not_taken_on"]
+    reason: str | None = None  # the code of why it was not taken on
+    message: str | None = None  # and the reason in words
+
+
+TAKING_ON = TakeOnState("taking_on")
+
+
+@dataclass
+class _Record:
+    """The latest Take on of one Task. A later Task that got its id has none of it."""
+
+    task_id: int
+    identity: TaskIdentity
+    approved: approval.Approved
+    triage: bool
+    state: TakeOnState = TAKING_ON
+
+
+class TakeOns:
+    """The register of Take ons. `changed` tells open pages, from any thread."""
+
+    def __init__(
+        self, engine: Engine, runs: Runs, github: GitHub, changed: Callable[[], object]
+    ) -> None:
+        self._engine = engine
+        self._runs = runs
+        self._github = github
+        self._changed = changed
+        self._lock = Lock()  # held while a record is looked at or changed, never while one works
+        self._records: dict[int, _Record] = {}  # by Task id
+        self._waiting: deque[_Record] = deque()
+        self._carrying = 0  # the threads at work
+
+    def press(
+        self, db: Session, task_id: int, approved: approval.Approved | None, *, triage: bool
+    ) -> TakeOnState:
+        """Accept a Take on of the Task, which is carried out from here on in another thread.
+        Nothing but the database is asked, and only read.
+
+        Raises NotFound for an unknown Task, InvalidInput without the approved text, and
+        RuleViolation for a Task that is not in Intake by itself or is being taken on already.
+        """
+        task = get_task(db, task_id)
+        taking_on.check_in_intake(db, task)
+        if approved is None:
+            raise approval.required()
+        record = _Record(task_id, identity_of(task), approved, triage)
+        with self._lock:
+            before = self._records.get(task_id)
+            under_way = before is not None and before.identity == record.identity
+            if under_way and before.state == TAKING_ON:
+                raise RuleViolation(
+                    "already_taking_on",
+                    f"{task_numbers.name(task.number)} is already being taken on.",
+                    task_id=task_id,
+                )
+            self._records[task_id] = record
+            self._waiting.append(record)
+            if self._carrying < AT_ONCE:
+                Thread(target=self._work, name=THREAD_NAME, daemon=True).start()
+                self._carrying += 1
+        self._changed()
+        return record.state
+
+    def seen(self) -> dict[int, tuple[TaskIdentity, TakeOnState]]:
+        """The state of each Task that has one, by its id, as it is now."""
+        with self._lock:
+            return {i: (r.identity, r.state) for i, r in self._records.items()}
+
+    def _work(self) -> None:
+        while True:
+            with self._lock:
+                if not self._waiting:
+                    self._carrying -= 1
+                    return
+                record = self._waiting.popleft()
+            self._carry_out(record)
+
+    def _carry_out(self, record: _Record) -> None:
+        refused = self._take_on(record)
+        with self._lock:
+            if self._records.get(record.task_id) is record:
+                if refused is None:
+                    del self._records[record.task_id]
+                else:
+                    record.state = refused
+        self._changed()
+
+    def _take_on(self, record: _Record) -> TakeOnState | None:
+        """Take the Task on, and return why it was not, for the Task to say."""
+        try:
+            with Session(self._engine) as db:
+                taking_on.take_on(
+                    self._runs,
+                    db,
+                    self._github,
+                    record.task_id,
+                    record.identity,
+                    record.approved,
+                    triage=record.triage,
+                )
+        except DomainError as error:
+            if error.reason in _NOTHING_TO_TAKE_ON:
+                return None
+            return TakeOnState("not_taken_on", error.reason, error.message)
+        except Exception as error:
+            if isinstance(error, OperationalError) and "database is locked" in str(error):
+                logger.warning("The database was busy at a Take on: %s", error)
+                return TakeOnState(
+                    "not_taken_on",
+                    "database_busy",
+                    "The database was busy, so the Task was not taken on. Take it on again.",
+                )
+            name = task_numbers.log_name(self._engine, record.task_id)
+            logger.exception("Taking on %s", name)
+            return TakeOnState(
+                "not_taken_on",
+                "take_on_failed",
+                "cdeck could not take the Task on. Try again.",
+            )
+        return None
+
+
+def note_seen(db: Session, register: TakeOns) -> None:
+    """Have the session keep the state of each Take on as it is now, which `state_of` then gives.
+    To be called before the session reads anything.
+    """
+    db.info[_SEEN] = register.seen()
+
+
+def state_of(db: Session, task: Task) -> TakeOnState | None:
+    """The state of the Task's Take on, for a Task in Intake that has one."""
+    if task.column != "intake" or task.id is None:
+        return None
+    found = db.info.get(_SEEN, {}).get(task.id)
+    if found is None or not is_same_task(task, found[0]):
+        return None
+    return found[1]
