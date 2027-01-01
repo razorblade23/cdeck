@@ -140,13 +140,17 @@ export function readState(reading: {
 }
 
 /**
- * What the Card of a Task in Intake, and the opened Task, say of its Take on; null if there is
- * nothing to say. `waiting` while cdeck is carrying it out.
+ * What the Card of a Task in Intake, the opened Task and its row under its Parent Task say of its
+ * Take on; null if there is nothing to say. `waiting` while cdeck is carrying it out, which names
+ * the Parent Task it is taken along with.
  */
 export function takeOnLine(task: Pick<Task, 'take_on'>): { waiting: boolean; text: string } | null {
   const take = task.take_on
   if (!take) return null
-  if (take.state === 'taking_on') return { waiting: true, text: 'Taking on…' }
+  if (take.state === 'taking_on') {
+    const along = take.with_number == null ? '' : ` with ${taskNumber(take.with_number)}`
+    return { waiting: true, text: `Taking on…${along}` }
+  }
   return { waiting: false, text: `Not taken on: ${take.message}` }
 }
 

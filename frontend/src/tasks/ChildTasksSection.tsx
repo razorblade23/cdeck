@@ -181,7 +181,10 @@ function ChildRow({
         <span className="child-title">{child.title}</span>{' '}
         <span className="child-place">
           {blocked && <BlockedMarker iconOnly />}{' '}
-          <span className={place.tone ? 'desk-state' : undefined} data-tone={place.tone ?? undefined}>
+          <span
+            className={place.tone ? 'desk-state' : place.waiting ? 'loading-line' : undefined}
+            data-tone={place.tone ?? undefined}
+          >
             {place.text}
           </span>
         </span>

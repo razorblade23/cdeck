@@ -721,7 +721,8 @@ export interface paths {
         put?: never;
         /**
          * Turn Down
-         * @description Finish a Task in Intake as `wontfix`. Nothing is written to GitHub.
+         * @description Finish a Task in Intake as `wontfix`. Nothing is written to GitHub. Refused for a Task that
+         *     is being taken on, by itself or with its Parent Task (`already_taking_on`).
          */
         post: operations["turn_down_api_tasks__task_id__turn_down_post"];
         delete?: never;
@@ -5523,6 +5524,8 @@ export interface components {
             reason?: string | null;
             /** Message */
             message?: string | null;
+            /** With Number */
+            with_number?: number | null;
         };
         /**
          * TaskChoiceRead

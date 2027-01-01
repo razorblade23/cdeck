@@ -127,6 +127,10 @@ test('a Card says that its Task is being taken on, or why it was not, and else n
     waiting: true,
     text: 'Taking on…',
   })
+  assert.deepEqual(takeOnLine(task(2, { take_on: { state: 'taking_on', with_number: 1 } })), {
+    waiting: true,
+    text: 'Taking on… with T-1',
+  })
   const refused = { state: 'not_taken_on', reason: 'issue_not_open', message: '#4 is closed.' }
   assert.deepEqual(takeOnLine(task(1, { take_on: refused as Task['take_on'] })), {
     waiting: false,
@@ -142,6 +146,8 @@ test('Take on and Turn down are off while the Task is being taken on, not once i
   assert.deepEqual(intakeButtons(task(1), read), both)
   assert.deepEqual(intakeButtons(task(1, { take_on: { state: 'taking_on' } }), read), neither)
   assert.deepEqual(intakeButtons(task(1, { take_on: { state: 'not_taken_on' } }), read), both)
+  const along = { state: 'taking_on', with_number: 2 } as const
+  assert.deepEqual(intakeButtons(task(1, { take_on: along }), read), neither)
   assert.deepEqual(intakeButtons(task(1), { ...read, pending: true }), neither)
   assert.deepEqual(intakeButtons(task(1), { ...read, state: 'loading' }), {
     takeOn: false,

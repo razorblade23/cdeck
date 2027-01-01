@@ -3,6 +3,7 @@ import type { IconName } from '../icons'
 import { runTone, type RowTone } from '../desk/deskView.ts'
 import { isUnfinished, runListLabel } from '../workflows/runStates.ts'
 import { COLUMN_LABELS } from './columns.ts'
+import { takeOnLine } from './intake.ts'
 import { taskNumber } from './taskNumber.ts'
 
 /** One marker on a Parent Card: what it counts below the Task, at any depth, and what it means. */
@@ -66,14 +67,16 @@ export function placeName(task: { column: ColumnName; parent_id?: number | null 
 }
 
 /**
- * What a Child Task's row says at its end: the state of its latest Run, with the tone to colour it
- * by, while that Run is unfinished or Failed; else where the Task is, with no tone. A Task in Done
- * is Done, whatever its Run.
+ * What a Child Task's row says at its end: that it is being taken on, `waiting`; else the state of
+ * its latest Run, with the tone to colour it by, while that Run is unfinished or Failed; else where
+ * the Task is, with no tone. A Task in Done is Done, whatever its Run.
  */
 export function childPlace(
-  child: { column: ColumnName; latest_run_state: Task['children'][number]['latest_run_state'] },
+  child: Pick<Task['children'][number], 'column' | 'latest_run_state' | 'take_on'>,
   parentId: number,
-): { text: string; tone: RowTone | null } {
+): { text: string; tone: RowTone | null; waiting?: boolean } {
+  const taking = takeOnLine(child)
+  if (taking?.waiting) return { text: taking.text, tone: null, waiting: true }
   const state = child.latest_run_state
   if (child.column !== 'done' && state && (isUnfinished(state) || state === 'failed')) {
     return { text: runListLabel(state), tone: runTone(state) }
