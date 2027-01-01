@@ -135,7 +135,7 @@ def test_start_with_a_codex_starter_skill_sends_dollar_name_then_the_prompt(
     started(client, task["id"], agent=CODEX, starter_skill=TDD.name)
 
     prompt = session_host.launches[-1].conversation.prompt
-    assert prompt == f"${TDD.name} Task: Mine\n\nDo it."
+    assert prompt == f"${TDD.name} Task T-1: Mine\n\nDo it."
     assert CodexLauncher().skill_invocation(TDD.name) == f"${TDD.name} "
 
 

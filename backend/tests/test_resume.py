@@ -344,7 +344,7 @@ def test_start_fresh_sends_the_starting_prompt_and_replaces_the_conversation(
     fresh = session_host.launches[-1].conversation
     session_host.end(task["id"])
 
-    assert fresh == NewConversation(fresh.id, "Task: t")
+    assert fresh == NewConversation(fresh.id, "Task T-1: t")
     assert fresh.id != earlier
     assert resumed_id(client, session_host, task["id"]) == fresh.id
 

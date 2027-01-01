@@ -37,7 +37,7 @@ def test_a_chosen_skill_leads_the_prompt_of_a_local_task(
 
     result = started(client, task["id"], starter_skill=SKILL)
 
-    assert prompt(session_host) == f"/{SKILL} Task: Mine\n\nDo it.\n\nTwice."
+    assert prompt(session_host) == f"/{SKILL} Task T-1: Mine\n\nDo it.\n\nTwice."
     assert (result["column"], result["has_session"]) == ("now", True)
 
 
@@ -65,7 +65,7 @@ def test_without_a_skill_the_prompt_is_unchanged(
 
     started(client, task["id"], **chosen)
 
-    assert prompt(session_host) == "Task: Mine\n\nDo it."
+    assert prompt(session_host) == "Task T-1: Mine\n\nDo it."
 
 
 def test_a_start_with_a_skill_does_not_ask_claude_code_for_its_skills(
@@ -78,7 +78,7 @@ def test_a_start_with_a_skill_does_not_ask_claude_code_for_its_skills(
 
     started(client, task["id"], starter_skill="long-gone")
 
-    assert prompt(session_host) == "/long-gone Task: Mine"
+    assert prompt(session_host) == "/long-gone Task T-1: Mine"
     assert skill_lister.skill_listings == []
 
 
@@ -92,7 +92,7 @@ def test_a_skill_that_is_both_global_and_the_projects_is_accepted(
 
     started(client, task["id"], starter_skill=SKILL)
 
-    assert prompt(session_host) == f"{PREFIX}Task: Mine"
+    assert prompt(session_host) == f"{PREFIX}Task T-1: Mine"
 
 
 @pytest.mark.parametrize(
@@ -173,7 +173,7 @@ def test_the_retries_after_a_full_now_and_a_busy_project_hold_the_skill(
     started(client, c["id"], **chosen)
 
     assert (busy["reason"], full["reason"]) == ("project_busy", "wip_limit_reached")
-    assert prompt(session_host) == f"{PREFIX}Task: c"
+    assert prompt(session_host) == f"{PREFIX}Task T-3: c"
     assert titles(board(client, pid)["now"]) == ["b", "c"]
 
 

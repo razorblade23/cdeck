@@ -51,7 +51,7 @@ def test_a_new_conversation_gets_its_id_from_the_adapter_and_resume_continues_it
     resumed(client, task["id"])
 
     assert [launch.conversation for launch in session_host.launches] == [
-        NewConversation("chat:1", "Task: t"),
+        NewConversation("chat:1", "Task T-1: t"),
         ResumedConversation("chat:1"),
     ]
 
@@ -64,7 +64,7 @@ def test_the_starting_prompt_invokes_a_starter_skill_as_the_adapter_says(
 
     started(client, task["id"], starter_skill="review")
 
-    assert session_host.launches[-1].conversation.prompt == "use review: Task: t"
+    assert session_host.launches[-1].conversation.prompt == "use review: Task T-1: t"
 
 
 def test_comments_are_left_out_of_the_prompt_by_the_adapters_maximum(
@@ -132,7 +132,7 @@ def test_the_app_launches_claude_code_with_the_extra_args_unless_given_another_a
         client.post(f"/api/tasks/{task['id']}/stop")
 
     assert argv[0] == "--session-id"
-    assert argv[2:] == ["Task: t", "--permission-mode", "plan"]
+    assert argv[2:] == ["Task T-1: t", "--permission-mode", "plan"]
 
 
 def claude_code_argv(claude_args: str, model: str | None, tmp_path: Path) -> list[str]:
@@ -224,5 +224,5 @@ def test_an_agent_that_learns_its_conversation_id_after_launch_is_started_withou
         started(client, task["id"])
 
         assert [launch.conversation for launch in session_host.launches] == [
-            NewConversation(None, "Task: t")
+            NewConversation(None, "Task T-1: t")
         ]

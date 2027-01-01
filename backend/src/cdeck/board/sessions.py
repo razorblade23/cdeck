@@ -22,13 +22,15 @@ from cdeck.board import (
     default_agent,
     default_model,
     intake,
+    note_summary,
+    notes,
     now_holds,
     opening_worktrees,
     task_numbers,
 )
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import Project, Task
+from cdeck.board.models import Note, Project, Task
 from cdeck.board.parent_rules import ChildrenAnswer, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -274,33 +276,47 @@ def starting_prompt(
     task: Task,
     comments: Comments | None = None,
     starter_skill: str | None = None,
+    task_notes: Sequence[Note] = (),
+    without_note_id: int | None = None,
 ) -> str:
-    """What the Agent is first told about a Task. `comments` are those of a Linked Task's Issue,
-    None if they could not be read; a Local Task has none. With a `starter_skill`, the prompt
-    invokes it, in the Agent's way, with all the rest as what the skill is given. It takes no more
-    of the Comments than leaves it within what the Agent takes.
+    """What the Agent is first told about a Task. `task_notes` are all of the Task's, oldest first,
+    which are summed up (see `note_summary`) but for `without_note_id`. `comments` are those of a
+    Linked Task's Issue, None if they could not be read; a Local Task has none. With a
+    `starter_skill`, the prompt invokes it, in the Agent's way, with all the rest as what the skill
+    is given. It takes no more of the Notes' summary and the Comments than leaves it within what
+    the Agent takes.
 
     It opens with fixed text or the skill's invocation, so a title is never read as a flag or
     subcommand of the Agent's.
     """
     invocation = "" if starter_skill is None else launcher.skill_invocation(starter_skill)
-    parts = [f"{invocation}Task: {task.title}"]
+    parts = [f"{invocation}Task {task_numbers.name(task.number)}: {task.title}"]
     if task.issue_number is not None:
         parts.append(f"GitHub Issue #{task.issue_number}: {task.issue_url}")
     if task.body:
         parts.append(task.body)
+    # A title or body that can't be passed to the Agent is for the launch to refuse.
+    room = launcher.max_prompt_bytes - len("\n\n".join(parts).encode("utf-8", "surrogatepass"))
+    summary = note_summary.summarize(task_notes, task.number, room - 2, without_note_id)
+    if summary is not None:
+        room -= len(f"\n\n{summary}".encode())  # kept for it, ahead of the Comments
     if task.issue_number is not None:
-        # A title or body that can't be passed to the Agent is for the launch to refuse.
-        taken = len("\n\n".join(parts).encode("utf-8", "surrogatepass"))
-        parts += _comment_parts(comments, launcher.max_prompt_bytes - taken)
+        parts += _comment_parts(comments, room)
+    if summary is not None:
+        parts.append(summary)
     return "\n\n".join(parts)
 
 
 def prompt_of_start(
-    engine: Engine, github: GitHub, agents: Mapping[str, Agent], task_id: int
+    engine: Engine,
+    github: GitHub,
+    agents: Mapping[str, Agent],
+    task_id: int,
+    without_note_id: int | None = None,
 ) -> str:
     """What a Start of the Task would send the Agent of its Session, without a Starter skill. The
     Comments of a Linked Task's Issue are read from GitHub for it, which can take a while.
+    `without_note_id` is left out of what it says of the Notes (see `starting_prompt`).
     """
     with Session(engine) as db:
         task = get_task(db, task_id)
@@ -308,7 +324,13 @@ def prompt_of_start(
         comments = None
         if task.issue_number is not None:
             comments = read_comments_for_start(db, github, task_id)
-        return starting_prompt(launcher, get_task(db, task_id), comments)
+        return starting_prompt(
+            launcher,
+            get_task(db, task_id),
+            comments,
+            task_notes=notes.list_notes(db, task_id),
+            without_note_id=without_note_id,
+        )
 
 
 def _comment_parts(comments: Comments | None, room: int) -> list[str]:
@@ -537,7 +559,8 @@ def start_session(
                 _ensure_offered(db, task, starter_skill, agent_key)
             # The Task may have been linked or unlinked while GitHub was read.
             found = comments if task.issue_url == issue_url else None
-            prompt = starting_prompt(launcher, task, found, starter_skill)
+            task_notes = notes.list_notes(db, task.id)
+            prompt = starting_prompt(launcher, task, found, starter_skill, task_notes)
             # An Agent that makes its own ids has no such method: the id is learnt after launch.
             make_id = getattr(launcher, "new_conversation_id", None)
             conversation = NewConversation(None if make_id is None else make_id(), prompt)

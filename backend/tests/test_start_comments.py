@@ -23,7 +23,7 @@ from cdeck.config import Settings
 from cdeck.main import create_app
 
 CAP = 50 * 1024
-HEAD = f"Task: Crash on save\n\nGitHub Issue #7: https://github.com/{REPO}/issues/7"
+HEAD = f"Task T-1: Crash on save\n\nGitHub Issue #7: https://github.com/{REPO}/issues/7"
 UNREAD = (
     "The Comments on this Issue could not be read from GitHub. Read them there before implementing."
 )
@@ -293,7 +293,7 @@ def test_a_local_task_is_started_without_reading_github(
     task = make_task(client, project["id"], "Mine", body="Do it.")
     github.failure = "GitHub is down."
 
-    assert prompt_of_start(client, session_host, task) == "Task: Mine\n\nDo it."
+    assert prompt_of_start(client, session_host, task) == "Task T-1: Mine\n\nDo it."
     assert github.comment_reads == []
 
 
@@ -349,7 +349,7 @@ def test_a_task_unlinked_while_its_comments_are_read_starts_as_a_local_task(
         f"/api/projects/{project['id']}", json={"github_repo": None}
     )
 
-    assert prompt_of_start(client, session_host, task) == "Task: Crash on save"
+    assert prompt_of_start(client, session_host, task) == "Task T-1: Crash on save"
 
 
 def test_a_task_linked_to_another_issue_meanwhile_gets_none_of_the_first_ones_comments(
@@ -367,7 +367,7 @@ def test_a_task_linked_to_another_issue_meanwhile_gets_none_of_the_first_ones_co
     github.during_fetch = relink
 
     assert prompt_of_start(client, session_host, task) == (
-        f"Task: Another\n\nGitHub Issue #1: https://github.com/octo/beta/issues/1\n\n{UNREAD}"
+        f"Task T-1: Another\n\nGitHub Issue #1: https://github.com/octo/beta/issues/1\n\n{UNREAD}"
     )
 
 
