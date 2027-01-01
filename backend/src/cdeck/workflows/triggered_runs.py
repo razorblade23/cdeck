@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from cdeck.board import labels, track_workflow
+from cdeck.board import labels, merge_progress, track_workflow
 from cdeck.board.errors import DomainError, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
@@ -148,6 +148,9 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
         firing = _read_again_locked(runs, db, firing_id, identity)
         if firing is None:
             return
+        if merge_progress.run_refusal(db, task_id) is not None:
+            db.rollback()
+            return  # tried again once the merge is over
         task, workflow, problem = _triggered_problem(runs, db, firing)
         if problem is None:
             try:

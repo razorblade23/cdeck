@@ -28,7 +28,7 @@ The verdict is for one commit. Commit to the branch afterwards and the Run goes 
 
 ## Before you press Merge
 
-**Merge** is in the Task, and on the page of a Run whose Agent changed files. Opening its dialog changes nothing. It is disabled, and says why, while:
+**Merge** is in the Task, and on the page of a Run whose Agent changed files. Opening its dialog changes nothing. cdeck reads the branch when the button appears, so the dialog usually opens ready. The button is disabled, and says why, while:
 
 - the Task has an unfinished Run
 - the branch has no new commits
@@ -36,6 +36,12 @@ The verdict is for one commit. Commit to the branch afterwards and the Run goes 
 Only commits are merged. cdeck never commits for you, so if the dialog warns about uncommitted work, ask the Agent for a commit first.
 
 Other warnings, such as a failed check on GitHub, don't stop you either. Read them: a merge can't be taken back from cdeck.
+
+## While it merges
+
+Press **Merge** in the dialog and it closes. The merge carries on without you: the button says **Merging…**, and a line under it says what cdeck is doing. Close the page or pick up your phone, and it is still there. The result takes the line's place. If the merge fails, the reason stands under the button and you can press it again.
+
+Until it is over, cdeck starts no Run on that Task, nor on the Child Tasks whose work it merges. A restart of cdeck forgets the line, so look at the Task afterwards.
 
 ## When a Run isn't ready to merge
 
@@ -54,7 +60,7 @@ cdeck does this through the [GitHub CLI](https://cli.github.com/), which must be
 
 For a Task that came from an Issue, the description begins with `Closes #` and its number, so that GitHub closes the Issue too.
 
-The **Merge method** (merge commit, squash or rebase) starts at the one in **Edit project**, under **Merging**. You can pick another in the dialog. cdeck doesn't get around GitHub's rules: if a required check or review is missing, GitHub refuses and the dialog shows its words.
+The **Merge method** (merge commit, squash or rebase) starts at the one in **Edit project**, under **Merging**. You can pick another in the dialog. cdeck doesn't get around GitHub's rules: if a required check or review is missing, GitHub refuses and cdeck shows its words under the button.
 
 You can also merge the Pull request on GitHub. The next Sync, every five minutes unless you changed that, moves the Task to Done.
 

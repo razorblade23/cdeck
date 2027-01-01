@@ -9,8 +9,36 @@ export type MergeAssessment = components['schemas']['MergeAssessmentRead']
 /** What a press of **Let an Agent resolve it** answers: the Run it began. */
 export type ResolveStarted = components['schemas']['ResolveRead']
 
-/** What a press of Merge answers. */
+/** What a merge that went through came to. */
 export type MergeResult = components['schemas']['MergeRead']
+
+/** Where the latest press of Merge on a Task stands, which a press of Merge answers too. */
+export type MergeProgress = components['schemas']['MergeProgressRead']
+
+/** The query key of what the Merge dialog is shown. Live updates leave it alone. */
+export const MERGE_ASSESSMENT_KEY = 'merge-assessment'
+
+/** The age up to which an assessment lets Merge be pressed as the dialog opens. */
+export const FRESH_MS = 60_000
+
+/** How long an assessment read ahead is kept. */
+export const KEPT_MS = 5 * 60_000
+
+/**
+ * Whether Merge waits for the assessment to be read again: the one shown was read more than a
+ * minute before the dialog opened, or before a refusal that showed it to be out of date.
+ * `readAt` is when it was read, and `refusedAt` is null where nothing was refused.
+ */
+export function mergeWaits(readAt: number, openedAt: number, refusedAt: number | null): boolean {
+  if (refusedAt !== null && readAt <= refusedAt) return true
+  return openedAt - readAt > FRESH_MS
+}
+
+/** The warning where the branch is no longer where it was when the dialog first showed it. */
+export function headMovedLine(first: string | null, now: string | null): string | null {
+  if (first === null || first === now) return null
+  return 'The branch has changed since you opened this. Look it over before you merge.'
+}
 
 /**
  * What a Task offers about its Pull request: nothing, or the button that opens the dialog, which
@@ -133,13 +161,22 @@ export function canMerge(assessment: MergeAssessment, title: string): boolean {
   return true
 }
 
+export type MergeBody = {
+  title: string
+  body: string
+  method?: string
+  expected_head: string
+  /** The dialog showed that a Pull request is opened, so it needs a title. */
+  new_pull_request: boolean
+}
+
 /** What a press of Merge sends. Title and body only count where a Pull request is opened. */
 export function mergeRequest(
   assessment: MergeAssessment,
   title: string,
   body: string,
   chosen: string | null,
-): { title: string; body: string; method?: string; expected_head: string } {
+): MergeBody {
   const opening = mergeMode(assessment) === 'merge-new'
   // A merge made with git has no title, description or method.
   const method = assessment.local ? {} : { method: chosenMethod(assessment, chosen) }
@@ -148,6 +185,7 @@ export function mergeRequest(
     body: opening ? body : '',
     ...method,
     expected_head: assessment.head ?? '',
+    new_pull_request: opening,
   }
 }
 
@@ -247,4 +285,49 @@ export function resolvingLine(seconds: number): string {
 /** What the dialog says while a draft is being opened. */
 export function openingDraftLine(seconds: number): string {
   return waitingLine('Pushing the branch and opening a draft on GitHub…', seconds)
+}
+
+/**
+ * The button of a Task's Pull request section, by what is offered and how a merge is going; null
+ * where there is none. While a merge works it is busy: unavailable, and able to hold the focus.
+ */
+export function sectionButton(
+  offer: PullRequestOffer,
+  progress: MergeProgress | undefined,
+): { label: string; busy: boolean; disabled: boolean } | null {
+  if (progress?.state === 'working') {
+    const label = mergeButtonLabel(progress.mode ?? 'merge-open', true)
+    return { label, busy: true, disabled: false }
+  }
+  if (offer.kind === 'hidden') return null
+  const unfinished = progress?.state === 'merged' && progress.result?.finished === false
+  return {
+    label: unfinished ? 'Finish Task' : 'Merge',
+    busy: false,
+    disabled: offer.kind === 'disabled',
+  }
+}
+
+/** The line of a working merge, `seconds` after it began. */
+export function workingLine(progress: MergeProgress, seconds: number): string {
+  if (!progress.mode) return waitingLine('Looking at the branch…', seconds)
+  return mergingLine(progress.mode, progress.draft, seconds, {
+    target: progress.target_branch ?? null,
+    pushes: progress.pushes,
+  })
+}
+
+/** How long a working merge has taken: as the server said, and since that was received. */
+export function secondsSoFar(progress: MergeProgress, receivedAt: number, now: number): number {
+  return progress.seconds + Math.max(0, Math.floor((now - receivedAt) / 1000))
+}
+
+/** The lines under the button once a merge has ended, each a warning or not. */
+export function endedLines(
+  progress: MergeProgress | undefined,
+): { text: string; warning: boolean }[] {
+  if (progress?.state === 'failed') return [{ text: progress.message ?? '', warning: true }]
+  if (progress?.state !== 'merged' || !progress.result) return []
+  const outcome = mergeOutcome(progress.result)
+  return outcome.lines.map((text, i) => ({ text, warning: i > 0 && !outcome.done }))
 }

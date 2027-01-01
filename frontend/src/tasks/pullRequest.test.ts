@@ -4,6 +4,12 @@ import {
   canMerge,
   canOpenDraft,
   canOpenPullRequest,
+  endedLines,
+  headMovedLine,
+  mergeWaits,
+  secondsSoFar,
+  sectionButton,
+  workingLine,
   notTestedLine,
   resolveOffer,
   checksLine,
@@ -21,6 +27,7 @@ import {
   pullRequestRequest,
   resolvingLine,
   splitFindings,
+  type MergeProgress,
 } from './pullRequest.ts'
 
 const state = (changes: Record<string, unknown> = {}) => ({
@@ -213,6 +220,7 @@ test('a press sends the head the dialog was shown and the method', () => {
     body: 'Body',
     method: 'squash',
     expected_head: 'abc123',
+    new_pull_request: true,
   })
 })
 
@@ -223,6 +231,7 @@ test('a press on an open Pull request sends no title or body', () => {
     body: '',
     method: 'merge',
     expected_head: 'abc123',
+    new_pull_request: false,
   })
 })
 
@@ -295,6 +304,7 @@ test('a Project with no GitHub repo merges with git, with no method, title or dr
     title: '',
     body: '',
     expected_head: 'abc123',
+    new_pull_request: false,
   })
 })
 
@@ -358,4 +368,92 @@ test('Not tested is said only of a Resolution that nothing tested', () => {
   assert.match(notTestedLine(assessment({ resolution_tested: false })) ?? '', /^Not tested/)
   // It does not keep you from merging.
   assert.equal(canMerge(assessment({ resolution_tested: false }), 'A title'), true)
+})
+
+test('Merge waits only for a read that is over a minute old, or older than a refusal', () => {
+  assert.equal(mergeWaits(100_000, 160_000, null), false)
+  assert.equal(mergeWaits(100_000, 160_001, null), true)
+  // read again since the dialog opened
+  assert.equal(mergeWaits(200_000, 160_001, null), false)
+  assert.equal(mergeWaits(100_000, 100_000, 100_005), true)
+  assert.equal(mergeWaits(100_010, 100_000, 100_005), false)
+})
+
+test('a head that changes while the dialog is open is said', () => {
+  assert.equal(headMovedLine('a', 'a'), null)
+  assert.equal(headMovedLine(null, 'b'), null)
+  assert.match(headMovedLine('a', 'b') ?? '', /branch has changed/)
+})
+
+const progress = (changes: Partial<MergeProgress> = {}): MergeProgress => ({
+  state: 'working',
+  seconds: 0,
+  mode: null,
+  draft: false,
+  target_branch: null,
+  pushes: false,
+  reason: null,
+  message: null,
+  result: null,
+  ...changes,
+})
+
+const merged = (finished: boolean) =>
+  progress({
+    state: 'merged',
+    result: {
+      url: 'u',
+      head: 'h',
+      method: 'merge',
+      merge_commit: null,
+      target_branch: null,
+      pushed: false,
+      finished,
+      note: finished ? null : 'The next Sync will finish the Task.',
+    },
+  })
+
+test('the button is busy while a merge works, whatever is offered', () => {
+  const busy = { label: 'Merging…', busy: true, disabled: false }
+  assert.deepEqual(sectionButton({ kind: 'hidden' }, progress()), busy)
+  assert.deepEqual(sectionButton({ kind: 'open', url: null }, progress()), busy)
+  assert.equal(sectionButton({ kind: 'hidden' }, progress({ mode: 'finish' }))?.label, 'Finishing…')
+})
+
+test('the button works again after a failure, and finishes a Task a merge left open', () => {
+  const open = { kind: 'open', url: null } as const
+  assert.deepEqual(sectionButton(open, progress({ state: 'failed' })), {
+    label: 'Merge',
+    busy: false,
+    disabled: false,
+  })
+  assert.equal(sectionButton(open, merged(false))?.label, 'Finish Task')
+  assert.equal(sectionButton(open, merged(true))?.label, 'Merge')
+  assert.equal(sectionButton({ kind: 'hidden' }, merged(true)), null)
+})
+
+test('a working merge says what it does, and how long once it takes long', () => {
+  assert.equal(workingLine(progress(), 0), 'Looking at the branch…')
+  assert.equal(workingLine(progress({ mode: 'merge-open' }), 12), mergingLine('merge-open', false, 12))
+  assert.equal(
+    workingLine(progress({ mode: 'merge-local', target_branch: 'main', pushes: true }), 0),
+    'Pushing main to origin…',
+  )
+  assert.equal(secondsSoFar(progress({ seconds: 7 }), 1_000, 4_500), 10)
+  assert.equal(secondsSoFar(progress({ seconds: 7 }), 5_000, 4_000), 7)
+})
+
+test('what a merge came to is said, with what is wrong as a warning', () => {
+  assert.deepEqual(endedLines(progress()), [])
+  assert.deepEqual(endedLines(progress({ state: 'failed', message: 'No.' })), [
+    { text: 'No.', warning: true },
+  ])
+  assert.deepEqual(
+    endedLines(merged(true)).map((line) => line.warning),
+    [false, false],
+  )
+  assert.deepEqual(endedLines(merged(false)).at(-1), {
+    text: 'The next Sync will finish the Task.',
+    warning: true,
+  })
 })

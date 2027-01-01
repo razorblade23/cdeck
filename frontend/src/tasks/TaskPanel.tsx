@@ -109,6 +109,10 @@ const PLACEMENT_STYLES: Record<PanelPlacement, CSSProperties> = {
   page: IN_PAGE,
 }
 
+// The Pull request section: as what the Worktree's row keeps in view, or as a row of its own.
+const UNDER_WORKTREE: CSSProperties = { margin: '0.125rem 0 0.625rem' }
+const IN_ITS_PLACE: CSSProperties = { borderTop: '1px solid var(--line)', padding: '0.625rem 0' }
+
 /** The parts of the panel under its top row, in the order of one column. */
 type Part =
   | 'head'
@@ -349,6 +353,15 @@ export function TaskPanel({
         <BlockersSection task={task} onOpen={onOpenTask} />
         <LabelsSection task={task} />
         {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
+        {/* Under the Worktree's row, but not in it: a merge removes the Worktree, and what it came
+            to is told here. */}
+        <PullRequestSection
+          key={task.id}
+          taskId={task.id}
+          hasBranch={task.worktree_path !== null && task.worktree_branch !== null}
+          unfinishedRun={task.has_unfinished_run}
+          style={task.worktree_path ? UNDER_WORKTREE : IN_ITS_PLACE}
+        />
       </div>
     ),
     handoff: <HandoffNoteSection task={task} drafts={noteDrafts} headingIcon="note" />,
@@ -574,7 +587,7 @@ function TaskTextForm({
  * Where a Task's Worktree is and which branch it was made on, each to copy, and, while the Task has
  * no live Session, **Remove Worktree**, which asks first if that would discard unfinished work, in a
  * row that folds. Always in view are whether a Done Task kept it for the unfinished work it holds,
- * its Pull request, and why it could not be removed.
+ * and why it could not be removed.
  */
 function WorktreeSection({ task, path }: { task: Task; path: string }) {
   const remove = useRemoveWorktree(task.id)
@@ -607,14 +620,7 @@ function WorktreeSection({ task, path }: { task: Task; path: string }) {
         )
       }
       always={
-        <>
-          <PullRequestSection
-            taskId={task.id}
-            hasBranch={branch !== null}
-            unfinishedRun={task.has_unfinished_run}
-          />
-          {removeError && <p role="alert">Could not remove the Worktree: {removeError}</p>}
-        </>
+        removeError && <p role="alert">Could not remove the Worktree: {removeError}</p>
       }
     >
       <div>

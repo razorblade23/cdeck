@@ -1930,6 +1930,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/merge/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Merge Progress
+         * @description How the Task's merge is going. Asks neither GitHub nor git, and writes nothing.
+         */
+        get: operations["read_merge_progress_api_tasks__task_id__merge_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/merge": {
         parameters: {
             query?: never;
@@ -1945,9 +1965,9 @@ export interface paths {
         put?: never;
         /**
          * Merge Task
-         * @description Merge the Task's Pull request, opening or readying it first, or with git where the Project
-         *     has no GitHub repo, then finish the Task and have the Queue looked at again, so that a Run
-         *     that waited for it begins at once.
+         * @description Start merging the Task's Pull request, opening or readying it first, or merging with git
+         *     where the Project has no GitHub repo, and answer at once: the merge is carried out after, and
+         *     `/merge/progress` says how it goes. A refusal that can be told at once is the answer instead.
          */
         post: operations["merge_task_api_tasks__task_id__merge_post"];
         delete?: never;
@@ -3754,6 +3774,41 @@ export interface components {
             /** Asked */
             asked: boolean;
         };
+        /**
+         * MergeProgressRead
+         * @description Where the latest press of Merge on a Task stands, as far as the server remembers.
+         */
+        MergeProgressRead: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "none" | "working" | "failed" | "merged";
+            /**
+             * Seconds
+             * @default 0
+             */
+            seconds: number;
+            /** Mode */
+            mode?: ("finish" | "merge-local" | "merge-open" | "merge-new") | null;
+            /**
+             * Draft
+             * @default false
+             */
+            draft: boolean;
+            /** Target Branch */
+            target_branch?: string | null;
+            /**
+             * Pushes
+             * @default false
+             */
+            pushes: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Message */
+            message?: string | null;
+            result?: components["schemas"]["MergeRead"] | null;
+        };
         /** MergeRead */
         MergeRead: {
             /** Url */
@@ -3792,6 +3847,11 @@ export interface components {
             method?: string | null;
             /** Expected Head */
             expected_head: string;
+            /**
+             * New Pull Request
+             * @default false
+             */
+            new_pull_request: boolean;
         };
         /**
          * MergeUnavailableRead
@@ -10099,6 +10159,37 @@ export interface operations {
             };
         };
     };
+    read_merge_progress_api_tasks__task_id__merge_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeProgressRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     assess_merge_api_tasks__task_id__merge_get: {
         parameters: {
             query?: never;
@@ -10148,12 +10239,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MergeRead"];
+                    "application/json": components["schemas"]["MergeProgressRead"];
                 };
             };
             /** @description Validation Error */

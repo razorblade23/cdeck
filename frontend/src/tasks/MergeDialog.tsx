@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { keepFocusIn } from '../keepFocusIn'
 import { openRun, useBackToClose } from '../navigation'
@@ -8,12 +9,14 @@ import {
   canOpenDraft,
   checksLine,
   chosenMethod,
+  headMovedLine,
   localMergeLine,
   mergeButtonLabel,
+  MERGE_ASSESSMENT_KEY,
   mergeMode,
-  mergeOutcome,
   mergeRefusal,
   mergeRequest,
+  mergeWaits,
   mergingLine,
   needsLookingAgain,
   notTestedLine,
@@ -23,7 +26,6 @@ import {
   resolvingLine,
   splitFindings,
   type MergeAssessment,
-  type MergeResult,
 } from './pullRequest'
 import { ApiError } from '../api/client'
 import { methodWords } from '../projects/merging'
@@ -32,26 +34,41 @@ import { ReadinessList } from '../workflows/ReadinessList'
 
 type Props = {
   taskId: number
-  onClose: () => void
-  /** Told what a Merge that went through answered, so that its note outlives this dialog. */
-  onMerged: (result: MergeResult) => void
+  /** `started` is whether the dialog closes because a merge has begun. */
+  onClose: (started: boolean) => void
 }
 
 /**
  * The dialog of a Task's Pull request: **Merge** as the main button, **Open draft** beside it
- * where none is open. It reads the assessment when it opens and shows what stands in the way
- * (which refuses a press) and what only deserves a warning. A Merge cannot be taken back, so
- * the focus starts on **Cancel** and Enter in a field sends nothing.
+ * where none is open. It shows the assessment read ahead, if there is one, and says what stands
+ * in the way (which refuses a press) and what only deserves a warning. A press of Merge closes
+ * it, as the merge is carried out after. A Merge cannot be taken back, so the focus starts on
+ * **Cancel** and Enter in a field sends nothing.
  */
-export function MergeDialog({ taskId, onClose, onMerged }: Props) {
+export function MergeDialog({ taskId, onClose }: Props) {
   const dialogProps = useDialogProps()
-  useBackToClose(onClose)
+  const close = () => onClose(false)
+  useBackToClose(close)
   const assessment = useMergeAssessment(taskId)
   const merge = useMergeTask(taskId)
   const resolving = useResolveConflict(taskId)
-  const [result, setResult] = useState<MergeResult | null>(null)
+  const [openedAt] = useState(() => Date.now())
+  const [refusedAt, setRefusedAt] = useState<number | null>(null)
+  const waits =
+    assessment.data !== undefined && mergeWaits(assessment.dataUpdatedAt, openedAt, refusedAt)
   const busy = merge.isPending || resolving.isPending
   const started = resolving.data?.run_id
+  const discard = useDiscardOnClose(taskId)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const focusCancel = useCallback(() => queueMicrotask(() => cancel.current?.focus()), [])
+
+  const refused = (error: Error) => {
+    discard()
+    if (error instanceof ApiError && needsLookingAgain(error.reason)) {
+      setRefusedAt(Date.now())
+      void assessment.refetch()
+    }
+  }
 
   return (
     <dialog
@@ -62,7 +79,7 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
       onKeyDown={(e) => {
         // Kept from the page behind it: on the Desk, Escape closes the Run and Ctrl+Enter sends.
         e.stopPropagation()
-        if (e.key === 'Escape' && !busy) onClose()
+        if (e.key === 'Escape' && !busy) close()
         if (e.key === 'Tab') keepFocusIn(e, e.currentTarget)
       }}
     >
@@ -75,39 +92,37 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
             An Agent is resolving the Conflict in a Run. Nothing is merged: once the Run has ended,
             look at the branch and press Merge.
           </p>
-        ) : result ? (
-          <MergeDone result={result} />
         ) : assessment.data ? (
           <Assessed
             taskId={taskId}
             assessment={assessment.data}
+            waits={waits}
             looking={assessment.isFetching}
+            // The error stays while it is read again, and with it the button, which may have the focus.
+            staleBecause={assessment.isError ? assessment.error.message : null}
+            onLookAgain={() => void assessment.refetch()}
+            cancel={cancel}
+            onFocusLost={focusCancel}
             merging={merge.isPending}
             resolving={resolving.isPending}
             error={merge.error ?? resolving.error}
             onResolve={() =>
-              resolving.mutate(undefined, {
-                onError: (error) => {
-                  if (error instanceof ApiError && needsLookingAgain(error.reason)) {
-                    void assessment.refetch()
-                  }
-                },
-              })
+              resolving.mutate(undefined, { onSuccess: discard, onError: refused })
             }
             onMerge={(body) =>
               merge.mutate(body, {
-                onSuccess: (done) => {
-                  setResult(done)
-                  onMerged(done)
+                onSuccess: () => {
+                  discard()
+                  onClose(true)
                 },
-                onError: (error) => {
-                  if (error instanceof ApiError && needsLookingAgain(error.reason)) {
-                    void assessment.refetch()
-                  }
-                },
+                onError: refused,
               })
             }
-            onClose={onClose}
+            onDrafted={() => {
+              discard()
+              close()
+            }}
+            onClose={close}
           />
         ) : assessment.error ? (
           <p role="alert" className="merge-text">
@@ -118,27 +133,29 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
             Looking at the branch and asking GitHub…
           </p>
         )}
-        {(started !== undefined || result || !assessment.data) && (
+        {(started !== undefined || !assessment.data) && (
           <div className="merge-row">
             {started !== undefined && (
               <button
                 type="button"
                 data-variant="primary"
                 onClick={() => {
-                  onClose()
+                  close()
                   openRun(started)
                 }}
               >
                 Open the Run
               </button>
             )}
-            {started === undefined && !result && assessment.error && (
-              <button type="button" onClick={() => void assessment.refetch()}>
-                Look again
-              </button>
+            {started === undefined && assessment.error && (
+              <LookAgain
+                looking={assessment.isFetching}
+                onPress={() => void assessment.refetch()}
+                onFocusLost={focusCancel}
+              />
             )}
-            <button type="button" autoFocus onClick={onClose}>
-              {result || started !== undefined ? 'Close' : 'Cancel'}
+            <button ref={cancel} type="button" autoFocus onClick={close}>
+              {started !== undefined ? 'Close' : 'Cancel'}
             </button>
           </div>
         )}
@@ -147,65 +164,118 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
   )
 }
 
-function MergeDone({ result }: { result: MergeResult }) {
-  const outcome = mergeOutcome(result)
+/**
+ * Has the assessment kept for the Task thrown away once the dialog closes, as it no longer holds:
+ * after a merge, a refusal, a draft or a Resolution.
+ */
+function useDiscardOnClose(taskId: number): () => void {
+  const queryClient = useQueryClient()
+  const spent = useRef(false)
+  useEffect(
+    () => () => {
+      if (spent.current) {
+        queryClient.removeQueries({ queryKey: [MERGE_ASSESSMENT_KEY, taskId] })
+      }
+    },
+    [queryClient, taskId],
+  )
+  return () => {
+    spent.current = true
+  }
+}
+
+/**
+ * Reads the assessment again. `onFocusLost` is called where it has the keyboard focus as it goes:
+ * that is for **Cancel**, and not for Merge, which another Enter would press.
+ */
+function LookAgain({
+  looking,
+  onPress,
+  onFocusLost,
+}: {
+  looking: boolean
+  onPress: () => void
+  onFocusLost: () => void
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const own = button.current
+    // Runs while the button is still in the page, and so still has the focus.
+    return () => {
+      if (own === document.activeElement) onFocusLost()
+    }
+  }, [onFocusLost])
   return (
-    <div className="merge-group">
-      {outcome.lines.map((line, i) => (
-        <p
-          key={line}
-          role="status"
-          className={i > 0 && !outcome.done ? 'warning merge-text' : 'merge-text'}
-        >
-          {line}
-        </p>
-      ))}
-      {result.url && (
-        <a href={result.url} target="_blank" rel="noreferrer">
-          Pull request
-        </a>
-      )}
-    </div>
+    <button
+      ref={button}
+      type="button"
+      aria-disabled={looking || undefined}
+      onClick={() => {
+        if (!looking) onPress()
+      }}
+    >
+      Look again
+    </button>
   )
 }
 
 function Assessed({
   taskId,
   assessment,
+  waits,
   looking,
+  staleBecause,
+  onLookAgain,
+  cancel,
+  onFocusLost,
   merging,
   resolving,
   error,
   onMerge,
   onResolve,
+  onDrafted,
   onClose,
 }: {
   taskId: number
   assessment: MergeAssessment
+  /** Merge waits for the assessment to be read again. */
+  waits: boolean
   /** The assessment is being read again. */
   looking: boolean
+  /** Why the last read of it failed; null where it did not. */
+  staleBecause: string | null
+  onLookAgain: () => void
+  cancel: RefObject<HTMLButtonElement | null>
+  onFocusLost: () => void
   merging: boolean
   /** A press of **Let an Agent resolve it** is under way. */
   resolving: boolean
   error: Error | null
   onMerge: (body: ReturnType<typeof mergeRequest>) => void
   onResolve: () => void
+  onDrafted: () => void
   onClose: () => void
 }) {
   const open = useOpenPullRequest(taskId)
-  const [title, setTitle] = useState(assessment.title)
-  const [body, setBody] = useState(assessment.body)
+  // Null until you type in the field: until then it follows what is read.
+  const [typedTitle, setTitle] = useState<string | null>(null)
+  const [typedBody, setBody] = useState<string | null>(null)
+  const title = typedTitle ?? assessment.title
+  const body = typedBody ?? assessment.body
   const [chosen, setChosen] = useState<string | null>(null)
   const mode = mergeMode(assessment)
   const { warnings: found } = splitFindings(assessment)
   const notTested = notTestedLine(assessment)
-  const warnings = notTested ? [notTested, ...found] : found
+  const [firstHead] = useState(assessment.head)
+  const moved = headMovedLine(firstHead, assessment.head)
+  const warnings = [moved, notTested, ...found].filter((line) => line !== null)
   const offer = resolveOffer(assessment)
   const refusal = mergeRefusal(assessment)
   const method = chosenMethod(assessment, chosen)
   const pending = merging || resolving || open.isPending
   const seconds = useSecondsWhile(pending)
   const local = mode === 'merge-local'
+  const unavailable = pending || waits || !canMerge(assessment, title)
   const checks = mode !== 'finish' && mode !== 'refused' && !local ? checksLine(assessment) : null
 
   return (
@@ -297,10 +367,18 @@ function Assessed({
           {open.error.message}
         </p>
       )}
-      {looking && !merging && (
+      {waits && looking && !merging && (
         <p className="muted merge-plain loading-line" role="status">
           Looking at the branch again…
         </p>
+      )}
+      {staleBecause && (
+        <>
+          <p role="status" className="warning merge-text">
+            This couldn't be refreshed, so it may be out of date: {staleBecause}
+          </p>
+          {waits && <LookAgain looking={looking} onPress={onLookAgain} onFocusLost={onFocusLost} />}
+        </>
       )}
       {pending && (
         <p className="muted merge-plain loading-line" role="status">
@@ -319,7 +397,7 @@ function Assessed({
           <button
             type="button"
             data-variant="primary"
-            disabled={pending || looking}
+            disabled={pending || waits}
             onClick={onResolve}
           >
             {resolving ? 'Starting…' : 'Let an Agent resolve it'}
@@ -328,8 +406,11 @@ function Assessed({
         <button
           type="button"
           data-variant={offer?.offered ? undefined : 'primary'}
-          disabled={pending || looking || !canMerge(assessment, title)}
-          onClick={() => onMerge(mergeRequest(assessment, title, body, chosen))}
+          // Not `disabled`, which would drop the focus where a quiet re-read takes it away.
+          aria-disabled={unavailable || undefined}
+          onClick={() => {
+            if (!unavailable) onMerge(mergeRequest(assessment, title, body, chosen))
+          }}
         >
           {mergeButtonLabel(mode, merging, mergesAnyway(assessment.readiness))}
         </button>
@@ -339,14 +420,20 @@ function Assessed({
             disabled={pending || !canOpenDraft(assessment, title)}
             onClick={() =>
               open.mutate(pullRequestRequest(title, body), {
-                onSuccess: onClose,
+                onSuccess: onDrafted,
               })
             }
           >
             {open.isPending ? 'Opening…' : 'Open draft'}
           </button>
         )}
-        <button type="button" autoFocus disabled={merging || resolving} onClick={onClose}>
+        <button
+          ref={cancel}
+          type="button"
+          autoFocus
+          disabled={merging || resolving}
+          onClick={onClose}
+        >
           Cancel
         </button>
       </div>

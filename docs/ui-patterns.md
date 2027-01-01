@@ -87,6 +87,7 @@ Every list and panel has all three:
 
 - **The result shows where you pressed.** cdeck has no toasts: a change shows in the thing changed, and a refusal under the control that was refused, with the reason and what to do about it. In a form that edits a list, a refusal about one item (the API's `field` and `place`) shows under that item and scrolls into view; one about the whole list shows under Save.
 - **While it works**, the button is disabled and says so: **Publish** becomes **Publishing…**. Where it waits seconds on GitHub, a muted status line with the [loading ring](../DESIGN.md#loading-ring) above the buttons also says what it is doing, and after 10 seconds how long it has taken (" · 14 s"). It goes as soon as the answer comes.
+- **Work that takes long and needs nothing more of you** is started by the press, which closes the dialog and answers at once, as **Merge** does. The button that opened it says **Merging…** and stays focusable (`aria-disabled`), and the line with the loading ring stands under it, then the result or the reason in its place. The server holds how it goes, so a reload and another device show it too. Use the ring, not a progress bar, where the length isn't known.
 - **Whether an action is offered is the backend's to say** (`can_steer`, `can_accept`, `retry`); the page only formats it.
 - **A control that can't be used now** is disabled and says why, in its tooltip or beside it. One that could never apply here isn't shown.
 - **A control opens in place** (pickers under the row, a fold, the panel) before it opens a dialog.
