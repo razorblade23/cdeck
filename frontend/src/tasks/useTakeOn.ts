@@ -91,12 +91,9 @@ export function useTakeOn(task: Task) {
   const takeOn = useMutation({
     mutationFn: (vars: { approved: TakeOnSheet['approved']; triage: boolean }) =>
       apiPost<Accepted>(`/tasks/${task.id}/take-on`, vars),
-    // The Task says from here on where it stands, by this answer until it is read again. The
+    // The Task says from here on where it stands, by this answer until it is read again. That
     // reading is not waited for: the panel is to close at once.
-    onSuccess: async (accepted) => {
-      await markTakeOn(queryClient, task.id, accepted.take_on)
-      void refetch()
-    },
+    onSuccess: (accepted) => markTakeOn(queryClient, task.id, accepted.take_on),
     // Refused: show what there is now.
     onError: () => {
       void comments.refetch()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import type { Task } from './api'
 import {
   emptiedIntake,
@@ -195,6 +195,24 @@ test('an accepted press marks the Card and the opened Task from its answer', asy
   assert.deepEqual(marks(client), ['Taking on…', undefined])
   assert.deepEqual(client.getQueryData<Task>(OPENED)!.take_on, TAKING_ON)
   assert.deepEqual(client.getQueryData(['board', 'notes', 1]), [{ id: 1, text: 'A Note' }])
+})
+
+test('the Board on screen is read again, and the press does not wait for it', async (t) => {
+  const client = new QueryClient()
+  t.after(() => client.clear())
+  client.setQueryData(BOARD, board(task(1)))
+  let readings = 0
+  const queryFn = () => {
+    readings++
+    return new Promise<never>(() => {}) // slow: no answer comes
+  }
+  const onScreen = new QueryObserver(client, { queryKey: BOARD, queryFn, staleTime: Infinity })
+  t.after(onScreen.subscribe(() => {}))
+
+  await markTakeOn(client, 1, TAKING_ON)
+
+  assert.equal(readings, 1)
+  assert.deepEqual(marks(client), ['Taking on…'])
 })
 
 test('a Task that has left Intake already gets no mark', async () => {

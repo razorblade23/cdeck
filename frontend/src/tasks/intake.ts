@@ -159,8 +159,8 @@ const marked = <T extends Pick<Task, 'id' | 'column'>>(task: T, id: number, take
 
 /**
  * Marks the Task with what an accepted press of Take on answered, in every Board and Task read so
- * far. A reading under way began before that answer, so it is dropped, and can't take the mark off;
- * the caller reads again, and that reading decides.
+ * far. A reading under way began before that answer, so it is dropped, and can't take the mark off.
+ * Then all of it is read again, which decides, and is not waited for.
  */
 export async function markTakeOn(queryClient: QueryClient, taskId: number, take_on: TakeOnState) {
   const boards = { queryKey: ['board'] } // under which the Tasks read by themselves are too
@@ -172,6 +172,7 @@ export async function markTakeOn(queryClient: QueryClient, taskId: number, take_
     }
     return marked(data as Task, taskId, take_on)
   })
+  void queryClient.invalidateQueries(boards)
 }
 
 /**
