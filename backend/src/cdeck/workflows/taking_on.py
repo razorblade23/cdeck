@@ -134,6 +134,7 @@ def take_on(
         runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
 
     lock_out_other_changes(db)
+    db.expire_all()  # what was read before the lock may have changed since
     task = _get_pressed(db, task_id, stay)
     ensure_not_archived(get_project(db, task.project_id))
     check_in_intake(db, task)

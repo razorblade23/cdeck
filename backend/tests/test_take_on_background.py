@@ -8,7 +8,7 @@ import threading
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
-from sqlite3 import connect
+from sqlite3 import OperationalError, connect
 from time import monotonic
 
 import pytest
@@ -710,15 +710,23 @@ def test_turn_down_and_take_on_at_once_end_in_one_of_the_two(
 
 
 def test_a_take_on_pressed_while_a_turn_down_is_saved_does_nothing(
-    client: TestClient, local: dict, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, local: dict, database_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     task = waiting(client, local)
     approved = shown(client, task["id"])["approved"]
     turning_down = finishing.turn_down
+    answers: list = []
 
     def pressed_meanwhile(*args, **kwargs):
         """Between the Turn down's look at the Take ons and its move."""
-        thread = threading.Thread(target=lambda: press(client, task["id"], approved))
+        with (  # no Take on can move it now
+            closing(connect(database_file, timeout=0)) as other,
+            pytest.raises(OperationalError, match="locked"),
+        ):
+            other.execute("BEGIN IMMEDIATE")
+        thread = threading.Thread(
+            target=lambda: answers.append(press(client, task["id"], approved))
+        )
         thread.start()
         thread.join(10)
         return turning_down(*args, **kwargs)
@@ -727,6 +735,8 @@ def test_a_take_on_pressed_while_a_turn_down_is_saved_does_nothing(
 
     assert turn_down(client, task["id"]).status_code == 200
     carried_out()
+    [answer] = answers
+    accepted(answer)
 
     found = read(client, task["id"])
     assert (found["column"], found["take_on"]) == ("done", None)
@@ -852,6 +862,30 @@ def test_a_parent_whose_only_child_task_is_deleted_meanwhile_still_begins_nothin
     carried_out()
 
     assert column(client, parent) == "later"
+    assert all_runs(client) == []
+
+
+def test_a_local_task_edited_just_before_it_would_move_is_not_taken_on(
+    client: TestClient, local: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = waiting(client, local)
+    approved = shown(client, task["id"])["approved"]
+    hold = Hold()
+    lock = taking_on.lock_out_other_changes
+
+    def waits(db) -> None:
+        hold.wait()
+        lock(db)
+
+    monkeypatch.setattr(taking_on, "lock_out_other_changes", waits)
+    accepted(press(client, task["id"], approved, triage=False))
+    assert hold.reached.wait(10)
+
+    assert client.patch(f"/api/tasks/{task['id']}", json={"body": "Something else."}).is_success
+    hold.release()
+    carried_out()
+
+    assert state_of(card(client, local, task)) == ("not_taken_on", "issue_changed")
     assert all_runs(client) == []
 
 
