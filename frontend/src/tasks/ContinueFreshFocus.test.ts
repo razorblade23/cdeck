@@ -160,17 +160,19 @@ const underWay = (state: State, can_cancel: boolean): ContinueFreshRead => ({
 
 /**
  * The panel's Continue fresh for a Session that is at `continueFresh`. `presses` are the requests
- * its buttons made, each to be answered, and `goesOnTo` has the server say something else of the
- * Session.
+ * its buttons made, each to be answered, `goesOnTo` has the server say something else of the
+ * Session, and `goesUnreadable` has it fail to list the Sessions until then.
  */
 async function openPanel(t: TestContext, continueFresh: ContinueFreshRead) {
   const presses: { method: string; answer: (response: Response) => void }[] = []
+  let unreadable = false
   t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (method !== 'GET') {
       return new Promise<Response>((answer) => presses.push({ method, answer }))
     }
     if (url === '/api/sessions') {
+      if (unreadable) return Promise.resolve(new Response(null, { status: 500 }))
       return Promise.resolve(
         Response.json([{ task_id: 1, usage: null, continue_fresh: continueFresh }]),
       )
@@ -205,6 +207,12 @@ async function openPanel(t: TestContext, continueFresh: ContinueFreshRead) {
     },
     goesOnTo: async (next: ContinueFreshRead) => {
       continueFresh = next
+      unreadable = false
+      await act(() => client.invalidateQueries())
+      await settle()
+    },
+    goesUnreadable: async () => {
+      unreadable = true
       await act(() => client.invalidateQueries())
       await settle()
     },
@@ -385,4 +393,17 @@ test('the keyboard focus moves from Cancel only once, not again as the panel is 
 
   assert.equal(button.textContent, 'Continue fresh', 'the panel was redrawn')
   assert.ok(page.activeElement === elsewhere)
+})
+
+test('the keyboard focus is on Continue fresh after the Sessions could not be read for a while', async (t) => {
+  const ready: ContinueFreshRead = { available: true, refusal: null, progress: null }
+  const { container, goesOnTo, goesUnreadable } = await openPanel(t, ready)
+  container.find((node) => node.nodeName === 'BUTTON')!.focus()
+  assert.equal(focused(), 'BUTTON Continue fresh')
+
+  await goesUnreadable()
+  await goesOnTo(ready)
+
+  assert.ok(container.find((node) => node.nodeName === 'BUTTON'), 'Continue fresh is shown')
+  assert.equal(focused(), 'BUTTON Continue fresh')
 })
