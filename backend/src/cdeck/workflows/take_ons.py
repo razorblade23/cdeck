@@ -4,8 +4,12 @@ Until the move is saved the Task stays in Intake, marked, and if it is refused t
 it. What follows the save, such as starting the Run's first step, is the same thread's, but is no
 longer the Task's Take on.
 
+While the database is busy the whole attempt is repeated from its start, reading GitHub again, for
+`KEEP_TRYING_SECONDS` from when a thread takes it up. Nothing else is tried again, and nothing is
+once the move is saved.
+
 All of it is kept in memory only. As the app stops the register is emptied, and a Take on that is
-not in it saves nothing.
+not in it saves nothing and is not tried again.
 
 Pages are told of a Task's state by what they read of it. A request's session notes the state as it
 begins (`note_seen`), before anything of it is read from the database: a Task that moves meanwhile
@@ -19,6 +23,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from threading import Lock, Thread
+from time import monotonic, sleep
 from typing import Literal
 
 from sqlalchemy import Engine
@@ -40,6 +45,9 @@ AT_ONCE = 4
 THREAD_NAME = "take-on"
 # How long a stop of the app waits for a move that is being saved just then.
 SAVE_WAIT_SECONDS = 5
+# How long a Take on is repeated while the database is busy, and the rest before each repeat.
+KEEP_TRYING_SECONDS = 120
+PAUSE_SECONDS = 1
 # The refusals that say there is no longer a Task in Intake to take on, so there is none to mark.
 _NOTHING_TO_TAKE_ON = frozenset({"task_not_found", "project_not_found", "not_in_intake"})
 _SEEN = "take_ons"  # the key in a session's `info`
@@ -157,12 +165,16 @@ class TakeOns:
                     record.state = refused
         self._changed()
 
+    def _is_held(self, record: _Record) -> bool:
+        """Whether the register still has the Take on: it has neither saved nor been dropped."""
+        with self._lock:
+            return self._records.get(record.task_id) is record
+
     def _save(self, record: _Record, db: Session) -> None:
         """Commit the Take on's move, unless the app has stopped, and end its mark."""
         with self._saving:
-            with self._lock:
-                if self._records.get(record.task_id) is not record:
-                    raise _Stopped
+            if not self._is_held(record):
+                raise _Stopped
             db.commit()
             with self._lock:
                 if self._records.get(record.task_id) is record:
@@ -171,39 +183,48 @@ class TakeOns:
 
     def _take_on(self, record: _Record) -> TakeOnState | None:
         """Take the Task on, and return why it was not, for the Task to say."""
-        try:
-            with Session(self._engine) as db:
-                taking_on.take_on(
-                    self._runs,
-                    db,
-                    self._github,
-                    record.task_id,
-                    record.identity,
-                    record.approved,
-                    triage=record.triage,
-                    save=partial(self._save, record),
-                )
-        except _Stopped:
-            return None
-        except DomainError as error:
-            if error.reason in _NOTHING_TO_TAKE_ON:
+        give_up_at = monotonic() + KEEP_TRYING_SECONDS
+        while self._is_held(record):
+            try:
+                with Session(self._engine) as db:
+                    taking_on.take_on(
+                        self._runs,
+                        db,
+                        self._github,
+                        record.task_id,
+                        record.identity,
+                        record.approved,
+                        triage=record.triage,
+                        save=partial(self._save, record),
+                    )
+            except _Stopped:
                 return None
-            return TakeOnState("not_taken_on", error.reason, error.message)
-        except Exception as error:
-            if isinstance(error, OperationalError) and "database is locked" in str(error):
-                logger.warning("The database was busy at a Take on: %s", error)
+            except DomainError as error:
+                if error.reason in _NOTHING_TO_TAKE_ON:
+                    return None
+                return TakeOnState("not_taken_on", error.reason, error.message)
+            except Exception as error:
+                if isinstance(error, OperationalError) and "database is locked" in str(error):
+                    if not self._is_held(record):  # saved already, or the app has stopped
+                        logger.warning("The database was busy after a Take on ended: %s", error)
+                        return None
+                    if monotonic() < give_up_at:
+                        sleep(PAUSE_SECONDS)
+                        continue
+                    logger.warning("The database stayed busy at a Take on: %s", error)
+                    return TakeOnState(
+                        "not_taken_on",
+                        "database_busy",
+                        "The database was busy, so the Task was not taken on. Take it on again.",
+                    )
+                name = task_numbers.log_name(self._engine, record.task_id)
+                logger.exception("Taking on %s", name)
                 return TakeOnState(
                     "not_taken_on",
-                    "database_busy",
-                    "The database was busy, so the Task was not taken on. Take it on again.",
+                    "take_on_failed",
+                    "cdeck could not take the Task on. Try again.",
                 )
-            name = task_numbers.log_name(self._engine, record.task_id)
-            logger.exception("Taking on %s", name)
-            return TakeOnState(
-                "not_taken_on",
-                "take_on_failed",
-                "cdeck could not take the Task on. Try again.",
-            )
+            return None
         return None
 
 

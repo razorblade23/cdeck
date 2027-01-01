@@ -5,6 +5,7 @@ Pressed over HTTP and looked at through what a page reads, on apps that share a 
 The Projects are laid out unlike this repository, one with a GitHub repo and one without.
 """
 
+import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import closing
@@ -22,6 +23,7 @@ from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from installed_agents import CLAUDE_CODE, claude_code_agent
 from migrated_database import fill_migrated
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session
 from test_intake import read, runs_of, waiting
 from test_projects import make_project
@@ -34,7 +36,7 @@ from workflow_helpers import write_workflow
 from cdeck.config import Settings
 from cdeck.git import GitError
 from cdeck.main import create_app
-from cdeck.workflows import admission, records, taking_on
+from cdeck.workflows import admission, records, take_ons, taking_on
 
 # The two ways the first step of a Run is started: at once, or after a Worktree is made for it.
 AGENT_STEP = """\
@@ -452,3 +454,64 @@ def test_a_stop_waits_for_a_move_that_is_being_saved(
 
     assert waited and not stopping.is_alive()
     assert read(start(), task["id"])["column"] == "later"
+
+
+def test_a_database_busy_after_the_save_does_not_repeat_the_take_on(
+    apps: tuple[Start, Stop],
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = apps[0]()
+    project = _project(client, git, tmp_path, workflows, "ledger")
+    task = waiting(client, project)
+    approved = shown(client, task["id"])["approved"]
+    pauses: list[float] = []
+    monkeypatch.setattr(take_ons, "sleep", pauses.append)
+
+    def busy(*_args, **_kwargs):
+        raise OperationalError("UPDATE", {}, sqlite3.OperationalError("database is locked"))
+
+    monkeypatch.setattr(client.app.state.runs, "_do_what_is_due", busy)
+    _accepted(client, task, approved)
+    carried_out()
+
+    found = read(client, task["id"])
+    assert (found["column"], found["take_on"]) == ("later", None)
+    assert len(runs_of(client, task["id"])) == 1
+    assert pauses == []
+
+
+def test_a_stop_ends_a_take_on_that_is_between_two_attempts(
+    apps: tuple[Start, Stop],
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start, stop = apps
+    first = start()
+    project = _project(first, git, tmp_path, workflows, "almanac", REPO)
+    github.open_issue(REPO, 1, "Issue 1", "Body 1.")
+    sync(first, project["id"])
+    [task] = board(first, project["id"])["intake"]
+    approved = shown(first, task["id"])["approved"]
+    github.issue_reads.clear()
+    hold = Hold()
+    monkeypatch.setattr(take_ons, "sleep", lambda _seconds: hold.wait())
+
+    def busy(_db) -> None:
+        raise OperationalError("BEGIN", {}, sqlite3.OperationalError("database is locked"))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(taking_on, "lock_out_other_changes", busy)
+        _accepted(first, task, approved)
+        assert hold.reached.wait(10)
+    stop(first)
+    hold.release()
+    carried_out()
+
+    assert len(github.issue_reads) == 1
+    _in_intake_untouched(start(), task)

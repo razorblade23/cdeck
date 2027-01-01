@@ -850,7 +850,7 @@ class Runs:
 
         `save` is a Take on's, which commits in place of `db.commit`. The Attempt of the first
         step is then started only after it, as for a Queued step, so that nothing is run for a
-        Run that is not saved (ADR-0082).
+        Run that is not saved (ADR-0082), and a save that fails can be tried again.
         """
         db.add(run)
         if dispatch and task.track_awaits_dispatch:  # waiting for this
