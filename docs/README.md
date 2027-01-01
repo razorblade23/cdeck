@@ -47,6 +47,7 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 - [Testing](testing.md): fast and heavy tests, the lock on heavy runs, who runs what, the weekly coverage report, the changelog, and how to make a release.
 - [Coding standards](../CODING_STANDARDS.md): what a change must meet before it is done, and what a review checks.
 - [The public docs](website.md): previewing and building the site in `website/`, its pictures and videos, and the recorded Sessions.
+- [One Pull request for a big piece of work](agents/big-work.md): the shared branch that collects decisions and code, stacked Pull requests, and what the changelog gets.
 - [Working beside other Agents](agents/parallel-work.md): previews, API types, migration and ADR numbers, and merges, with several worktrees and a live cdeck on one machine.
 
 ## Design
