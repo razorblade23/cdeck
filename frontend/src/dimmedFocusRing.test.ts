@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { contrast } from './projects/colour.ts'
+
+// The focus ring of a dimmed button as index.css draws it. An element's opacity dims its outline
+// too, so what is measured is the ring's colour after that. Only what index.css says of the button
+// by itself counts: rules for a button inside something else, and those in an @media, are left out.
+
+const css = readFileSync(new URL('./index.css', import.meta.url), 'utf8').replace(
+  /\/\*[\s\S]*?\*\//g,
+  '',
+)
+
+type Rule = { selector: string; declarations: Map<string, string> }
+type Button = { classes: string[]; attributes: Record<string, string>; states: string[] }
+
+/** The rules outside any at-rule, in order. */
+function topLevelRules(): Rule[] {
+  const rules: Rule[] = []
+  for (let at = 0; ; ) {
+    const open = css.indexOf('{', at)
+    if (open < 0) return rules
+    let end = open + 1
+    for (let depth = 1; depth > 0; end++) {
+      if (css[end] === '{') depth++
+      if (css[end] === '}') depth--
+    }
+    const selector = css.slice(at, open).trim()
+    if (!selector.startsWith('@')) {
+      const declarations = new Map<string, string>()
+      for (const line of css.slice(open + 1, end - 1).split(';')) {
+        const colon = line.indexOf(':')
+        if (colon > 0) declarations.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim())
+      }
+      rules.push({ selector, declarations })
+    }
+    at = end
+  }
+}
+
+/** The selectors of a list, split at the commas outside brackets. */
+function alternatives(list: string): string[] {
+  const found = ['']
+  let depth = 0
+  for (const c of list) {
+    if (c === '(' || c === '[') depth++
+    if (c === ')' || c === ']') depth--
+    if (c === ',' && depth === 0) found.push('')
+    else found[found.length - 1] += c
+  }
+  return found.map((s) => s.trim())
+}
+
+const SIMPLE =
+  /^(?:(\*|[a-z][\w-]*)|\.([\w-]+)|\[([\w-]+)(?:=['"]?([^'"\]]*)['"]?)?\]|:([\w-]+)(\()?)/
+
+/** How specific the selector is for the button: classes × 1000 + tags, or null if it isn't for it. */
+function specificity(selector: string, button: Button): number | null {
+  let total = 0
+  for (let rest = selector; rest; ) {
+    const part = SIMPLE.exec(rest)
+    // A combinator, a pseudo-element or an id: not the button by itself.
+    if (!part) return null
+    const [text, tag, className, attribute, value, pseudo, opens] = part
+    rest = rest.slice(text.length)
+    if (tag) {
+      if (tag !== '*' && tag !== 'button') return null
+      if (tag !== '*') total += 1
+    } else if (className) {
+      if (!button.classes.includes(className)) return null
+      total += 1000
+    } else if (attribute) {
+      const has = button.attributes[attribute]
+      if (has === undefined || (value !== undefined && has !== value)) return null
+      total += 1000
+    } else if (opens) {
+      let end = 0
+      for (let depth = 1; depth > 0; end++) {
+        if (rest[end] === '(') depth++
+        if (rest[end] === ')') depth--
+      }
+      const inner = rest.slice(0, end - 1)
+      rest = rest.slice(end)
+      if (!['where', 'is', 'not'].includes(pseudo)) return null
+      const matched = alternatives(inner)
+        .map((s) => specificity(s, button))
+        .filter((s) => s !== null)
+      if ((pseudo === 'not') === matched.length > 0) return null
+      if (pseudo === 'is') total += Math.max(...matched)
+      if (pseudo === 'not') total += 1000
+    } else {
+      if (!button.states.includes(pseudo)) return null
+      total += 1000
+    }
+  }
+  return total
+}
+
+const rules = topLevelRules()
+
+/** The value that wins for the button among the properties named, which set the same thing. */
+function winning(button: Button, ...properties: string[]): string | undefined {
+  let best = -1
+  let value: string | undefined
+  for (const { selector, declarations } of rules) {
+    const property = properties.find((p) => declarations.has(p))
+    if (!property) continue
+    for (const one of alternatives(selector)) {
+      const s = specificity(one, button)
+      if (s === null || s < best) continue
+      best = s
+      value = declarations.get(property)
+    }
+  }
+  return value
+}
+
+/** The first colour in a value: a hex one, or a variable of :root that is one. */
+function hex(value: string | undefined): string {
+  const name = value && /var\((--[\w-]+)/.exec(value)?.[1]
+  const source = name ? new RegExp(`${name}:\\s*(#[0-9a-f]{6});`).exec(css)?.[1] : value
+  const colour = source && /#[0-9a-f]{6}/i.exec(source)?.[0]
+  assert.ok(colour, `no colour to read in ${value}`)
+  return colour
+}
+
+/** `colour` at `opacity` over `ground`. */
+function over(colour: string, ground: string, opacity: number): string {
+  const channel = (c: string, at: number) => parseInt(c.slice(at, at + 2), 16)
+  const mixed = [1, 3, 5].map((at) =>
+    Math.round(channel(colour, at) * opacity + channel(ground, at) * (1 - opacity)),
+  )
+  return `#${mixed.map((c) => c.toString(16).padStart(2, '0')).join('')}`
+}
+
+/** The contrast of the focused button's ring against the panel it lies on. */
+function ringContrast(classes: string[], attributes: Record<string, string>): number {
+  const button = { classes, attributes, states: ['focus-visible', 'focus'] }
+  const ground = hex('var(--panel-bg)')
+  const ring = hex(winning(button, 'outline-color', 'outline'))
+  const filtered = /opacity\(([\d.]+)\)/.exec(winning(button, 'filter') ?? '')?.[1]
+  const opacity = Number(winning(button, 'opacity') ?? 1) * Number(filtered ?? 1)
+  return contrast(over(ring, ground, opacity), ground)
+}
+
+for (const [name, classes] of [
+  ['a button', []],
+  ['Continue fresh', ['quiet-button']],
+  ['an icon button', ['icon-button']],
+] as [string, string[]][]) {
+  test(`the focus ring of ${name} is 3:1 or more against the panel`, () => {
+    const ratio = ringContrast(classes, {})
+    assert.ok(ratio >= 3, `the ring is ${ratio.toFixed(2)}:1`)
+  })
+
+  test(`the focus ring of ${name} that is aria-disabled is 3:1 or more against the panel`, () => {
+    const ratio = ringContrast(classes, { 'aria-disabled': 'true' })
+    assert.ok(ratio >= 3, `the ring is ${ratio.toFixed(2)}:1`)
+  })
+}
