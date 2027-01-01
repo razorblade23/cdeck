@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- A step that runs out of memory fails alone, and says so ([#723](https://github.com/razorblade23/cdeck/pull/723))
 - Intake: a place for Tasks you haven't taken on yet ([#722](https://github.com/razorblade23/cdeck/pull/722))
 
 ## 0.2.2 - 2026-12-31
