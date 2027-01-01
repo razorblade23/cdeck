@@ -100,4 +100,4 @@ def end_processes(tmp_path: Path | None) -> None:
     records.reap_children()
     # One killed above never got to remove its step's temporary directory.
     for attempt in attempts:
-        records.remove_left_temporary_directory(attempt)
+        records.clean_up_after_supervisor(attempt)

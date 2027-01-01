@@ -6,9 +6,8 @@ from dataclasses import dataclass
 
 from sqlmodel import Session
 
+from cdeck.board import app_settings
 from cdeck.board.errors import InvalidInput
-from cdeck.board.models import AppSetting
-from cdeck.db import lock_out_other_changes
 
 SHOWN_KEY = "continue_fresh_offer_shown"  # "true" or "false", among the AppSettings
 PERCENTAGE_KEY = "continue_fresh_offer_percentage"
@@ -25,13 +24,13 @@ class Offer:
 def get_offer(session: Session) -> Offer:
     """The setting as stored. What is unset, or can't be read, is the default: shown, at 70."""
     return Offer(
-        shown=_stored(session, SHOWN_KEY) != "false",
-        percentage=_percentage(_stored(session, PERCENTAGE_KEY)),
+        shown=app_settings.stored(session, SHOWN_KEY) != "false",
+        percentage=_percentage(app_settings.stored(session, PERCENTAGE_KEY)),
     )
 
 
 def set_shown(session: Session, shown: bool) -> None:
-    _set(session, SHOWN_KEY, "true" if shown else "false")
+    app_settings.save(session, SHOWN_KEY, "true" if shown else "false")
 
 
 def set_percentage(session: Session, percentage: object) -> None:
@@ -42,12 +41,7 @@ def set_percentage(session: Session, percentage: object) -> None:
         raise InvalidInput(
             "percentage_invalid", "The percentage must be a whole number from 1 to 100."
         )
-    _set(session, PERCENTAGE_KEY, str(percentage))
-
-
-def _stored(session: Session, key: str) -> str | None:
-    setting = session.get(AppSetting, key)
-    return None if setting is None else setting.value
+    app_settings.save(session, PERCENTAGE_KEY, str(percentage))
 
 
 def _percentage(value: str | None) -> int:
@@ -56,14 +50,3 @@ def _percentage(value: str | None) -> int:
     except ValueError:
         return DEFAULT_PERCENTAGE
     return percentage if 1 <= percentage <= 100 else DEFAULT_PERCENTAGE
-
-
-def _set(session: Session, key: str, value: str) -> None:
-    lock_out_other_changes(session)  # two first settings must not both insert the row
-    setting = session.get(AppSetting, key)
-    if setting is None:
-        session.add(AppSetting(key=key, value=value))
-    else:
-        setting.value = value
-        session.add(setting)
-    session.commit()

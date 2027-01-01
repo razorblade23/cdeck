@@ -14,7 +14,7 @@ from sqlmodel import Session
 
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import backends, default_model, kinds
+from cdeck.board import backends, default_model, kinds, step_memory
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project
 from cdeck.board.uploaded_files import owner_of, scope_of
@@ -151,6 +151,7 @@ def build(
         "thinking": step.get("thinking"),  # of an Agent step, whatever model was chosen
         "backend": asdict(backend) if backend else None,
         "no_tools": not has_tools,
+        "memory_limit": step_memory.limit_bytes(db),
         **request_servers(run, step, has_tools),
     }
 

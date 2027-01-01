@@ -1390,7 +1390,7 @@ The code is still the step's own, only the dependencies are shared, and the serv
 `--no-install-project` keeps the code of the checkout you ran it in out of the venv, and `--compile-bytecode` is there because the server can't write any.
 Run the command again whenever the lock file changes: until then every Run uses the old dependencies, one that changes the lock file itself included.
 
-The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
+The Agent's own Sandbox also lets it read the real `node` that runs the server's `srt`, the `srt` package and the real `rg`, as the nested `srt` needs them.
 The step's settings allow `mcp__<server>__*`, or, where the server has `tools:`, only `mcp__<server>__<tool>` for each tool listed: `tools:` narrows what the step may call, it does not stop the server from offering the others, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
 The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.
 A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. A Claude Code step that names servers waits up to two minutes for each to start (`MCP_TIMEOUT=120000` in Claude Code's environment, whose `init` message waits for a slow server instead of reporting it `pending`), so a server that installs its dependencies on every start still connects; a step with no server is left as it was.
@@ -1531,10 +1531,33 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The supervisor makes a temporary directory for each Attempt, `cdeck-step-*` in the system temporary directory (normally `/tmp`), and writes its path in the Attempt's `status.json` as `temporary_directory` before anything else is set up.
   - It is there and not in cdeck's data directory because a socket's path has a low length limit, so the path must be short, and because commands may not read the rest of `/tmp`, so what is in it is the step's alone.
   - The supervisor removes it as the step ends, or fails to be set up, before it writes the outcome.
-  - If the supervisor was killed (out of memory, say) cdeck removes it: when it finds the Attempt interrupted, when a cancelled step has stopped, when the Task's Runs are deleted, and once at startup, for every Attempt record on disk.
+  - If the supervisor was killed cdeck removes it: when it finds the Attempt interrupted, when a cancelled step has stopped, when the Task's Runs are deleted, and once at startup, for every Attempt record on disk.
     The Agent may outlive its supervisor for a while and write there as it is removed, so what could not be removed whole is tried again at each look, up to 100 times.
     An Attempt from before cdeck recorded the path names none, so a directory left by one is yours to remove, or goes at a reboot.
   - It is never removed while its supervisor lives, and cdeck removes only a directory that an Attempt record of its own names, never one found by looking in `/tmp`, which other programs, even another cdeck, share.
+
+#### A step's memory (ADR-0083)
+
+- Each Attempt, and each run of an Attempt's Verify commands, runs in a systemd scope of its own, `cdeck-step-ID.scope`, in your user manager, apart from cdeck and from every other step.
+  The supervisor moves itself there before it starts anything, and writes the scope's name and the limit in `status.json` (`verify-status.json` for Verify commands) as `scope` and `memory_limit`.
+- The scope may use as much memory as [the setting](../sessions.md#memory-per-step) says, 8 GB by default, and no swap.
+  The limit is for all processes the step starts together.
+  They are in the group `work` of the scope, which has the limit; the supervisor is in the group `supervisor` beside it, so that it outlives them and can say what happened, and the whole scope may use 256 MB more.
+  It is in the Attempt's request (`memory_limit`, in bytes, null if turned off), so a change applies to Attempts that start afterwards.
+  Verify commands have the limit of their Attempt, except when a Retry or an Accept runs them again, which takes the present setting.
+- If a process of the scope is killed for lack of memory, by the scope's limit or because the whole machine had none left, the Step fails as `out_of_memory`, even if the Agent itself went on.
+  The message says which of the two it was, and where the setting is.
+  A Cancel made before that wins.
+  No Attempt follows by itself: no Verify round, and no fallback to another Agent or to Claude.
+- If the supervisor was the process killed, cdeck asks systemd why the scope ended, and the Step fails the same way.
+  What the Agent had used until then is not known in that case.
+- When a step ends, whatever it ended by, everything left in its scope is killed, also a process that made a session of its own.
+  If its supervisor was killed, cdeck ends the scope, at the same times as it removes the private directory.
+  Where systemd doesn't answer then, cdeck tries again at later looks, up to 100 times and again when it next starts; a Step that fails meanwhile doesn't say that memory was the cause.
+  The record of a deleted Task's Attempt stays until its scope is closed.
+- Without a systemd user manager that can limit memory (another init, a container, macOS, no user bus), a step runs as it would have without all this, with no limit, and Settings says so.
+  A scope that can't be made never fails a step. If that happens where it normally works, the Attempt's log has a line about it.
+- systemd before 253 limits the memory too, but doesn't keep why a scope ended: a step whose supervisor was killed fails there as `interrupted`.
 
 #### The Sandbox around the whole Agent process (ADR-0057)
 
@@ -1546,7 +1569,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   No single file that another program may replace is mounted writable: Claude Code saves its state by renaming a new file over the old one, which leaves the mount on a deleted file, and its sandbox then can't start any command of the step.
   A directory finds the new file by name.
   Elsewhere there are no such mounts, and `~/.claude.json` stays writable where it is.
-  For Codex it is its package (which holds the `vendor` directory its own sandbox runs) and the directory it is started from, where Node is, `~/.codex` (or `$CODEX_HOME`) writable, the one file of the Attempt's directory it writes its last message to, `chatgpt.com` and `api.openai.com`, and a private temporary directory (`TMPDIR`).
+  For Codex it is its package (which holds the `vendor` directory its own sandbox runs), the directory it is started from, where npm usually has Node beside it, the directories of the `node` on cdeck's `PATH` and of the real one behind it, `~/.codex` (or `$CODEX_HOME`) writable, the one file of the Attempt's directory it writes its last message to, `chatgpt.com` and `api.openai.com`, and a private temporary directory (`TMPDIR`).
   Codex needs no Unix socket.
   The adapter declares them in its `needs` function (see the supervisor's contract in [ADR-0019](../adr/0019-agent-steps-run-through-a-supervisor-and-an-adapter.md)); its builder turns no Grant into a boundary, bar `unix_sockets` (next).
 - Claude Code's own sandbox stays on inside, with one fixed profile that names no Grant but `unix_sockets`: it hides `~/.claude`, `~/.claude.json` and `~/.codex` from the step's shell commands, so a command can't read the login, it lets the commands write the step's `cache` directory (`XDG_CACHE_HOME`), a path the adapter fixes, as well as where Claude Code's own defaults allow, it lets all network through to the Sandbox, whose allowlist alone decides, and it allows Unix sockets only when the step's Grants give `unix_sockets` (the Sandbox is always open to them for Claude Code, so this layer's filter is the one that refuses them otherwise).
@@ -1557,7 +1580,10 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   A Codex step's commands inherit the narrowed `NO_PROXY` and need not.
   Verify commands and MCP servers don't have to: cdeck narrows it for them.
 - `web_tools` stays the Agent's tool, and the Sandbox's network is still the Grants' `domains`: Claude Code's WebFetch reaches a domain only if the step grants it.
-- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it. A server that can't be contained or isn't connected is `mcp_unavailable` instead.
+- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it.
+  A `node` on cdeck's `PATH` that can't be run, or can't say within 10 seconds where the real program is (`process.execPath`), fails it the same way: the message names its path and what it printed, and says to put a real `node` on cdeck's `PATH`.
+  So does an `srt` that ends with an error before the Agent in it starts and prints nothing on standard output, whatever its error says: the Sandbox notes its start in a file of the step's private temporary directory. An Agent that did start and then failed is `error_result`.
+  A server that can't be contained or isn't connected is `mcp_unavailable` instead, and so is anything above that is found while a step's servers are wrapped, which comes first: the message is the same, after the server's name.
   Nothing is checked at Dispatch.
   `srt` exits 0 for a child ended by SIGINT or SIGTERM, so the outcome is judged from the Agent's record, not its exit code.
 

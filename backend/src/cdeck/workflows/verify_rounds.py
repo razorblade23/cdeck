@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import step_memory
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
@@ -158,7 +159,10 @@ def run_again(
     began = verifying.began_at(attempt, task)
     try:
         refs, configuration, rules = ctx.snapshot(worktree)
-        records.write_json(directory, "request.json", {**request, "directory": worktree})
+        # The commands start now, so the memory limit is the present one.
+        limit = step_memory.limit_bytes(db)
+        request = {**request, "directory": worktree, "memory_limit": limit}
+        records.write_json(directory, "request.json", request)
     except (GitError, OSError) as error:
         ctx.fail(run, step, "checks_unavailable", str(error))
         return

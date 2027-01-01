@@ -87,6 +87,7 @@ def test_a_sandbox_that_cant_start_outside_any_other_fails_the_test_with_srts_er
     assert "Error: no bridge sockets" in str(raised.value)
 
 
+@pytest.mark.heavy
 def test_an_installed_srt_runs_under_cdecks_node_and_can_read_its_own_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -95,7 +96,7 @@ def test_an_installed_srt_runs_under_cdecks_node_and_can_read_its_own_package(
     bin_directory.mkdir()
     stand_in_claude.install_srt_programs(bin_directory)
     for program in (package / "dist" / "cli.js", bin_directory / "node"):
-        program.write_text("")
+        program.write_text('#!/bin/sh\necho "$0"\n')  # a `node` says where it is
         program.chmod(0o755)
     (bin_directory / "srt").symlink_to(package / "dist" / "cli.js")
     monkeypatch.setenv("PATH", str(bin_directory))
@@ -236,7 +237,17 @@ def test_an_agents_needs_are_added_to_its_process_alone_and_a_read_only_step_rea
     filesystem = settings["filesystem"]
     assert {"/opt/agent", "/home/me/.agent"} <= set(filesystem["allowRead"])
     assert "/home/me/.agent" in filesystem["allowWrite"]
-    assert whole["argv"][-3:] == ["cdeck-sandbox", "env", "TMPDIR=/t"]
+    inside = whole["argv"][whole["argv"].index("cdeck-sandbox") + 1 :]
+    assert inside[:2] == ["env", "TMPDIR=/t"]
+    # Its start is noted, which tells an Agent that failed from a Sandbox that didn't start.
+    assert inside[2:] == [
+        "/bin/sh",
+        "-c",
+        sandbox.NOTE_START,
+        "cdeck-started",
+        f"{tmp_path}/t/sandbox-started",
+    ]
+    assert whole["started_file"] == inside[-1] and "started_file" not in plain
     # Not given to a program that is no Agent, or to a read-only step to write in.
     assert "env" in plain and "env" not in whole  # an Agent's environment is its adapter's
     assert "allowNestedUserNamespaces" not in plain_settings
@@ -454,6 +465,7 @@ def test_commands_of_a_claude_code_step_still_run_after_the_state_file_is_replac
         shutil.rmtree(home, ignore_errors=True)
 
 
+@pytest.mark.heavy
 def test_the_program_is_started_by_a_wrapper_that_narrows_no_proxy_to_loopback(
     tmp_path: Path,
 ) -> None:

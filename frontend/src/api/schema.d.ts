@@ -880,6 +880,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/step-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Setting */
+        get: operations["get_setting_api_step_memory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/step-memory/limited": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Limited */
+        put: operations["set_limited_api_step_memory_limited_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/step-memory/gigabytes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Gigabytes
+         * @description Refused with `gigabytes_invalid` unless it is a whole number from 1 to 1024.
+         */
+        put: operations["set_gigabytes_api_step_memory_gigabytes_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -5231,6 +5285,25 @@ export interface components {
             /** Findings */
             findings: components["schemas"]["RunFindingRead"][];
         };
+        /** StepMemoryGigabytesSet */
+        StepMemoryGigabytesSet: {
+            /** Gigabytes */
+            gigabytes: number;
+        };
+        /** StepMemoryLimitedSet */
+        StepMemoryLimitedSet: {
+            /** Limited */
+            limited: boolean;
+        };
+        /** StepMemoryRead */
+        StepMemoryRead: {
+            /** Limited */
+            limited: boolean;
+            /** Gigabytes */
+            gigabytes: number;
+            /** Problem */
+            problem: string | null;
+        };
         /** StepRead */
         StepRead: {
             /** Id */
@@ -7967,6 +8040,92 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ContinueFreshOfferPercentageSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_setting_api_step_memory_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepMemoryRead"];
+                };
+            };
+        };
+    };
+    set_limited_api_step_memory_limited_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepMemoryLimitedSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_gigabytes_api_step_memory_gigabytes_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepMemoryGigabytesSet"];
             };
         };
         responses: {

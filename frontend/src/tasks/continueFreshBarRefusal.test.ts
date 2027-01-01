@@ -148,9 +148,14 @@ const SEND = 'Send the Continuation Note'
 
 /**
  * Continue fresh for Task 7, whose Context is full, on which every press is refused with a bare
- * 409. Task 8 has a Session too, with none under way.
+ * 409. Task 8 has a Session too, with none under way unless `other` says so, and its presses are
+ * refused in the same way unless they are `accepted`.
  */
-async function shownAt(View: (props: { taskId: number }) => ReactNode, start: Progress) {
+async function shownAt(
+  View: (props: { taskId: number }) => ReactNode,
+  start: Progress,
+  { other = null, accepted = false }: { other?: Progress; accepted?: boolean } = {},
+) {
   let live: Live = { progress: start }
   let listed = true
   let answered: Promise<void> = Promise.resolve()
@@ -166,13 +171,14 @@ async function shownAt(View: (props: { taskId: number }) => ReactNode, start: Pr
   globalThis.fetch = async (url, init) => {
     if ((init?.method ?? 'GET') !== 'GET') {
       await answered
-      return new Response(null, { status: 409 })
+      const goesWell = accepted && String(url).startsWith('/api/tasks/8/')
+      return new Response(null, { status: goesWell ? 204 : 409 })
     }
     if (url === '/api/continue-fresh-offer') return Response.json({ shown: true, percentage: 70 })
     assert.equal(url, '/api/sessions')
     if (!listed) return new Response(null, { status: 500 })
     const sessions = live.ended ? [] : [sessionOf(7, live)]
-    return Response.json([...sessions, sessionOf(8, { progress: null })])
+    return Response.json([...sessions, sessionOf(8, { progress: other })])
   }
 
   const container = new Node('div')
@@ -439,4 +445,40 @@ test('a refused press is gone if the next started while the bar showed another T
   await bar.show(7)
 
   assert.equal(bar.alert(), undefined)
+})
+
+for (const [how, accepted, message] of [
+  ['that goes well', true, undefined],
+  ['that is refused too', false, 'DELETE /api/tasks/8/continue-fresh failed: 409'],
+] as const) {
+  test(`a refused press isn't shown under another Task after a Cancel there ${how}`, async (t) => {
+    const bar = await shownAt(Bar, null, { other: writing, accepted })
+    t.after(bar.leave)
+    await bar.press(inBar.PRESS)
+    assert.equal(bar.alert(), PRESS_REFUSED)
+    await bar.show(8)
+    assert.equal(bar.alert(), undefined)
+    // Longer than what is taken for the second tap of a double tap.
+    await new Promise((resolve) => setTimeout(resolve, 600))
+
+    await bar.press(inBar.CANCEL)
+
+    assert.equal(bar.alert(), message)
+  })
+}
+
+test('a Cancel keeps what the press before it on the same Task was refused for', async (t) => {
+  const bar = await shownAt(Bar, null)
+  t.after(bar.leave)
+  const answer = bar.holdAnswer()
+  // cdeck lists a press as under way while it types the prompt, and can still refuse it then.
+  await bar.press(inBar.PRESS)
+  await bar.moveOn(writing)
+  await answer()
+  assert.equal(bar.alert(), PRESS_REFUSED)
+  await new Promise((resolve) => setTimeout(resolve, 600))
+
+  await bar.press(inBar.CANCEL)
+
+  assert.equal(bar.alert(), PRESS_REFUSED)
 })

@@ -55,6 +55,7 @@ from cdeck.routers import (
     sessions,
     skills,
     starting_points,
+    step_memory,
     task_blockers,
     task_claims,
     task_files,
@@ -95,6 +96,7 @@ api.include_router(intake.router)
 api.include_router(ideas.router)
 api.include_router(sessions.router)
 api.include_router(continue_fresh_offer.router)
+api.include_router(step_memory.router)
 api.include_router(events.router)
 api.include_router(skills.router)
 api.include_router(terminal.uploads)
@@ -286,7 +288,7 @@ def run_observer(app: FastAPI, settings: Settings) -> AbstractContextManager[Non
 
     def run(stop: Event) -> None:
         # Once, off the start: what a supervisor killed while cdeck was down left in /tmp.
-        records.remove_all_left_temporary_directories()
+        records.clean_up_after_all_supervisors()
         while not stop.wait(settings.run_observer_interval_seconds):
             app.state.runs.look()
 
