@@ -100,7 +100,12 @@ def plays(codex: Path, *parts: dict) -> None:
 
 
 def start(
-    client: TestClient, tmp_path: Path, workflows: Path, text: str, model: str | None = None
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    text: str,
+    model: str | None = None,
+    notes: dict[str, str] | None = None,
 ) -> dict:
     repository = tmp_path / "mine"
     repository.mkdir()
@@ -111,6 +116,10 @@ def start(
     updated(client, project["id"], parallel_sessions=True)
     write_workflow(workflows, "build", text.replace("[mine]", f"[{project['name']}]"))
     task = make_task(client, project["id"], "Build")
+    for category, note in (notes or {}).items():
+        body = {"text": note, "category": category}
+        url = f"/api/tasks/{task['id']}/notes"
+        client.post(url, json=body, headers={"X-Cdeck-Author": "agent"}).raise_for_status()
     return dispatched(client, task["id"], "build", model=model)
 
 
@@ -485,6 +494,22 @@ def test_a_claude_code_steps_verify_round_fixes_what_failed(
     assert second["verification"]["passed"] is True
     prompt = stand_in_claude.calls(claude)[1]["stdin"]
     assert "grep -q fixed bad" in prompt and "Fix only what failed" in prompt
+
+
+def test_a_verify_round_is_given_the_notes_the_step_asks_for(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    sequence = [CLAUDE_WORK, claude_part(gives(), commit={"bad": "fixed"})]
+    stand_in_claude.script(claude, sequence=sequence)
+    text = claude_flow("grep -q fixed bad", more="    notes: [brief]\n")
+    notes = {"brief": "what to build", "report": "what was done"}
+
+    run = finished(client, start(client, tmp_path, workflows, text, notes=notes)["id"], timeout=60)
+
+    assert run["state"] == "completed", run
+    prompt = stand_in_claude.calls(claude)[1]["stdin"]
+    assert "what to build" in prompt and "what was done" not in prompt
+    assert "Not shown: 1 report" in prompt
 
 
 def test_a_claude_code_steps_commands_that_fail_every_round_fail_the_step(

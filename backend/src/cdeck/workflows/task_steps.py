@@ -1,16 +1,17 @@
 """Task steps: what a Run records in cdeck on its Task, and nothing on GitHub (ADR-0036).
 
-A Task step adds and removes Labels and adds a Note. They are cdeck's own, from that Run: their
-origin and author are `cdeck`, and the Run (and for a Note, the step) is kept, so a step carried
-out again after a restart or a Retry is told from a first time and adds no second Note. A Label
-that is there already keeps its author. Nothing here commits: the caller saves it with the step.
+A Task step adds and removes Labels and adds a Note, which may have a Category and supersede the
+earlier ones of it (ADR-0084). They are cdeck's own, from that Run: their origin and author are
+`cdeck`, and the Run (and for a Note, the step) is kept, so a step carried out again after a restart
+or a Retry is told from a first time and adds no second Note. A Label that is there already keeps
+its author. Nothing here commits: the caller saves it with the step.
 """
 
 from typing import Any
 
 from sqlmodel import Session, select
 
-from cdeck.board import labels, notes
+from cdeck.board import labels, note_marks, notes
 from cdeck.board.errors import InvalidInput
 from cdeck.board.models import Note
 from cdeck.board.task_lookup import get_task
@@ -34,10 +35,27 @@ def write(
     for name in definition.get("remove", []):
         labels.take_off(db, task_id, name)
     if text is not None and not _written(db, run_id, step_key, task_id):
-        db.add(
-            Note(task_id=task_id, author=notes.CDECK, text=text, run_id=run_id, step_key=step_key)
+        note_row = Note(
+            task_id=task_id,
+            author=notes.CDECK,
+            text=text,
+            category=definition.get("category"),
+            run_id=run_id,
+            step_key=step_key,
         )
+        db.add(note_row)
         db.flush()
+        if definition.get("supersedes"):
+            _supersede_earlier(db, note_row)
+
+
+def _supersede_earlier(db: Session, new: Note) -> None:
+    """Mark the Task's other current Notes of the new one's Category as Superseded by it, those by
+    Agents or cdeck only: yours stay (ADR-0084).
+    """
+    for old in note_marks.current_notes(db, new.task_id):
+        if old.id != new.id and old.category == new.category and old.author != "user":
+            note_marks.supersede(db, old, by=note_marks.CDECK, note_id=new.id)
 
 
 def _checked(text: str | None) -> str:

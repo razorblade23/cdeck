@@ -6,7 +6,7 @@ A file nobody touches keeps its steps, prompts and review. One thing reaches eve
 
 ## Rules
 
-- **Update cdeck first, then the files.** An older cdeck refuses a file with keys it doesn't know. Run `cdeck workflow kind agent`: its fields must include `thinking`, `keep_model` and `fallback`. Run `cdeck workflow kind merge`: it must include `reviewed` and `tested`. If one is missing, stop and ask the user to update cdeck.
+- **Update cdeck first, then the files.** An older cdeck refuses a file with keys it doesn't know. Run `cdeck workflow kind agent`: its fields must include `thinking`, `keep_model` and `fallback`. Run `cdeck workflow kind merge`: it must include `reviewed` and `tested`. For the Note settings of group 1, `cdeck workflow kind agent` must include `notes`, and `cdeck workflow kind task` must include `category` and `supersedes`. If one is missing, stop and ask the user to update cdeck.
 - **Work in a Session of the Project the file names** in `projects:`. A file that names several Projects is updated once, for all of them. What you put back must suit each: ask the user where it may not.
 - **Work on a Task.** The Note below goes on it. Without one, make one with `cdeck task create "Update the Workflow copies"`.
 - **Submit one Draft per file** (below). Only the user saves it, and nothing runs until they do. Never write to a Workflow file yourself.
@@ -65,6 +65,32 @@ A Run is ready to merge when it gets to the Merge step and these hold, so that a
 **`thinking`**, the Thinking level, goes on Agent steps only: `low`, `medium`, `high`, `xhigh` or `max`. The shipped files set it on the step that writes the code and on the steps that review it.
 
 **`keep_model: true`** keeps an Agent or Model step on its own `model:` whatever model is chosen at Dispatch. The shipped files put it on every step that checks the work. It needs a `model:`. Where a step has none, ask the user before you add one, since that changes what runs it. It doesn't go in a `resolve`, `fix_checks` or `verify` block.
+
+**`notes`, `category` and `supersedes`** go by the Category of a Note, which says what the Note is for: `spec`, `brief`, `decision`, `research`, `report`, `continuation` or `carry-over`. One without is a plain Note, called `plain`.
+
+`notes`, on an Agent or Model step, names the Categories whose Notes `{{ task }}` shows in that step. Without it the step gets every current Note. The user's own Notes and Carry-over Notes are always shown, Superseded Notes never, and the text ends with how many were left out. The shipped files set it on the steps that implement, review and fix, on the Page check and on the step that describes the Pull request:
+
+```yaml
+- id: implement
+  type: agent
+  notes: [spec, brief, decision, research, plain]
+```
+
+| File | Steps with that `notes` |
+| --- | --- |
+| `small` | `implement`, `review`, `page-check`, `fix`, `tidy`, `describe` |
+| `trivial` | `implement`, `review`, `page-check`, `fix`, `tidy`, `describe` |
+| `breakdown` | `plain`, `review`, `page-check`, `fix`, `tidy`, `describe` |
+| `implement` | `build` |
+
+Keep `plain` in the list: an older skill or Session gives its Notes no Category. Leave `notes` off a step that writes a brief or a spec, and off Triage, which need everything.
+
+`category` and `supersedes`, on a Task step with a `note`, say what its Note is. `category` takes any Category but `continuation` and `carry-over`, which only cdeck gives. `supersedes: true` marks the Task's earlier current Notes of that Category by Agents or cdeck as Superseded by the new one, never the user's, and needs a `category`. The shipped files set:
+
+- `category: spec` and `supersedes: true` on the step that notes the spec (`post-spec` in `breakdown`).
+- `category: brief` and `supersedes: true` on the step that notes the brief (`post-brief` in `small`).
+- `category: report` on the Note of what still blocks after the last review Pass (`stuck-note`).
+- No Category on the questions Triage asks.
 
 ### Group 2: the review loop, as a whole
 

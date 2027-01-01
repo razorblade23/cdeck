@@ -3,9 +3,12 @@
 from pathlib import Path
 
 import pytest
+import stand_in_claude
+import yaml
 from fastapi.testclient import TestClient
 from run_helpers import dispatch, dispatched, finished
 from sqlmodel import Session
+from test_agent_step_runs import succeeds
 from test_local_task_workflows import (
     GATE_THEN_AGENT,
     TASK_TEXT,
@@ -15,9 +18,10 @@ from test_local_task_workflows import (
     shown,
 )
 from test_tasks import make_task
-from workflow_helpers import write_workflow
+from workflow_helpers import listed, write_workflow
 
-from cdeck.workflows import rendering
+from cdeck import note_category
+from cdeck.workflows import files, rendering, starting_points
 from cdeck.workflows.models import Run
 
 
@@ -149,3 +153,122 @@ def test_a_filter_may_name_plain() -> None:
 
     assert "\nPlain" in text and "\nS" in text
     assert text.endswith("Not shown: 2 reports, 1 superseded")
+
+
+FILTERED = """
+version: 1
+projects: [mine]
+steps:
+  - id: work
+    type: agent
+    notes: NOTES
+    changes_files: false
+    prompt: |
+      Do the work.
+      {{ task }}
+  - id: all
+    type: agent
+    changes_files: false
+    prompt: |
+      Then this.
+      {{ issue }}
+"""
+
+
+@pytest.mark.parametrize(
+    ("setting", "given", "not_shown"),
+    [
+        ("[brief, plain]", ["a brief", "a plain one", "yours"], "Not shown: 1 spec"),
+        ("[]", ["yours"], "Not shown: 1 spec, 1 brief, 1 plain Note"),
+    ],
+)
+def test_the_notes_setting_narrows_the_task_of_that_step_only(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    setting: str,
+    given: list[str],
+    not_shown: str,
+) -> None:
+    task = local_task(client, tmp_path)
+    url = f"/api/tasks/{task['id']}/notes"
+    for text, category in [("a spec", "spec"), ("a brief", "brief"), ("a plain one", None)]:
+        body = {"text": text, "category": category or "plain"}
+        assert client.post(url, json=body, headers={"X-Cdeck-Author": "agent"}).status_code == 201
+    assert client.post(url, json={"text": "yours", "category": "report"}).status_code == 201
+    write_workflow(workflows, "flow", FILTERED.replace("NOTES", setting))
+    succeeds(claude, output={})
+
+    run = finished(client, dispatched(client, task["id"], "flow")["id"])
+    assert run["state"] == "completed", run
+
+    first, second = [call["stdin"] for call in stand_in_claude.calls(claude)]
+    texts = ["a spec", "a brief", "a plain one", "yours"]
+    assert [t for t in texts if f":\n{t}" in first] == given
+    assert not_shown in first
+    assert [t for t in texts if f":\n{t}" in second] == texts
+    assert "Not shown" not in second
+
+
+@pytest.mark.parametrize("setting", ["[memo]", "brief", "[brief, brief]"])
+def test_a_notes_setting_that_is_no_list_of_categories_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path, setting: str
+) -> None:
+    task = local_task(client, tmp_path)
+    write_workflow(workflows, "flow", FILTERED.replace("NOTES", setting))
+
+    [entry] = listed(client, task["id"])
+
+    assert entry["usable"] is False
+    assert "notes" in entry["unusable_reason"]
+
+
+def test_the_schema_lists_the_categories_of_note_category() -> None:
+    defs = files.schema()["$defs"]
+    filtered = defs["agent"]["properties"]["notes"]["items"]["enum"]
+    written = defs["task"]["properties"]["category"]["enum"]
+
+    assert filtered == [*note_category.CATEGORIES, note_category.PLAIN]
+    assert written == [
+        c for c in note_category.CATEGORIES if c not in note_category.CDECK_CATEGORIES
+    ]
+    assert defs["model"]["properties"]["notes"] == {"$ref": "#/$defs/agent/properties/notes"}
+
+
+GIVEN = ["spec", "brief", "decision", "research", "plain"]
+
+
+@pytest.mark.parametrize(
+    ("name", "filtered", "written"),
+    [
+        (
+            "breakdown",
+            ["plain", "review", "page-check", "fix", "tidy", "describe"],
+            {"post-spec": ("spec", True), "stuck-note": ("report", None)},
+        ),
+        (
+            "small",
+            ["implement", "review", "page-check", "fix", "tidy", "describe"],
+            {"post-brief": ("brief", True), "stuck-note": ("report", None)},
+        ),
+        (
+            "trivial",
+            ["implement", "review", "page-check", "fix", "tidy", "describe"],
+            {"stuck-note": ("report", None)},
+        ),
+        ("implement", ["build"], {}),
+        ("triage", [], {"ask": (None, None)}),
+        ("triage-local", [], {"ask": (None, None)}),
+    ],
+)
+def test_what_the_shipped_files_set(name: str, filtered: list[str], written: dict) -> None:
+    text = (starting_points.TEMPLATES / f"{name}.yaml").read_text()
+    steps = list(files.walk(yaml.safe_load(text)["steps"]))
+
+    assert {s["id"]: s["notes"] for s in steps if "notes" in s} == dict.fromkeys(filtered, GIVEN)
+    assert {
+        s["id"]: (s.get("category"), s.get("supersedes"))
+        for s in steps
+        if s["type"] == "task" and "note" in s
+    } == written

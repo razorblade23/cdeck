@@ -198,6 +198,10 @@ The Agent that writes the code in `trivial.yaml`, `small.yaml` and `implement.ya
 
 Where it changed a page, it then looks at it at phone and desktop size, the way the repository documents, leaves the app built and puts the commands that show each page and state in the output `pages`, which is empty otherwise. An `implement` Child Run puts those commands in `summary` too, as only that reaches the Parent Run. The check is no review: `trivial`, `small` and `breakdown` have a [review Repeat](#the-review-repeat) with fresh Agents, and `implement` still has none.
 
+## What a step reads of the Task's Notes
+
+The steps of `small`, `trivial`, `breakdown` and `implement` that implement, review or fix, the Page check and `describe` have [`notes: [spec, brief, decision, research, plain]`](spec.md#the-notes-a-step-is-given-adr-0084), so a report of finished work doesn't reach them. Your own Notes and Carry-over Notes always do. Triage and the steps that write a brief or a spec get every current Note.
+
 ## triage.yaml
 
 The Workflow for Triage. A read-only `/triage` Agent step returns `outcome`, `category`,
@@ -295,7 +299,7 @@ so no fix goes unreviewed. So the work is sent back at most twice.
 
 After the Repeat:
 
-- **What still blocks** after the third Pass (`polish.met` is false): `stuck-note` adds a Note with the
+- **What still blocks** after the third Pass (`polish.met` is false): `stuck-note` adds a Note of the Category `report` with the
   open findings, and the Gate **`overrule`** asks you. `wrong` rejects them, `defer` makes a Task of each,
   and both go on to the tests; `stop` ends the Run with nothing merged. You can mark single findings.
 - **A page nobody could see** (`page-check.pages` is `unseen`): the Gate **`look`** says which. Look
@@ -350,7 +354,7 @@ questions (`needs_info`). The brief starts with a `Goal`, one or two sentences o
 afterwards, and ends with `Out of scope`; where the Agent can't tell what the Task is for, it asks. The Run then stops At a Gate and asks whether to note the brief and
 implement it. Answer `no` and nothing is written: the Run is Completed. Answer `go` and a
 Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
-`needs-triage` and adds `ready-for-agent`, another adds the brief to the Task as a Note, and then the `/implement` Agent step runs with the brief
+`needs-triage` and adds `ready-for-agent`, another adds the brief to the Task as a Note of the Category `brief`, which supersedes an earlier brief, and then the `/implement` Agent step runs with the brief
 in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
 the outcome, and never pushes. Its prompt says not to run `code-review`.
 `/implement` may return
@@ -378,7 +382,7 @@ repository; it need not be Linked to GitHub. It goes the long path:
    something can't be decided, and can't escalate.
 2. The spec Gate asks whether to note the spec and plan the work. `no` writes nothing and the Run
    is Completed, with a Notification that says so (a Guard on the Gate's `answer`).
-3. On `go`, a Task step adds the spec as a Note on the Task. The spec stays a Note: it lives only
+3. On `go`, a Task step adds the spec as a Note of the Category `spec` on the Task, which supersedes an earlier spec. The spec stays a Note: it lives only
    there, in cdeck, and in the Run's `spec` output.
 4. A read-only `decompose` Agent step returns `subtasks`: a list of items, each with a `title`, a
    `body` and an optional `blocked_by`, the indexes of the earlier items. Its prompt requires each

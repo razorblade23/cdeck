@@ -136,6 +136,8 @@ steps:
   - id: post-spec
     type: task
     note: "{{ spec.spec }}"
+    category: spec
+    supersedes: true
   - id: decompose
     type: agent
     skill: breakdown-tickets
@@ -234,6 +236,7 @@ steps:
       # judges what it found and keeps the list.
       - id: plain
         type: agent
+        notes: [spec, brief, decision, research, plain]
         when: { value: polish.pass, in: [1] }
         changes_files: false
         model: sonnet
@@ -322,6 +325,7 @@ steps:
       # code-review skill and then judges what `plain` found too. From Pass 2 on it runs no skill.
       - id: review
         type: agent
+        notes: [spec, brief, decision, research, plain]
         skill: mattpocock-skills:code-review
         changes_files: false
         model: opus
@@ -486,6 +490,7 @@ steps:
       # see the head of this file.
       - id: page-check
         type: agent
+        notes: [spec, brief, decision, research, plain]
         when: { value: review.page_check, in: [needed] }
         changes_files: false
         model: sonnet
@@ -582,6 +587,7 @@ steps:
       # No Gate before it: your "go" at plan-gate approved Agents changing files.
       - id: fix
         type: agent
+        notes: [spec, brief, decision, research, plain]
         changes_files: true
         grants: [python, node, tests]
         limits: { minutes: 60, usd: 10 }
@@ -649,6 +655,7 @@ steps:
     type: task
     when: { value: polish.met, in: [false] }
     note: "{{ review.note }}\n\n{{ review.findings }}\n\n{{ page-check.findings }}"
+    category: report
   - id: overrule
     type: gate
     when: { value: polish.met, in: [false] }
@@ -675,6 +682,7 @@ steps:
   # behaviour. The tests and Verify commands are what guard it.
   - id: tidy
     type: agent
+    notes: [spec, brief, decision, research, plain]
     when: { value: review.tidy_ups, in: [some] }
     model: sonnet
     grants: [python, node, tests]
@@ -755,6 +763,7 @@ steps:
   # description holds the summaries of the steps that changed files.
   - id: describe
     type: agent
+    notes: [spec, brief, decision, research, plain]
     skill: mattpocock-skills:pr
     model: haiku
     keep_model: true

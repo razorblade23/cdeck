@@ -65,7 +65,15 @@ export type StepContent =
       branches: Branch[]
     }
   | { kind: 'issue'; comment: string | null }
-  | { kind: 'task'; add: string[]; remove: string[]; note: string | null }
+  | {
+      kind: 'task'
+      add: string[]
+      remove: string[]
+      note: string | null
+      category: string | null
+      /** `supersedes:` as written, or null where the file says nothing. */
+      supersedes: string | null
+    }
   | { kind: 'notify'; message: string | null }
   | {
       kind: 'gate'
@@ -411,6 +419,8 @@ function readSteps(document: Document): StepList {
           add: many('add'),
           remove: many('remove'),
           note: one('note'),
+          category: one('category'),
+          supersedes: one('supersedes'),
         }
       case 'notify':
         return { kind, message: one('message') }

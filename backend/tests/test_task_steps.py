@@ -100,6 +100,100 @@ def test_a_step_carried_out_again_adds_no_second_note_and_keeps_a_labels_author(
     assert origins == {"triaged": "agent", "ready-for-agent": "cdeck"}
 
 
+SPEC = HEAD + (
+    "  - id: record\n    type: task\n    note: 'The new spec.'\n"
+    "    category: spec\n    supersedes: true\n"
+)
+
+
+def add_note(client: TestClient, task_id: int, text: str, category: str, author: str) -> int:
+    response = client.post(
+        f"/api/tasks/{task_id}/notes",
+        json={"text": text, "category": category},
+        headers=AGENT if author == "agent" else {},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def by_text(client: TestClient, task_id: int) -> dict[str, dict]:
+    return {n["text"]: n for n in notes_of(client, task_id)}
+
+
+def marked(note: dict) -> tuple[int, str] | None:
+    mark = note["superseded"]
+    return None if mark is None else (mark["note_id"], mark["marked_by"])
+
+
+def run_again(client: TestClient, run_id: int) -> dict:
+    """As after a restart that caught the step once it had written: it is Running again."""
+    with Session(client.app.state.engine) as db:
+        step = db.exec(select(Step).where(Step.run_id == run_id)).one()
+        step.state, step.finished_at = "running", None
+        db.get(Run, run_id).state = "running"
+        db.commit()
+    return finished(client, run_id)
+
+
+def test_a_superseding_note_marks_the_earlier_ones_of_its_category_that_are_not_yours(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    task = local_task(client, tmp_path)
+    add_note(client, task["id"], "agent spec", "spec", "agent")
+    add_note(client, task["id"], "your spec", "spec", "user")
+    add_note(client, task["id"], "agent brief", "brief", "agent")
+    write_workflow(workflows, "spec", SPEC)
+    first = finished(client, dispatched(client, task["id"], "spec")["id"])
+    assert first["state"] == "completed"
+    second = finished(client, dispatched(client, task["id"], "spec")["id"])
+    assert second["state"] == "completed"
+
+    notes = notes_of(client, task["id"])
+    *_, older, newer = notes
+    assert [older["run_id"], newer["run_id"]] == [first["id"], second["id"]]
+    assert (newer["author"], newer["category"], marked(newer)) == ("cdeck", "spec", None)
+    # cdeck's earlier one goes with the next; the Agent's went with the first and keeps that mark.
+    assert marked(older) == (newer["id"], "cdeck")
+    assert marked(by_text(client, task["id"])["agent spec"]) == (older["id"], "cdeck")
+    assert marked(by_text(client, task["id"])["your spec"]) is None
+    assert marked(by_text(client, task["id"])["agent brief"]) is None
+
+
+def test_a_superseding_step_carried_out_again_neither_adds_nor_marks_twice(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    task = local_task(client, tmp_path)
+    add_note(client, task["id"], "agent spec", "spec", "agent")
+    write_workflow(workflows, "spec", SPEC)
+    run = finished(client, dispatched(client, task["id"], "spec")["id"])
+    # A spec written since: carrying the step out again marks nothing, this one included.
+    add_note(client, task["id"], "a later spec", "spec", "agent")
+    before = notes_of(client, task["id"])
+
+    assert run_again(client, run["id"])["state"] == "completed"
+
+    assert notes_of(client, task["id"]) == before
+
+
+def test_a_note_without_supersedes_marks_nothing_and_without_category_is_plain(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    task = local_task(client, tmp_path)
+    add_note(client, task["id"], "agent report", "report", "agent")
+    write_workflow(
+        workflows,
+        "flow",
+        HEAD + "  - id: record\n    type: task\n    note: 'A report.'\n    category: report\n"
+        "    supersedes: false\n  - id: plain\n    type: task\n    note: 'Plain.'\n",
+    )
+
+    assert finished(client, dispatched(client, task["id"], "flow")["id"])["state"] == "completed"
+
+    notes = by_text(client, task["id"])
+    assert (notes["A report."]["category"], notes["Plain."]["category"]) == ("report", None)
+    assert marked(notes["agent report"]) is None
+
+
 @pytest.mark.parametrize(
     ("fields", "complaint"),
     [
@@ -108,6 +202,12 @@ def test_a_step_carried_out_again_adds_no_second_note_and_keeps_a_labels_author(
         ("note: ''", "note"),
         ("add: ['{{ task.title }}']", "literal"),
         ("add: [x]\n    extra: 1", "extra"),
+        ("note: x\n    category: memo", "'memo' is not one of"),
+        ("note: x\n    category: continuation", "'continuation' is not one of"),
+        ("note: x\n    category: carry-over", "'carry-over' is not one of"),
+        ("note: x\n    category: plain", "'plain' is not one of"),
+        ("note: x\n    supersedes: true", "'category' is a required property"),
+        ("add: [x]\n    category: spec", "'note' is a dependency of 'category'"),
     ],
 )
 def test_a_task_step_with_wrong_fields_is_refused_with_the_reason(
@@ -180,8 +280,8 @@ def test_cdecks_note_is_named_as_cdecks_in_show_export_and_a_later_runs_task_tex
     [call] = stand_in_claude.calls(claude)
 
     assert "cdeck, " in shown and "Looked at Fix it." in shown
-    assert "### cdeck, " in exported
-    assert "Note by cdeck:\nLooked at Fix it." in call["stdin"]
+    assert ", cdeck, " in exported
+    assert "Note 1 by cdeck:\nLooked at Fix it." in call["stdin"]
 
 
 def long_note_workflow(length: int) -> str:

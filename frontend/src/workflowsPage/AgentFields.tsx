@@ -48,6 +48,7 @@ import type { Path } from '../workflows/yamlEdit'
 import { ChoicesField } from './ChoiceFields'
 import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
 import { KeepModelField } from './KeepModelField'
+import { NotesField } from './NotesSettings'
 import type { Props } from './StepFields'
 import { useControl, useFieldEdits, useNameField } from './useFieldEdits'
 
@@ -92,6 +93,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
         multiline
       />
       <ChangesFiles {...part} />
+      <NotesField source={source} path={path} />
       <Grants {...part} />
       <McpServers {...part} />
       <Output {...part} />
