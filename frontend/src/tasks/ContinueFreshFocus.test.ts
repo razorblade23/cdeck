@@ -161,8 +161,8 @@ const underWay = (state: State, can_cancel: boolean): ContinueFreshRead => ({
 /**
  * The panel's Continue fresh for a Session that is at `continueFresh`. `presses` are the requests
  * its buttons made, each to be answered, `goesOnTo` has the server say something else of the
- * Session, or with null that it has none, and `goesUnreadable` has it fail to list the Sessions until
- * then.
+ * Session, or with null that it has none, and `goesUnreadable` has it fail to list the Sessions
+ * until then.
  */
 async function openPanel(t: TestContext, continueFresh: ContinueFreshRead | null) {
   const presses: { method: string; answer: (response: Response) => void }[] = []
