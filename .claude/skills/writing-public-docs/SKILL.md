@@ -64,7 +64,10 @@ Leave out what has nothing to say: a Step that is over at once needs no part abo
 
 ## Before you finish
 
-Read the page from the top as someone who has never seen cdeck. Then:
+If the skill [`humanizer`](https://github.com/blader/humanizer) is installed (`~/.claude/skills/humanizer/SKILL.md`), apply it to the passages you changed, or to the whole page if it is new.
+It may add facts of its own: don't let it. Where it disagrees with this skill or the Glossary, they win.
+
+Then read the page from the top as someone who has never seen cdeck. Then:
 
 - Could a sentence stand on any other product's site? Make it about cdeck, or cut it.
 - Is every claim checked?
