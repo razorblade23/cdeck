@@ -157,11 +157,18 @@ const underWay = (state: State, can_cancel: boolean): ContinueFreshRead => ({
   progress: { state, reason: null, note_id: null, can_cancel },
 })
 
-test('the keyboard focus stays on a button from the press of Continue fresh to its end', async (t) => {
-  let continueFresh: ContinueFreshRead = { available: true, refusal: null, progress: null }
-  const presses: ((response: Response) => void)[] = []
-  t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
-    if (init.method === 'POST') return new Promise<Response>((resolve) => presses.push(resolve))
+/**
+ * The panel's Continue fresh for a Session that is at `continueFresh`. `presses` are the requests
+ * its buttons made, each to be answered, and `goesOnTo` has the server say something else of the
+ * Session.
+ */
+async function openPanel(t: TestContext, continueFresh: ContinueFreshRead) {
+  const presses: { method: string; answer: (response: Response) => void }[] = []
+  t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    if (method !== 'GET') {
+      return new Promise<Response>((answer) => presses.push({ method, answer }))
+    }
     if (url === '/api/sessions') {
       return Promise.resolve(
         Response.json([{ task_id: 1, usage: null, continue_fresh: continueFresh }]),
@@ -188,16 +195,33 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   )
   await settle()
 
+  return {
+    container,
+    presses,
+    /** What the server says from the next request on. */
+    serverSays: (next: ContinueFreshRead) => {
+      continueFresh = next
+    },
+    goesOnTo: async (next: ContinueFreshRead) => {
+      continueFresh = next
+      await act(() => client.invalidateQueries())
+      await settle()
+    },
+  }
+}
+
+test('the keyboard focus stays on a button from the press of Continue fresh to its end', async (t) => {
+  const { container, presses, serverSays, goesOnTo } = await openPanel(t, {
+    available: true,
+    refusal: null,
+    progress: null,
+  })
+
   const focusIsOn: Record<string, string> = {}
   const markedDisabled: Record<string, string | undefined> = {}
   const look = (when: string) => {
     focusIsOn[when] = page.activeElement.nodeName
     markedDisabled[when] = button.attributes['aria-disabled']
-  }
-  const goesOnTo = async (next: ContinueFreshRead) => {
-    continueFresh = next
-    await act(() => client.invalidateQueries())
-    await settle()
   }
 
   const button = container.find((node) => node.nodeName === 'BUTTON')!
@@ -211,8 +235,8 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   if (page.activeElement.textContent !== 'Cancel') await pressEnter()
   if (page.activeElement.textContent !== 'Cancel') await pressEnter()
 
-  continueFresh = underWay('writing_handoff', true)
-  presses[0](new Response(null, { status: 204 }))
+  serverSays(underWay('writing_handoff', true))
+  presses[0].answer(new Response(null, { status: 204 }))
   await settle()
   assert.ok(container.find((node) => node.textContent === 'Writing the handoff…'))
   look('while the handoff is written')
@@ -250,47 +274,16 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
 
 /** The panel of a Task whose handoff is being written, with the keyboard focus on Cancel. */
 async function shownOnCancel(t: TestContext) {
-  let continueFresh = underWay('writing_handoff', true)
-  const cancels: ((response: Response) => void)[] = []
-  t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
-    if (init.method === 'DELETE') return new Promise<Response>((resolve) => cancels.push(resolve))
-    if (url === '/api/sessions') {
-      return Promise.resolve(
-        Response.json([{ task_id: 1, usage: null, continue_fresh: continueFresh }]),
-      )
-    }
-    return Promise.resolve(Response.json({ shown: true, percentage: 70 }))
-  })
-
-  const container = page.body.appendChild(new Node('div'))
-  const root = createRoot(container as unknown as Element)
-  const client = new QueryClient()
-  t.after(async () => {
-    await act(async () => root.unmount())
-    client.clear()
-  })
-  await act(async () =>
-    root.render(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(module.ContinueFresh, { taskId: 1 }),
-      ),
-    ),
-  )
-  await settle()
-
+  const { container, presses, goesOnTo } = await openPanel(t, underWay('writing_handoff', true))
   const cancel = container.find((n) => n.nodeName === 'BUTTON' && n.textContent === 'Cancel')
   assert.ok(cancel, 'Cancel is offered')
   cancel.focus()
   return {
     cancel,
-    cancels,
+    presses,
     alert: () => container.find((n) => n.attributes.role === 'alert')?.textContent,
     async goesOnTo(next: ContinueFreshRead) {
-      continueFresh = next
-      await act(() => client.invalidateQueries())
-      await settle()
+      await goesOnTo(next)
       assert.ok(!container.contains(cancel), 'Cancel is gone')
     },
   }
@@ -329,11 +322,15 @@ for (const [how, next, label] of [
 test('the keyboard focus on a refused Cancel moves to Continue fresh once that ends', async (t) => {
   const shown = await shownOnCancel(t)
   await pressEnter()
-  assert.equal(shown.cancels.length, 1, 'Enter pressed Cancel')
-  shown.cancels[0](new Response(null, { status: 409 }))
+  assert.deepEqual(
+    shown.presses.map((press) => press.method),
+    ['DELETE'],
+    'Enter pressed Cancel',
+  )
+  shown.presses[0].answer(new Response(null, { status: 409 }))
   await settle()
   assert.equal(shown.alert(), 'DELETE /api/tasks/1/continue-fresh failed: 409')
-  shown.cancel.focus()
+  assert.ok(page.activeElement === shown.cancel, 'Cancel is still there, and keeps the focus')
 
   await shown.goesOnTo(cancelled)
 
@@ -344,12 +341,16 @@ test('the keyboard focus on a refused Cancel moves to Continue fresh once that e
 test('the keyboard focus moves from a pressed Cancel to Continue fresh', async (t) => {
   const shown = await shownOnCancel(t)
   await pressEnter()
-  assert.equal(shown.cancels.length, 1, 'Enter pressed Cancel')
+  assert.deepEqual(
+    shown.presses.map((press) => press.method),
+    ['DELETE'],
+    'Enter pressed Cancel',
+  )
   const whileAsked = focused()
   await pressEnter()
-  assert.equal(shown.cancels.length, 1, 'Enter does nothing while cdeck has not answered')
+  assert.equal(shown.presses.length, 1, 'Enter does nothing while cdeck has not answered')
 
-  shown.cancels[0](new Response(null, { status: 204 }))
+  shown.presses[0].answer(new Response(null, { status: 204 }))
   await shown.goesOnTo(cancelled)
 
   assert.deepEqual(
