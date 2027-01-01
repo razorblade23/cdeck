@@ -1,0 +1,487 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, createElement, type ComponentType } from 'react'
+import { runnerImport } from 'vite'
+
+// A Task's Pull request section and its Merge drawer, rendered by React on a stand-in for the
+// browser (as in ContinueFreshFocus.test.ts): what the drawer shows as it opens and as it is read
+// again, and where the press of Merge leaves the keyboard focus.
+
+type Listener = (event: object) => void
+
+class Node {
+  nodeName: string
+  nodeType: number
+  nodeValue: string | null
+  parentNode: Node | null = null
+  childNodes: Node[] = []
+  attributes: Record<string, string> = {}
+  namespaceURI = 'http://www.w3.org/1999/xhtml'
+  style = { setProperty() {} }
+  listeners: { type: string; listener: Listener; capture: boolean }[] = []
+
+  value = ''
+  constructor(name: string, type = 1, text: string | null = null) {
+    this.nodeName = name.toUpperCase()
+    this.nodeType = type
+    this.nodeValue = text
+  }
+  get options() {
+    return this.childNodes
+  }
+  get tagName() {
+    return this.nodeName
+  }
+  get ownerDocument() {
+    return page
+  }
+  get firstChild() {
+    return this.childNodes[0] ?? null
+  }
+  get textContent(): string {
+    return this.nodeValue ?? this.childNodes.map((child) => child.textContent).join('')
+  }
+  set textContent(text: string) {
+    this.childNodes = text === '' ? [] : [new Node('#text', 3, text)]
+  }
+  get disabled() {
+    return 'disabled' in this.attributes
+  }
+  addEventListener(type: string, listener: Listener, options?: boolean | { capture?: boolean }) {
+    const capture = typeof options === 'object' ? !!options.capture : !!options
+    this.listeners.push({ type, listener, capture })
+  }
+  removeEventListener(type: string, listener: Listener) {
+    this.listeners = this.listeners.filter((l) => l.type !== type || l.listener !== listener)
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes[name] = String(value)
+  }
+  removeAttribute(name: string) {
+    delete this.attributes[name]
+  }
+  appendChild(child: Node) {
+    return this.insertBefore(child, null)
+  }
+  insertBefore(child: Node, before: Node | null) {
+    child.parentNode?.removeChild(child)
+    const at = before ? this.childNodes.indexOf(before) : this.childNodes.length
+    this.childNodes.splice(at, 0, child)
+    child.parentNode = this
+    return child
+  }
+  removeChild(child: Node) {
+    if (child.contains(page.activeElement)) page.activeElement = page.body
+    this.childNodes.splice(this.childNodes.indexOf(child), 1)
+    child.parentNode = null
+    return child
+  }
+  contains(node: Node | null) {
+    for (let at = node; at; at = at.parentNode) if (at === this) return true
+    return false
+  }
+  focus() {
+    if (!this.disabled) page.activeElement = this
+  }
+  find(wanted: (node: Node) => boolean): Node | undefined {
+    if (wanted(this)) return this
+    for (const child of this.childNodes) {
+      const found = child.find(wanted)
+      if (found) return found
+    }
+  }
+}
+
+class Page extends Node {
+  documentElement = new Node('html')
+  body = this.documentElement.appendChild(new Node('body'))
+  activeElement = this.body
+  get defaultView() {
+    return globalThis
+  }
+  createElement(name: string) {
+    return new Node(name)
+  }
+  createElementNS(_namespace: string, name: string) {
+    return new Node(name)
+  }
+  createTextNode(text: string) {
+    return new Node('#text', 3, text)
+  }
+}
+
+const page: Page = new Page('#document', 9)
+Object.assign(globalThis, {
+  window: Object.assign(globalThis, { HTMLIFrameElement: class {} }),
+  document: page,
+  IS_REACT_ACT_ENVIRONMENT: true,
+})
+
+/** Types into a field: its value changes, and React's `onChange` for it is told. */
+async function type(field: Node, value: string) {
+  field.value = value
+  // React keeps an element's props on it, under a name it makes up.
+  const key = Object.keys(field).find((name) => name.startsWith('__reactProps'))!
+  const props = (field as unknown as Record<string, { onChange: (e: object) => void }>)[key]
+  await act(async () => props.onChange({ target: field }))
+  await settle()
+}
+
+async function tellAll(target: Node, name: string) {
+  const event = { type: name, target, bubbles: true, preventDefault() {}, stopPropagation() {} }
+  const path: Node[] = []
+  for (let at: Node | null = target; at; at = at.parentNode) path.push(at)
+  const tell = (node: Node, capture: boolean) => {
+    for (const l of node.listeners) {
+      if (l.type === event.type && l.capture === capture) l.listener.call(node, event)
+    }
+  }
+  await act(async () => {
+    for (const node of path.toReversed()) tell(node, true)
+    for (const node of path) tell(node, false)
+  })
+  await settle()
+}
+
+/** Lets answers arrive and React draw them; then the browser takes the focus off what is disabled. */
+async function settle() {
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)))
+  if (page.activeElement.disabled) page.activeElement = page.body
+}
+
+/** Enter on what has the focus, which a browser makes a click of unless it is disabled. */
+async function press(target: Node) {
+  target.focus()
+  if (!target.disabled) await tellAll(target, 'click')
+}
+
+Object.assign(globalThis, {
+  history: { state: null, pushState() {}, replaceState() {}, back() {}, go() {} },
+  location: { pathname: '/', search: '', hash: '' },
+  addEventListener() {},
+  removeEventListener() {},
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+})
+
+const streams: FakeStream[] = []
+class FakeStream {
+  static CLOSED = 2
+  readyState = 1
+  onopen: (() => void) | null = null
+  onmessage: (() => void) | null = null
+  onerror: (() => void) | null = null
+  constructor() {
+    streams.push(this)
+  }
+  close() {}
+}
+Object.assign(globalThis, { EventSource: FakeStream })
+
+const load = async <T>(path: string) =>
+  (
+    await runnerImport<T>(fileURLToPath(new URL(path, import.meta.url)), {
+      configFile: false,
+      logLevel: 'error',
+    })
+  ).module
+const { section, live } = await (async () => {
+  const section = await load<{
+    PullRequestSection: ComponentType<{
+      taskId: number
+      hasBranch: boolean
+      unfinishedRun: boolean
+    }>
+  }>('./PullRequestSection.tsx')
+  const live = await load<{ useLiveUpdates: () => void }>('../api/useLiveUpdates.ts')
+  return { section, live }
+})()
+// Only now, as it looks for a window when it loads.
+const { createRoot } = await import('react-dom/client')
+
+const assessment = (changes: Record<string, unknown> = {}) => ({
+  available: true,
+  title: 'The title',
+  body: 'The body',
+  head: 'abc',
+  pull_request_url: null,
+  pull_request_draft: null,
+  merged_url: null,
+  checks: null,
+  checks_unread: false,
+  methods: ['merge'],
+  default_method: 'merge',
+  findings: [],
+  refusal: null,
+  local: false,
+  target_branch: null,
+  pushes: false,
+  remote_host: null,
+  resolve: null,
+  resolution_tested: null,
+  readiness: null,
+  ...changes,
+})
+
+const progress = (changes: Record<string, unknown> = {}) => ({
+  state: 'none',
+  seconds: 0,
+  mode: null,
+  draft: false,
+  target_branch: null,
+  pushes: false,
+  reason: null,
+  message: null,
+  result: null,
+  ...changes,
+})
+
+/** A Task's section with its server, whose answers the test sets. */
+async function open(t: TestContext) {
+  const server = {
+    assessment: () => Promise.resolve(Response.json(assessment())),
+    progress: progress(),
+    branch: true,
+    merge: () => Promise.resolve(Response.json(progress({ state: 'working' }), { status: 202 })),
+  }
+  const asked = { assessment: 0 }
+  const presses: Record<string, unknown>[] = []
+  t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      presses.push(JSON.parse(String(init.body)))
+      const answer = server.merge()
+      return answer
+    }
+    if (url === '/api/tasks/1/merge') {
+      asked.assessment += 1
+      return server.assessment()
+    }
+    if (url === '/api/tasks/1/merge/progress') {
+      return Promise.resolve(Response.json(server.progress))
+    }
+    return Promise.resolve(
+      Response.json({
+        available: true,
+        url: null,
+        disabled_reason: server.branch ? null : 'This Task has no Worktree branch.',
+        warning: null,
+        title: 'The title',
+        body: '',
+      }),
+    )
+  })
+
+  const container = page.body.appendChild(new Node('div'))
+  const root = createRoot(container as unknown as Element)
+  const client = new QueryClient()
+  t.after(async () => {
+    await act(async () => root.unmount())
+    client.clear()
+    page.body.removeChild(container)
+  })
+  function App() {
+    live.useLiveUpdates()
+    return createElement(section.PullRequestSection, {
+      taskId: 1,
+      hasBranch: true,
+      unfinishedRun: false,
+    })
+  }
+  await act(async () =>
+    root.render(createElement(QueryClientProvider, { client }, createElement(App))),
+  )
+  await settle()
+
+  const find = (name: string, text?: string) =>
+    container.find((n) => n.nodeName === name && (text === undefined || n.textContent === text))
+  const dialog = () => find('DIALOG')
+  return {
+    server,
+    asked,
+    presses,
+    client,
+    find,
+    dialog,
+    text: () => container.textContent,
+    merge: () => dialog()?.find((n) => n.nodeName === 'BUTTON' && /^Merg/.test(n.textContent)),
+    async openDrawer() {
+      await press(find('BUTTON', 'Merge')!)
+      assert.ok(dialog(), 'the drawer is open')
+    },
+    async told(next: ReturnType<typeof progress>) {
+      server.progress = next
+      await act(async () => streams.at(-1)!.onmessage!())
+      await settle()
+    },
+    async rereadQuietly() {
+      // Not awaited: the read may be held.
+      await act(async () => void client.invalidateQueries({ queryKey: ['merge-assessment', 1] }))
+      await settle()
+    },
+  }
+}
+
+const disabled = (button: Node) => button.disabled || button.attributes['aria-disabled'] === 'true'
+
+const held = () => {
+  let answer = (_response: Response) => {}
+  const response = new Promise<Response>((resolve) => (answer = resolve))
+  return { response: () => response, answer: (r: Response) => answer(r) }
+}
+
+test('with a read at most a minute old the drawer opens complete, with Merge enabled', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  const shown = await open(t)
+  assert.equal(shown.asked.assessment, 1, 'read ahead')
+  t.mock.timers.tick(59_000)
+  shown.server.assessment = held().response
+
+  await shown.openDrawer()
+
+  assert.equal(shown.asked.assessment, 1)
+  assert.equal(disabled(shown.merge()!), false)
+})
+
+test('an older read is shown, and Merge waits for it to be read again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  const shown = await open(t)
+  t.mock.timers.tick(61_000)
+  const again = held()
+  shown.server.assessment = again.response
+
+  await shown.openDrawer()
+
+  assert.ok(shown.find('INPUT'), 'shown')
+  assert.equal(disabled(shown.merge()!), true)
+  await press(shown.merge()!)
+  assert.equal(shown.presses.length, 0)
+
+  again.answer(Response.json(assessment({ head: 'def' })))
+  await settle()
+
+  assert.equal(disabled(shown.merge()!), false)
+  assert.match(shown.text(), /The branch has changed since you opened this/)
+})
+
+test('with nothing read yet there is no Merge, only the loading line', async (t) => {
+  t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
+  const shown = await open(t)
+  shown.server.assessment = held().response
+
+  await shown.openDrawer()
+
+  assert.match(shown.text(), /Looking at the branch and asking GitHub…/)
+  assert.equal(shown.merge(), undefined)
+})
+
+test('a live update does not read the assessment again', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+
+  await act(async () => streams.at(-1)!.onmessage!())
+  await settle()
+
+  assert.equal(shown.asked.assessment, 1)
+})
+
+test('a quiet re-read leaves the button, the focus and what was typed alone', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+  await type(shown.find('INPUT')!, 'My own title')
+  const merge = shown.merge()!
+  merge.focus()
+  const again = held()
+  shown.server.assessment = again.response
+
+  await shown.rereadQuietly()
+
+  assert.equal(disabled(merge), false)
+  assert.ok(page.activeElement === merge)
+  assert.doesNotMatch(shown.text(), /Looking at the branch again/)
+  again.answer(Response.json(assessment({ title: 'Another', head: 'def' })))
+  await settle()
+  assert.equal(shown.find('INPUT')!.value, 'My own title')
+  assert.ok(page.activeElement === merge)
+  assert.match(shown.text(), /The branch has changed since you opened this/)
+})
+
+test('a quiet re-read that fails keeps what is shown, and says so', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+  shown.server.assessment = () => Promise.resolve(new Response(null, { status: 502 }))
+
+  await shown.rereadQuietly()
+
+  assert.ok(shown.find('INPUT'))
+  assert.match(shown.text(), /couldn't be refreshed/)
+  assert.equal(disabled(shown.merge()!), false)
+})
+
+test('a refusal that makes the read stale makes Merge wait for the re-read', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+  shown.server.merge = () =>
+    Promise.resolve(
+      Response.json({ reason: 'branch_moved', message: 'It moved.' }, { status: 409 }),
+    )
+  shown.server.assessment = held().response
+
+  await press(shown.merge()!)
+
+  assert.match(shown.text(), /It moved\./)
+  assert.equal(disabled(shown.merge()!), true)
+})
+
+test('a press closes the drawer, and the section tells how the merge goes', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+  shown.server.progress = progress({ state: 'working', mode: 'merge-new' })
+
+  await press(shown.merge()!)
+
+  assert.equal(shown.dialog(), undefined)
+  assert.deepEqual(shown.presses[0].expected_head, 'abc')
+  const button = shown.find('BUTTON', 'Merging…')!
+  assert.equal(disabled(button), true)
+  assert.match(shown.text(), /Pushing the branch, opening the Pull request/)
+  assert.equal(page.activeElement.attributes.role, 'status', 'the focus is on the line')
+  const line = page.activeElement
+
+  await shown.told(progress({ state: 'failed', message: 'GitHub said no.' }))
+
+  assert.match(shown.text(), /GitHub said no\./)
+  assert.equal(disabled(shown.find('BUTTON', 'Merge')!), false)
+  assert.ok(page.activeElement === line)
+
+  shown.server.branch = false
+  await shown.told(
+    progress({
+      state: 'merged',
+      result: {
+        url: null,
+        head: 'abc',
+        method: 'merge',
+        merge_commit: 'fed',
+        target_branch: 'trunk',
+        pushed: false,
+        finished: true,
+        note: null,
+      },
+    }),
+  )
+
+  assert.match(shown.text(), /The branch is merged into trunk\./)
+  assert.match(shown.text(), /The Task is done\./)
+  assert.ok(page.activeElement === line)
+})
+
+test('after a reload the section shows a merge still working', async (t) => {
+  t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
+  const shown = await open(t)
+
+  await shown.told(progress({ state: 'working', mode: 'finish' }))
+
+  assert.equal(disabled(shown.find('BUTTON', 'Finishing…')!), true)
+  assert.match(shown.text(), /Finishing the Task…/)
+})

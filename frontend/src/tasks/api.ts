@@ -7,13 +7,22 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
 import { deleteTaskPath, type DeleteConfirmations } from './deleteTask'
 import type { Models } from './modelChoices'
 import type { CategoryOrPlain } from './noteCategory'
-import type { MergeAssessment, MergeResult, PullRequestState, ResolveStarted } from './pullRequest'
+import {
+  FRESH_MS,
+  KEPT_MS,
+  MERGE_ASSESSMENT_KEY,
+  type MergeAssessment,
+  type MergeBody,
+  type MergeProgress,
+  type PullRequestState,
+  type ResolveStarted,
+} from './pullRequest'
 import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
 import { uploadFile } from '../uploads/uploadFile'
@@ -421,35 +430,52 @@ export function useOpenPullRequest(taskId: number) {
   })
 }
 
+const mergeAssessmentQuery = (taskId: number) => ({
+  queryKey: [MERGE_ASSESSMENT_KEY, taskId],
+  queryFn: () => apiGet<MergeAssessment>(`/tasks/${taskId}/merge`),
+  staleTime: FRESH_MS,
+  gcTime: KEPT_MS,
+  retry: false,
+})
+
 /**
- * What the Merge dialog shows, read when it opens and read again on demand. It writes nothing.
- * Never kept: a branch moves, and what was read before is not what the Merge would do.
+ * What the Merge dialog shows. It writes nothing. The dialog reads it again as it opens if it is
+ * more than a minute old, and then at the slow poll, never at a live update.
  */
 export function useMergeAssessment(taskId: number) {
+  return useQuery({ ...mergeAssessmentQuery(taskId), refetchOnWindowFocus: false })
+}
+
+/** Read the assessment before the dialog is opened, while `wanted`, and keep it a few minutes. */
+export function useReadMergeAhead(taskId: number, wanted: boolean) {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    if (wanted) void queryClient.prefetchQuery(mergeAssessmentQuery(taskId))
+  }, [queryClient, taskId, wanted])
+}
+
+const mergeProgressKey = (taskId: number) => ['merge-progress', taskId]
+
+/** How the latest merge of the Task is going, as the server remembers it. */
+export function useMergeProgress(taskId: number) {
   return useQuery({
-    queryKey: ['merge-assessment', taskId],
-    queryFn: () => apiGet<MergeAssessment>(`/tasks/${taskId}/merge`),
+    queryKey: mergeProgressKey(taskId),
+    queryFn: () => apiGet<MergeProgress>(`/tasks/${taskId}/merge/progress`),
     staleTime: 0,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
   })
 }
 
-/** What a press of Merge sends. */
-export type MergeBody = {
-  title: string
-  body: string
-  method?: string
-  expected_head: string
-}
-
-/** Merge the Task's Pull request. Afterwards every query is read again: the Task, its Run and the boards moved. */
+/** Start merging the Task's Pull request. It answers at once, with the merge still working. */
 export function useMergeTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: MergeBody) => apiPost<MergeResult>(`/tasks/${taskId}/merge`, body),
-    onSuccess: () => queryClient.invalidateQueries(),
+    mutationFn: (body: MergeBody) => apiPost<MergeProgress>(`/tasks/${taskId}/merge`, body),
+    onSuccess: (progress) => {
+      queryClient.setQueryData(mergeProgressKey(taskId), progress)
+      // Not awaited: the dialog closes on the answer. The progress is read again, as the merge
+      // may have ended meanwhile.
+      void queryClient.invalidateQueries({ queryKey: mergeProgressKey(taskId) })
+    },
   })
 }
 
