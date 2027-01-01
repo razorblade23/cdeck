@@ -368,3 +368,18 @@ test('the end of Continue fresh takes no focus that was not on Cancel', async (t
 
   assert.equal(page.activeElement, elsewhere)
 })
+
+test('the keyboard focus moves from Cancel only once, not again as the panel is redrawn', async (t) => {
+  const shown = await shownOnCancel(t)
+  await shown.goesOnTo(underWay('clearing', false))
+  const button = page.activeElement
+  assert.equal(focused(), 'BUTTON Clearing the conversation…')
+  const elsewhere = page.body.appendChild(new Node('input'))
+  t.after(() => page.body.removeChild(elsewhere))
+  elsewhere.focus()
+
+  await shown.goesOnTo(cancelled)
+
+  assert.equal(button.textContent, 'Continue fresh', 'the panel was redrawn')
+  assert.ok(page.activeElement === elsewhere)
+})
