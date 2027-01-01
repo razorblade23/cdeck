@@ -64,6 +64,18 @@ export function keptTextQueries<T extends Reading>({
   }
 }
 
+/**
+ * Whether reading GitHub again, as by Refresh Comments, is the check once more: while what is shown
+ * is kept text. Reading the sheet would answer with that text again, and check nothing.
+ */
+export function readsAgainByCheck(sheet: {
+  data?: Reading
+  isPlaceholderData: boolean
+  error: Error | null
+}): boolean {
+  return sheet.data?.kept === true && !sheet.isPlaceholderData && !sheet.error
+}
+
 /** What is said under a kept text that could not be checked; null if there is nothing to say. */
 export function uncheckedLine(
   sheet: { data?: Reading; isPlaceholderData: boolean; error: Error | null },

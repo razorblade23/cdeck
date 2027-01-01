@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { intakeButtons, readState, textKey } from './intake.ts'
-import { keptTextQueries, uncheckedLine } from './keptText.ts'
+import { keptTextQueries, readsAgainByCheck, uncheckedLine } from './keptText.ts'
 
 type Sheet = { kept: boolean; approved: { title: string; body: string } }
 
@@ -170,6 +170,17 @@ test('a text read from GitHub before is read from there again, not from what is 
 
   assert.equal(page.asked[1].path, '/tasks/7/take-on?check=true')
   page.close()
+})
+
+test('reading again checks a kept text, and reads any other anew', () => {
+  const sheet = { data: sheetOf('Body.', true), isPlaceholderData: false, error: null }
+
+  assert.equal(readsAgainByCheck(sheet), true)
+  assert.equal(readsAgainByCheck({ ...sheet, data: sheetOf('Body.', false) }), false)
+  // Another Task's text standing in, a closed Issue and nothing read yet.
+  assert.equal(readsAgainByCheck({ ...sheet, isPlaceholderData: true }), false)
+  assert.equal(readsAgainByCheck({ ...sheet, error: notOpen }), false)
+  assert.equal(readsAgainByCheck({ ...sheet, data: undefined }), false)
 })
 
 test('a check answered after the Task was closed leaves no text behind for the next opening', async () => {

@@ -71,7 +71,9 @@ class KeptIssues:
         with self._lock:
             self._keys[task_id] = key
             under_way = self._shared.get(key) if shared else None
-            if under_way is None:
+            # Not one begun before what is kept was read: its answer is the older.
+            if under_way is None or not self._newest(key, under_way):
+                under_way = None
                 mine = _Read(next(self._clock))
                 if shared:
                     self._shared[key] = mine

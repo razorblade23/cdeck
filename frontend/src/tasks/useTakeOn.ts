@@ -6,7 +6,7 @@ import { useProjects } from '../projects/api'
 import { SHEET_KEY, useAllWorkflows } from '../workflows/api'
 import { useComments, useNotes, type Comments, type Task } from './api'
 import { intakeHolder, readState, sameText, textKey } from './intake'
-import { keptTextQueries, uncheckedLine } from './keptText'
+import { keptTextQueries, readsAgainByCheck, uncheckedLine } from './keptText'
 import { commentsComeWithText, commentsOfTakeOn, issueNotOpen } from './takeOnComments'
 
 export type TakeOnSheet = components['schemas']['TakeOnSheetRead']
@@ -97,9 +97,8 @@ export function useTakeOn(task: Task) {
   /** The text and the Comments once more, each from where it is read. */
   const readGitHubAgain = () => {
     if (inIntake && linked && !fromSheet) void alone.refetch()
-    // Kept text not yet checked is checked once more, and stays usable meanwhile.
-    const unverified = sheet.data?.kept && !sheet.isPlaceholderData && !sheet.error
-    void (unverified ? check.refetch() : sheet.refetch())
+    // Kept text not yet checked stays usable meanwhile.
+    void (readsAgainByCheck(sheet) ? check.refetch() : sheet.refetch())
   }
 
   const takeOn = useMutation({

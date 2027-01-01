@@ -318,6 +318,9 @@ def test_a_take_on_reads_github_for_itself_while_a_check_is_under_way(
         response = press(client, linked["id"], approved)
         carried_out()
         not_taken(client, response, linked["id"], "issue_changed")
+        # Nor is the older read waited for by a check made from now on.
+        later = Asked(client, linked["id"], check=True).answer()
+        assert later.json()["approved"]["body"] == "Do that."
     finally:
         released.set()
     assert checking.answer().json()["approved"]["body"] == "Body 2."
