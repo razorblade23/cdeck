@@ -13,7 +13,7 @@ from sqlalchemy import Engine, event, make_url
 from sqlalchemy.pool import QueuePool, StaticPool
 from sqlmodel import Session, create_engine
 
-from cdeck import stopwatch
+from cdeck import fetch_lock, stopwatch
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
@@ -40,7 +40,7 @@ def make_engine(database_url: str) -> Engine:
     secrets, such as push addresses.
 
     Every SQLite connection waits up to `BUSY_TIMEOUT_SECONDS` for the write lock, unless the URL
-    sets its own `timeout`.
+    sets its own `timeout`, and its cursors fetch rows one thread at a time (`fetch_lock`).
 
     A database in a file is kept in WAL mode with `synchronous=NORMAL` (ADR-0085), and its pool
     opens as many connections as are asked for, so that no request waits for one.
@@ -48,6 +48,8 @@ def make_engine(database_url: str) -> Engine:
     kwargs: dict = {"connect_args": {"check_same_thread": False}, "hide_parameters": True}
     url = make_url(database_url)
     sqlite = url.get_backend_name() == "sqlite"
+    if sqlite:
+        kwargs["connect_args"]["factory"] = fetch_lock.Connection
     if sqlite and "timeout" not in url.query:
         kwargs["connect_args"]["timeout"] = BUSY_TIMEOUT_SECONDS
     if database_url in ("sqlite://", "sqlite:///:memory:"):
