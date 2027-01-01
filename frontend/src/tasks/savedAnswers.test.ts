@@ -291,24 +291,131 @@ test('Done keeps to its limit, and an old Done that is edited does not come into
   assert.deepEqual(titles(page.of(ALL_DONE).done), ['Task 3', 'Task 2', 'New'])
 })
 
-test('a Swap takes the Task swapped out of Now with it', async (t) => {
-  const page = await open(t, () => api.useMoveTask(1))
+test('a save with a Swap waits for the boards, and takes nothing out of Now itself', async (t) => {
+  const page = await open(t, () => ({
+    move: api.useMoveTask(1),
+    create: api.useCreateTask(1),
+    session: api.useOpenSession(),
+  }))
+  const swap = { swap_out_task_id: 1, swap_destination: 'next' }
   const now = task(1, { column: 'now', project_name: 'One' })
-  page.shows(VIEW, board({ now: [now], later: [task(2)] }))
+  const requests = [
+    () => page.hooks().move.mutateAsync({ taskId: 2, column: 'now', position: 0, ...swap } as never),
+    () => page.hooks().create.mutateAsync({ title: 'Task 2', column: 'now', ...swap } as never),
+    () =>
+      page
+        .hooks()
+        .session.mutateAsync({ taskId: 2, projectId: 1, resume: true, ...swap } as never),
+  ]
+  page.shows(VIEW, board())
 
-  await page.saving(task(2, { column: 'now' }), () =>
+  for (const request of requests) {
+    await act(async () => {
+      page.client.setQueryData(VIEW, board({ now: [now], later: [task(2)] }))
+    })
+    page.reads.splice(0)
+    let over = false
+    await page.saving(task(2, { column: 'now' }), () => request().then(() => (over = true)))
+
+    assert.equal(over, false, 'the save is not over before the boards are read')
+    // The server drops a Swap when Now has room again, and doesn't say so.
+    assert.ok(ids(page.of(VIEW).now).includes(1))
+
+    await act(async () => {
+      page.reads.splice(0).forEach((read) => read.answer(board({ now: [task(2)] })))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    assert.equal(over, true)
+    assert.deepEqual(ids(page.of(VIEW).now), [2])
+  }
+})
+
+/** A Task under the Tasks given, the topmost first. */
+const below = (id: number, above: number[], changes: Record<string, unknown> = {}) =>
+  task(id, {
+    parent_id: above.at(-1),
+    parent_number: above.at(-1),
+    parent_title: `Task ${above.at(-1)}`,
+    ancestor_ids: above,
+    ancestor_numbers: above,
+    ancestors: above.map((one) => ({ id: one, number: one, title: `Task ${one}`, column: 'later' })),
+    ...changes,
+  })
+
+test('a Task deleted with its Child Tasks takes everything below it off every board', async (t) => {
+  const page = await open(t, () => api.useDeleteTask(1))
+  const child = below(2, [1], { column: 'now' })
+  const grandchild = below(3, [1, 2], { column: 'done' })
+  const other = task(4, { column: 'now' })
+  const done = task(1, { column: 'done' })
+  const wip = { count: 2, target: 2, cap: 3, over_target: false }
+  page.shows(VIEW, board({ now: [child, other], done: [done], done_total: 1, wip }))
+  page.shows(CHILDREN, board({ now: [child, other], done: [grandchild, done], done_total: 1, wip }))
+  page.shows(OTHER, board({ now: [child, other], wip }))
+
+  await page.saving(
+    undefined,
+    () => page.hooks().mutateAsync({ children: 'delete' } as never),
+    204,
+  )
+
+  for (const view of [VIEW, CHILDREN, OTHER]) {
+    assert.deepEqual(ids(page.of(view).now), [4])
+    assert.deepEqual(ids(page.of(view).done), [])
+    assert.equal(page.of(view).wip.count, 1)
+  }
+  assert.equal(page.of(VIEW).done_total, 0)
+  assert.equal(page.of(CHILDREN).done_total, 0)
+})
+
+test('the Child Tasks kept of a deleted Task pass to its Parent Task at once', async (t) => {
+  const page = await open(t, () => api.useDeleteTask(2))
+  const grandchild = below(3, [1, 2], { column: 'now' })
+  const listed = { id: 3, number: 3, title: 'Task 3', column: 'now', latest_run_state: 'failed' }
+  const gone = below(2, [1], { children: [listed], child_progress: { done: 0, total: 1 } })
+  page.shows(VIEW, board({ now: [grandchild, below(5, [2], { column: 'now' })] }))
+  page.shows(['board', 'task', 2], gone)
+  page.shows(
+    ['board', 'task', 1],
+    task(1, {
+      children: [{ id: 2, number: 2, title: 'Task 2', column: 'later', latest_run_state: null }],
+      child_progress: { done: 0, total: 1 },
+    }),
+  )
+
+  await page.saving(undefined, () => page.hooks().mutateAsync({ children: 'keep' } as never), 204)
+
+  const [under, free] = page.of(VIEW).now
+  assert.deepEqual(
+    [under.parent_id, under.parent_number, under.parent_title, under.ancestor_ids],
+    [1, 1, 'Task 1', [1]],
+  )
+  assert.deepEqual([free.parent_id, free.parent_title, free.ancestors], [null, null, []])
+  assert.deepEqual(page.of<Card>(['board', 'task', 1]).children, [listed])
+})
+
+test('the Child Tasks finished as wontfix with their Parent Task leave Now at once', async (t) => {
+  const page = await open(t, () => api.useMoveTask(1))
+  const parked = below(4, [1], { column: 'intake' })
+  page.shows(
+    VIEW,
+    board({ now: [below(2, [1], { column: 'now' })], later: [task(1)], intake: [parked] }),
+  )
+  const finished = task(1, { column: 'done', finished_at: '2027-01-02T00:00:00Z' })
+
+  await page.saving(finished, () =>
     page.hooks().mutateAsync({
-      taskId: 2,
-      column: 'now',
+      taskId: 1,
+      column: 'done',
       position: 0,
-      swap_out_task_id: 1,
-      swap_destination: 'next',
+      finish_children: 'wontfix',
     } as never),
   )
 
-  assert.deepEqual(ids(page.of(VIEW).now), [2])
-  assert.deepEqual(ids(page.of(VIEW).next), [1])
-  assert.deepEqual(ids(page.of(VIEW).later), [])
+  assert.deepEqual(ids(page.of(VIEW).now), [])
+  assert.deepEqual(ids(page.of(VIEW).done), [1])
+  // One waiting in Intake under a Task that isn't there is none of those finished.
+  assert.deepEqual(ids(page.of(VIEW).intake), [4])
 })
 
 const NOTES = ['board', 'notes', 1]
@@ -472,4 +579,51 @@ test('a changed Assessment offers no Run by the pick made before it', async (t) 
   )
 
   assert.deepEqual(page.of(picks), [{ task_id: 2 }])
+})
+
+const marked = (page: { of: <D>(key: readonly unknown[]) => D }, id: number) => [
+  page.of<Board>(VIEW).next.find((card) => card.id === id)!.has_unfinished_run,
+  page.of<Card>(['board', 'task', id]).has_unfinished_run,
+]
+
+test('a Task whose Run a request has begun or ended is marked so at once', async (t) => {
+  const workflows = await load<typeof import('../workflows/api')>('../workflows/api.ts')
+  const page = await open(t, () => ({
+    next: workflows.useBeginRunNext(1),
+    children: workflows.useBeginRunChildren(1),
+    track: workflows.useTrackRun(1),
+    dispatch: workflows.useDispatch(1),
+    cancel: workflows.useCancelRun(4),
+  }))
+  const run = (state: string, task_id = 1) => ({ id: 4, task_id, state, follow_on: null })
+  const fresh = (id: number) => task(id, { column: 'next', has_unfinished_run: false })
+  const reset = () =>
+    act(async () => {
+      page.client.setQueryData(VIEW, board({ next: [fresh(1), fresh(2)] }))
+      page.client.setQueryData(['board', 'task', 1], fresh(1))
+      page.client.setQueryData(['board', 'task', 2], fresh(2))
+    })
+  page.shows(VIEW, board())
+  page.shows(['board', 'task', 1], fresh(1))
+  page.shows(['board', 'task', 2], fresh(2))
+
+  await reset()
+  const begun = { runs: [run('queued', 1), run('running', 2)], failed: null }
+  assert.ok(
+    await page.saving(begun, () => page.hooks().next.mutateAsync({ taskIds: [1, 2], digest: '' })),
+  )
+  assert.deepEqual([...marked(page, 1), ...marked(page, 2)], [true, true, true, true])
+
+  for (const request of [
+    () => page.hooks().children.mutateAsync({} as never),
+    () => page.hooks().track.mutateAsync({ approved: null }),
+    () => page.hooks().dispatch.mutateAsync({ workflowId: 'w', approved: null }),
+  ]) {
+    await reset()
+    assert.ok(await page.saving(run('queued'), request as () => Promise<unknown>))
+    assert.deepEqual([...marked(page, 1), ...marked(page, 2)], [true, true, false, false])
+  }
+
+  assert.ok(await page.saving(run('cancelled'), () => page.hooks().cancel.mutateAsync()))
+  assert.deepEqual(marked(page, 1), [false, false])
 })

@@ -30,7 +30,7 @@ import {
   saveNote,
   saveSyncStatus,
   saveTask,
-  type SwapMade,
+  type Sent,
   writeSaved,
 } from './savedAnswers'
 import { requestTarget } from './sessionRequest'
@@ -548,7 +548,7 @@ function useTaskSave() {
   const queryClient = useQueryClient()
   return {
     onSuccess: (task: Task, sent?: unknown) =>
-      saveTask(queryClient, task, typeof sent === 'object' ? (sent as SwapMade) : undefined),
+      saveTask(queryClient, task, typeof sent === 'object' ? (sent as Sent) : undefined),
     onError: () => rereadBoards(queryClient),
   }
 }
@@ -564,7 +564,7 @@ export function useDeleteTask(taskId: number) {
   return useMutation({
     mutationFn: (confirmations: DeleteConfirmations) =>
       apiDelete(deleteTaskPath(taskId, confirmations)),
-    onSuccess: () => forgetTask(queryClient, taskId),
+    onSuccess: (_, { children }) => forgetTask(queryClient, taskId, children === 'delete'),
     // So the board shows a Session it didn't know of and the next try warns.
     onError: () => rereadBoards(queryClient),
   })
@@ -633,7 +633,7 @@ export function useStopSession() {
  * live Sessions, so a success waits for the reread, or the button would offer the same press again.
  * A refusal doesn't, so its reason shows at once.
  */
-function useRefetchBoardsWhenSettled() {
+function useRefetchBoardsForContinueFresh() {
   const queryClient = useQueryClient()
   return (_data: unknown, error: Error | null) => {
     const refetch = queryClient.invalidateQueries({ queryKey: allBoards })
@@ -643,7 +643,7 @@ function useRefetchBoardsWhenSettled() {
 
 /** Press Continue fresh on the Task's live Session. How it goes is in the list of live Sessions. */
 export function useContinueFresh(taskId: number) {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const refetchBoards = useRefetchBoardsForContinueFresh()
   return useMutation({
     mutationFn: () => apiPost<void>(`/tasks/${taskId}/continue-fresh`, undefined),
     onSettled: refetchBoards,
@@ -652,7 +652,7 @@ export function useContinueFresh(taskId: number) {
 
 /** Send the newest Continuation Note to the conversation that was cleared for it. */
 export function useSendContinuationNote(taskId: number) {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const refetchBoards = useRefetchBoardsForContinueFresh()
   return useMutation({
     mutationFn: () => apiPost<void>(`/tasks/${taskId}/continue-fresh/send-note`, undefined),
     onSettled: refetchBoards,
@@ -661,7 +661,7 @@ export function useSendContinuationNote(taskId: number) {
 
 /** Stop waiting for the handoff. The Agent isn't interrupted. */
 export function useCancelContinueFresh(taskId: number) {
-  const refetchBoards = useRefetchBoardsWhenSettled()
+  const refetchBoards = useRefetchBoardsForContinueFresh()
   return useMutation({
     mutationFn: () => apiDelete(`/tasks/${taskId}/continue-fresh`),
     onSettled: refetchBoards,

@@ -3,11 +3,22 @@
  * is read again behind it: a save is over when its request is answered. Reads under way are
  * cancelled first, as they began before the save and would put the old state back. What the answer
  * doesn't tell (blockers' marks, counts of other things, what a Run did) is left to the reread.
+ *
+ * The counts and the order written here follow the server's rules on purpose, so that a save shows
+ * at once; the reread corrects them where the two differ. The rules are those of:
+ * - `read_board`, `_done_cards`, `_done_tasks`, `_column_tasks`, `_has_card_outside_now` and
+ *   `_wip_target` in `board/tasks.py`, for which Cards a board has, in what order, and its counts;
+ * - `TaskTree.counted_children` and `TaskTree.progress`, for a Parent Task's Child Tasks;
+ * - `_release_children` and `settle_children`, for the Child Tasks of a Task deleted or finished;
+ * - `unfinished_task_ids` in `workflows/occupancy.py`, for `has_unfinished_run`;
+ * - `list_inbox`, for the Inbox listing Ideas newest first.
  */
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import type { Idea, PromoteResult } from '../ideas/api'
+import type { Run } from '../workflows/api'
 import type { Board, CardTask, LiveSession, Note, SyncStatus, Task } from './api'
 // The `.ts` extension lets node's test runner load this file.
+import { isUnfinished } from '../workflows/runStates.ts'
 import { hasCard } from './labelFilter.ts'
 
 const BOARDS = ['board']
@@ -16,16 +27,24 @@ type Column = (typeof COLUMNS)[number]
 type Lists = Record<Column, CardTask[]>
 type View = { allDone: boolean; withChildren?: boolean }
 
-/** Writes with `write` once the reads under `cancel` are dropped, then has `reread` read anew. */
+/**
+ * Writes with `write` once the reads under `cancel` are dropped, then has `reread` read anew.
+ * With `wait` the save is not over until they are read.
+ */
 export async function writeSaved(
   client: QueryClient,
   write: () => void,
-  { cancel = [BOARDS], reread = [BOARDS] }: { cancel?: QueryKey[]; reread?: QueryKey[] } = {},
+  {
+    cancel = [BOARDS],
+    reread = [BOARDS],
+    wait = false,
+  }: { cancel?: QueryKey[]; reread?: QueryKey[]; wait?: boolean } = {},
 ) {
   await Promise.all(cancel.map((queryKey) => client.cancelQueries({ queryKey })))
   write()
-  // Not waited for: the save is over.
-  for (const queryKey of reread) void client.invalidateQueries({ queryKey })
+  const read = reread.map((queryKey) => client.invalidateQueries({ queryKey }))
+  // Else not waited for: the save is over.
+  if (wait) await Promise.all(read)
 }
 
 /** Reads the boards, and all that goes with them, again, without waiting for it. */
@@ -33,26 +52,51 @@ export function rereadBoards(client: QueryClient) {
   void client.invalidateQueries({ queryKey: BOARDS })
 }
 
-/** A Swap made with the save, which takes another Task out of Now. */
-export type SwapMade = { swap_out_task_id?: number | null; swap_destination?: Task['column'] | null }
-
-/** Writes a Task a save answered with, and the Task swapped out of Now for it. */
-export function saveTask(client: QueryClient, task: Task, swap?: SwapMade) {
-  return writeSaved(client, () => {
-    const out = swap?.swap_out_task_id
-    if (out != null) swapOut(client, out, swap!.swap_destination ?? 'next', task)
-    putTask(client, task)
-    // Its own query too, read or not: the panel reads it once the board no longer lists it.
-    client.setQueryData([...BOARDS, 'task', task.id], task)
-  })
+/** What a request that answered with a Task had sent, as far as it matters here. */
+export type Sent = {
+  swap_out_task_id?: number | null
+  finish_children?: 'wontfix' | null
 }
 
-/** Takes a deleted Task off the boards. */
-export function forgetTask(client: QueryClient, taskId: number) {
+/**
+ * Writes a Task a save answered with. Of a Swap nothing is written: the server drops one when Now
+ * has room again, and its answer doesn't say whether it did. The save then waits for the boards,
+ * so that what was asked of it shows once it is over.
+ */
+export function saveTask(client: QueryClient, task: Task, sent?: Sent) {
+  return writeSaved(
+    client,
+    () => {
+      putTask(client, task)
+      // Its own query too, read or not: the panel reads it once the board no longer lists it.
+      client.setQueryData([...BOARDS, 'task', task.id], task)
+      if (sent?.finish_children === 'wontfix' && task.column === 'done') finishBelow(client, task)
+    },
+    { wait: sent?.swap_out_task_id != null },
+  )
+}
+
+/**
+ * Takes a deleted Task off the boards, and with `withBelow` every Task below it. Those kept pass
+ * to its Parent Task, if it has one; where they then have a Card is left to the reread.
+ */
+export function forgetTask(client: QueryClient, taskId: number, withBelow = false) {
   return writeSaved(client, () => {
+    // As it was, for the Child Tasks it passes on.
+    const gone =
+      client.getQueryData<Task>([...BOARDS, 'task', taskId]) ??
+      cachedBoards(client)
+        .map(([, board]) => cardOn(board, taskId)?.card)
+        .find((card) => card !== undefined)
     for (const [key, board] of cachedBoards(client)) {
       const found = cardOn(board, taskId)
-      const lists = without(board, taskId)
+      let lists = without(board, taskId)
+      if (withBelow) {
+        for (const card of COLUMNS.flatMap((column) => (lists as Lists)[column])) {
+          if (card.ancestor_ids?.includes(taskId)) lists = without(lists, card.id)
+        }
+      }
+      // A Child Task is not counted in Done, so those below change no count of it.
       const counted = found?.column === 'done' && found.card.parent_id == null
       const own = found?.card.project_id === key[1]
       client.setQueryData(
@@ -60,7 +104,76 @@ export function forgetTask(client: QueryClient, taskId: number) {
         recounted({ ...lists, done_total: board.done_total - Number(counted && own) }, board),
       )
     }
-    eachTask(client, (other) => withChild(other, { id: taskId, parent_id: null } as Task))
+    eachTask(client, (other) => {
+      let parent = withChild(other, { id: taskId, parent_id: null } as Task)
+      if (withBelow) return parent
+      for (const child of other.id === gone?.parent_id ? gone.children : []) {
+        const children = [...parent.children, child]
+        parent = withChild({ ...parent, children }, { ...child, parent_id: parent.id })
+      }
+      return withoutAbove(parent, taskId)
+    })
+  })
+}
+
+/** `task` with the deleted Task `gone` no longer above it. */
+function withoutAbove(task: CardTask, gone: number): CardTask {
+  const at = task.ancestor_ids?.indexOf(gone) ?? -1
+  if (at < 0) return task
+  const rest = <T>(list: T[]) => list.filter((_, index) => index !== at)
+  const ancestors = rest(task.ancestors)
+  const next = {
+    ...task,
+    ancestors,
+    ancestor_ids: rest(task.ancestor_ids),
+    ancestor_numbers: rest(task.ancestor_numbers),
+  }
+  if (task.parent_id !== gone) return next
+  const parent = ancestors.at(-1)
+  return {
+    ...next,
+    parent_id: parent?.id ?? null,
+    parent_number: parent?.number ?? null,
+    parent_title: parent?.title ?? null,
+  }
+}
+
+/**
+ * Every open Task below `parent` was finished with it, as `wontfix`, save those waiting in Intake
+ * under a Task that isn't there.
+ */
+function finishBelow(client: QueryClient, parent: Task) {
+  const open = new Map<number, CardTask>()
+  for (const [, board] of cachedBoards(client)) {
+    for (const card of COLUMNS.flatMap((column) => (board as Lists)[column])) {
+      const waits = [...(card.ancestors ?? []), card].some((one) => one.column === 'intake')
+      if (card.ancestor_ids?.includes(parent.id) && card.column !== 'done' && !waits) {
+        open.set(card.id, card)
+      }
+    }
+  }
+  for (const card of open.values()) {
+    putTask(client, { ...card, column: 'done', finished_at: parent.finished_at })
+  }
+}
+
+/**
+ * Marks the Task of each Run a request answered with as having an unfinished Run, or not, so that
+ * no Run is offered for one that has just begun. A Run that ended with a Track change is left to
+ * the reread: another began after it.
+ */
+export function markRuns(client: QueryClient, runs: Pick<Run, 'task_id' | 'state' | 'follow_on'>[]) {
+  const marks = new Map<number, boolean>()
+  for (const run of runs) {
+    const unfinished = isUnfinished(run.state)
+    if (unfinished || !run.follow_on) marks.set(run.task_id, unfinished)
+  }
+  if (marks.size === 0) return
+  eachTask(client, (task) => {
+    const mark = marks.get(task.id)
+    return mark === undefined || task.has_unfinished_run === mark
+      ? task
+      : { ...task, has_unfinished_run: mark }
   })
 }
 
@@ -117,14 +230,13 @@ export function saveIdea(client: QueryClient, idea: Idea, made: PromoteResult['t
           idea.state === 'open' &&
           (filter === 'all' || (filter === 'none' ? null : filter) === idea.project_id)
         const others = ideas.filter((other) => other.id !== idea.id)
-        if (!listed) client.setQueryData(key, others)
-        else {
+        if (listed) {
           const older = others.findIndex(
             (other) => Date.parse(other.created_at) < Date.parse(idea.created_at),
           )
           others.splice(older < 0 ? others.length : older, 0, idea)
-          client.setQueryData(key, others)
         }
+        client.setQueryData(key, others)
       }
       made.forEach((task) => putTask(client, task))
     },
@@ -258,20 +370,6 @@ function putTask(client: QueryClient, task: Task) {
   }
 }
 
-/** The Task swapped out of Now goes to the bottom of where it was sent. */
-function swapOut(client: QueryClient, taskId: number, column: Task['column'], by: Task) {
-  const card = cachedBoards(client)
-    .map(([, board]) => cardOn(board, taskId)?.card)
-    .find((found) => found !== undefined)
-  if (!card) return
-  putTask(client, {
-    ...card,
-    column,
-    position: Number.MAX_SAFE_INTEGER,
-    finished_at: column === 'done' ? by.updated_at : null,
-  })
-}
-
 /** Changes every Task cached: the Cards of the boards, and those read by themselves. */
 function eachTask(client: QueryClient, change: (task: CardTask) => CardTask) {
   for (const [key, board] of cachedBoards(client)) {
@@ -295,7 +393,10 @@ function eachTask(client: QueryClient, change: (task: CardTask) => CardTask) {
 }
 
 /** `parent` with `task` among its Child Tasks, or not, as the Task now says. */
-function withChild(parent: CardTask, task: Task): CardTask {
+function withChild(
+  parent: CardTask,
+  task: Pick<Task, 'id' | 'number' | 'title' | 'column' | 'parent_id' | 'take_on'>,
+): CardTask {
   const listed = parent.children?.find((child) => child.id === task.id)
   const belongs = task.parent_id === parent.id
   if (!listed && !belongs) return parent

@@ -202,20 +202,46 @@ test('the queries left out are left alone', async (t) => {
   assert.equal(comments.stale(), false)
 })
 
-test('a new connection rereads all on screen', async (t) => {
+test('the first connection leaves a read under way to finish', async (t) => {
   const page = open(t)
+  const board = page.query('board')
+
+  page.live.connected()
+  await page.pass(0)
+
+  assert.deepEqual(board.read, { started: 1, aborted: 0 })
+  await board.answer()
+  await board.answer()
+  assert.equal(board.shown(), 1)
+  assert.equal(board.read.started, 2)
+})
+
+test('a new connection rereads all on screen, replacing the reads under way', async (t) => {
+  const page = open(t)
+  page.live.connected()
   const board = await page.settled('board')
   const desk = await page.settled('desk')
+  const comments = page.query('comments')
+  // One read that hangs on the connection about to be lost, and a first one of another.
+  await page.change()
+  const first = page.query('task')
 
   // What changed while there was no connection was never said.
   page.server.version = 9
-  page.live.changed()
+  page.live.connected()
   await page.pass(0)
+
+  assert.deepEqual(board.read, { started: 3, aborted: 1 })
+  assert.deepEqual(desk.read, { started: 3, aborted: 1 })
+  assert.deepEqual(first.read, { started: 2, aborted: 1 })
+  assert.deepEqual(comments.read, { started: 1, aborted: 0 })
   await board.answer()
   await desk.answer()
+  await first.answer()
+  assert.deepEqual([board.shown(), desk.shown(), first.shown()], [9, 9, 9])
 
-  assert.equal(board.shown(), 9)
-  assert.equal(desk.shown(), 9)
+  await page.pass(5_000)
+  assert.equal(board.read.started, 3)
 })
 
 test('once the page is left, nothing more is read', async (t) => {

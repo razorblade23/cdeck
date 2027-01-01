@@ -35,7 +35,7 @@ export function useLiveUpdates() {
 
     function open() {
       source = new EventSource('/api/events')
-      source.onopen = live.changed
+      source.onopen = live.connected
       source.onmessage = live.changed
       source.onerror = () => {
         // The browser reconnects a lost connection by itself, but gives up for good on an answer

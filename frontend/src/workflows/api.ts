@@ -10,7 +10,7 @@ import { discardDraftMutation } from './discardDraft'
 import { clearSent, steerDraftName } from './runDrafts'
 import { FILE_KEY } from './fileRequests'
 import type { DispatchModel } from '../tasks/modelChoices'
-import { saveTask, writeSaved } from '../tasks/savedAnswers'
+import { markRuns, saveTask, writeSaved } from '../tasks/savedAnswers'
 import {
   acceptRun,
   answerRun,
@@ -138,15 +138,19 @@ export function useSheet(taskId: number, workflowId: string) {
 }
 
 /**
- * A Run a request answered with shows at once. All else is read again behind it, as a Run changes
- * its Task, the Cards and the lists of Runs.
+ * A Run a request answered with shows at once, and its Task is marked as having one, or not. All
+ * else is read again behind it, as a Run changes its Task, the Cards and the lists of Runs.
  */
 function saveRun(queryClient: QueryClient, run: Run) {
   const queryKey = ['runs', run.id]
-  return writeSaved(queryClient, () => queryClient.setQueryData(queryKey, run), {
-    cancel: [queryKey],
-    reread: [[]],
-  })
+  return writeSaved(
+    queryClient,
+    () => {
+      queryClient.setQueryData(queryKey, run)
+      markRuns(queryClient, [run])
+    },
+    { cancel: [queryKey, ['board']], reread: [[]] },
+  )
 }
 
 /** What `▷ Run` would do for each Task of a Project, read from the picked files now. */
@@ -227,7 +231,8 @@ export function useBeginRunNext(projectId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: { taskIds: number[]; digest: string }) => beginRunNext(projectId, vars),
-    onSuccess: () => void queryClient.invalidateQueries(),
+    onSuccess: ({ runs }) =>
+      writeSaved(queryClient, () => markRuns(queryClient, runs), { reread: [[]] }),
   })
 }
 
