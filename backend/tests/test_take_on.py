@@ -4,6 +4,9 @@ Their Projects are laid out unlike this repository and, but where a test says ot
 GitHub repo and only the Workflows a test writes.
 """
 
+import sqlite3
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -383,3 +386,45 @@ def test_dismiss_and_delete_still_work_in_intake(
 
     assert response.is_success, response.text
     assert client.get(f"/api/tasks/{task['id']}").status_code == 404
+
+
+# --- What must not delay it ----------------------------------------------------------------
+
+
+def answered_in_time(client: TestClient, task_id: int, let_go: Callable[[], object]) -> None:
+    """Take the Task on, and fail unless that is answered in time. `let_go` ends what would keep
+    it waiting, so that a failing test ends too.
+    """
+    approved = shown(client, task_id)["approved"]
+    answers = []
+    press = threading.Thread(
+        target=lambda: answers.append(take_on(client, task_id, approved, triage=False))
+    )
+    press.start()
+    press.join(10)  # under the 15 s a locked database and the 30 s a full pool are waited for
+    waiting_still = press.is_alive()
+    let_go()
+    press.join(60)
+    assert not waiting_still, "Take on waited"
+    assert [answer.status_code for answer in answers] == [200]
+
+
+def test_taking_on_does_not_wait_for_whoever_is_reading_the_database(
+    client: TestClient, project: dict, database_file: Path
+) -> None:
+    task = waiting(client, project)
+    reader = sqlite3.connect(database_file, isolation_level=None, check_same_thread=False)
+    reader.execute("BEGIN")
+    reader.execute("SELECT * FROM task").fetchall()
+
+    answered_in_time(client, task["id"], reader.close)
+
+
+def test_taking_on_does_not_wait_for_a_connection_that_other_requests_hold(
+    client: TestClient, project: dict
+) -> None:
+    task = waiting(client, project)
+    # As many requests as the server carries out at once, each still holding its connection.
+    held = [client.app.state.engine.connect() for _ in range(40)]
+
+    answered_in_time(client, task["id"], lambda: [one.close() for one in held])
