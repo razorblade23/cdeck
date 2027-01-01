@@ -98,6 +98,7 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun, style }: 
           <button
             ref={opener}
             type="button"
+            className="merge-button"
             disabled={button.disabled}
             aria-disabled={button.busy || undefined}
             data-busy={button.busy || undefined}

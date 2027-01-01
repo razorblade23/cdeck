@@ -12,6 +12,7 @@ import { aRun } from './fixtures/run.ts'
 // index.css, or the button's own style, gives it where it stands on the page.
 
 const PHONE = 390
+const WIDE = 1400
 const REM = 16
 const TAP_HEIGHT = 44
 
@@ -82,6 +83,10 @@ class Node {
       if (found) return found
     }
   }
+  findAll(wanted: (node: Node) => boolean): Node[] {
+    const below = this.childNodes.flatMap((child) => child.findAll(wanted))
+    return wanted(this) ? [this, ...below] : below
+  }
 }
 
 class Page extends Node {
@@ -104,12 +109,15 @@ class Page extends Node {
 
 const page: Page = new Page('#document', 9)
 
-/** Whether a media query holds in a window of the phone's width that is touched, not pointed at. */
+/** How wide the window is. */
+let width = PHONE
+
+/** Whether a media query holds in a window of this width that is touched, not pointed at. */
 function holds(query: string): boolean {
   return query.split(/\s+and\s+/).every((part) => {
-    const width = /^\((max|min)-width:\s*(\d+)px\)$/.exec(part.trim())
-    if (!width) return /^\((pointer: coarse|hover: none)\)$/.test(part.trim())
-    return width[1] === 'max' ? PHONE <= Number(width[2]) : PHONE >= Number(width[2])
+    const limit = /^\((max|min)-width:\s*(\d+)px\)$/.exec(part.trim())
+    if (!limit) return /^\((pointer: coarse|hover: none)\)$/.test(part.trim())
+    return limit[1] === 'max' ? width <= Number(limit[2]) : width >= Number(limit[2])
   })
 }
 
@@ -126,13 +134,15 @@ Object.assign(globalThis, {
   window: Object.assign(globalThis, { HTMLIFrameElement: class {} }),
   document: page,
   IS_REACT_ACT_ENVIRONMENT: true,
-  innerWidth: PHONE,
+  innerWidth: width,
   history: { state: null, pushState() {}, replaceState() {}, back() {}, go() {} },
   location: { pathname: '/runs/1', search: '', hash: '' },
   addEventListener() {},
   removeEventListener() {},
   matchMedia: (query: string) => ({
-    matches: holds(query),
+    get matches() {
+      return holds(query)
+    },
     addEventListener() {},
     removeEventListener() {},
   }),
@@ -152,7 +162,7 @@ const { createRoot } = await import('react-dom/client')
 
 type Rule = { selector: string; body: string }
 
-/** The rules that hold at the phone's width, those in an at-rule that does included, in order. */
+/** The rules that hold at the window's width, those in an at-rule that does included, in order. */
 function rulesOf(css: string): Rule[] {
   const rules: Rule[] = []
   for (let at = 0; ; ) {
@@ -173,8 +183,9 @@ function rulesOf(css: string): Rule[] {
   }
 }
 
-const rules = rulesOf(
-  readFileSync(new URL('../index.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''),
+const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8').replace(
+  /\/\*[\s\S]*?\*\//g,
+  '',
 )
 
 /** Splits at the characters that `at` matches, outside brackets, and keeps them. */
@@ -266,7 +277,7 @@ function specificity(selector: string, node: Node): number | null {
 function minHeight(node: Node): number {
   let best = -1
   let value = '0'
-  for (const { selector, body } of rules) {
+  for (const { selector, body } of rulesOf(css)) {
     const declared = /(?:^|[;\s])min-height:\s*([^;]+)/.exec(body)?.[1]
     if (!declared) continue
     for (const one of alternatives(selector)) {
@@ -282,8 +293,14 @@ function minHeight(node: Node): number {
   return Number(length[1]) * (length[2] === 'rem' ? REM : 1)
 }
 
-/** The Run page of a Completed Run whose branch can be merged. */
-async function openRunPage(t: TestContext) {
+async function settle() {
+  for (let i = 0; i < 5; i++) await act(() => new Promise<void>((done) => setTimeout(done, 20)))
+}
+
+/** The Run page of a Completed Run whose branch can be merged, in a window of this width. */
+async function openRunPage(t: TestContext, windowWidth = PHONE) {
+  width = windowWidth
+  Object.assign(globalThis, { innerWidth: width })
   const run = aRun({ state: 'completed', reached_file_changing_step: true })
   const answers: Record<string, unknown> = {
     [`/api/runs/${run.id}`]: run,
@@ -295,6 +312,13 @@ async function openRunPage(t: TestContext) {
       warning: null,
       title: 'The title',
       body: 'The body',
+    },
+    [`/api/runs/${run.id}/evidence`]: {
+      files: [],
+      added: 0,
+      removed: 0,
+      conflicts: [],
+      conflicts_unchecked: null,
     },
   }
   t.mock.method(globalThis, 'fetch', (url: string) =>
@@ -312,8 +336,22 @@ async function openRunPage(t: TestContext) {
   await act(async () =>
     root.render(createElement(QueryClientProvider, { client }, createElement(RunPageHost))),
   )
-  for (let i = 0; i < 5; i++) await act(() => new Promise<void>((done) => setTimeout(done, 20)))
+  await settle()
   return container
+}
+
+const mergeButtons = (shown: Node) =>
+  shown.findAll((n) => n.nodeName === 'BUTTON' && n.textContent === 'Merge')
+
+/** Unfolds **Evidence**, which the stand-in cannot be pressed to do: React is told it opened. */
+async function openEvidence(shown: Node) {
+  const fold = shown.find((n) => n.attributes.class === 'run-evidence')
+  assert.ok(fold, `no Evidence on the page: ${shown.textContent}`)
+  // React keeps an element's props on it, under a name it makes up.
+  const key = Object.keys(fold).find((name) => name.startsWith('__reactProps'))!
+  const props = (fold as unknown as Record<string, { onToggle: (e: object) => void }>)[key]
+  await act(async () => props.onToggle({ currentTarget: { open: true } }))
+  await settle()
 }
 
 test('on a phone, Merge on the Run page of a Completed Run is at least 44px tall', async (t) => {
@@ -325,4 +363,23 @@ test('on a phone, Merge on the Run page of a Completed Run is at least 44px tall
   const height = minHeight(merge)
 
   assert.ok(height >= TAP_HEIGHT, `Merge has a min-height of ${height}px`)
+})
+
+test('on a phone, Merge in the Evidence of the Run page is at least 44px tall', async (t) => {
+  const shown = await openRunPage(t)
+  await openEvidence(shown)
+
+  const heights = mergeButtons(shown).map(minHeight)
+
+  assert.equal(heights.length, 2, 'Merge under the review notice, and in Evidence')
+  assert.ok(
+    heights.every((height) => height >= TAP_HEIGHT),
+    `Merge has a min-height of ${heights.join('px and ')}px`,
+  )
+})
+
+test('in a wide window, Merge on the Run page keeps its compact size', async (t) => {
+  const shown = await openRunPage(t, WIDE)
+
+  assert.deepEqual(mergeButtons(shown).map(minHeight), [0])
 })
