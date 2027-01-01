@@ -8,8 +8,8 @@ import { runnerImport } from 'vite'
 import { aRun } from './fixtures/run.ts'
 
 // How tall Merge is on the Run page, which React renders on a stand-in for the browser (as in
-// tasks/mergeDrawer.test.ts). Nothing is laid out there, so what is measured is the min-height that
-// index.css, or the button's own style, gives it where it stands on the page.
+// tasks/mergeDrawer.test.ts). Nothing is laid out there, so what is measured is the min-height and
+// font-size that index.css, or the button's own style, gives it where it stands on the page.
 
 const PHONE = 390
 const WIDE = 1400
@@ -273,12 +273,12 @@ function specificity(selector: string, node: Node): number | null {
   return null
 }
 
-/** The element's min-height in px: its own style's, or else that of the rule that wins. */
-function minHeight(node: Node): number {
+/** What the element has of a property: its own style's, or else that of the rule that wins. */
+function given(node: Node, property: 'min-height' | 'font-size'): string | undefined {
   let best = -1
-  let value = '0'
+  let value: string | undefined
   for (const { selector, body } of rulesOf(css)) {
-    const declared = /(?:^|[;\s])min-height:\s*([^;]+)/.exec(body)?.[1]
+    const declared = new RegExp(`(?:^|[;\\s])${property}:\\s*([^;]+)`).exec(body)?.[1]
     if (!declared) continue
     for (const one of alternatives(selector)) {
       const s = specificity(one, node)
@@ -287,7 +287,13 @@ function minHeight(node: Node): number {
       value = declared.trim()
     }
   }
-  value = String(node.style.minHeight || value)
+  const own = node.style[property === 'min-height' ? 'minHeight' : 'fontSize']
+  return own ? String(own) : value
+}
+
+/** The element's min-height in px. */
+function minHeight(node: Node): number {
+  const value = given(node, 'min-height') ?? '0'
   const length = /^([\d.]+)(px|rem)?$/.exec(value)
   assert.ok(length, `a min-height in px or rem, not ${value}`)
   return Number(length[1]) * (length[2] === 'rem' ? REM : 1)
@@ -376,10 +382,19 @@ test('on a phone, Merge in the Evidence of the Run page is at least 44px tall', 
     heights.every((height) => height >= TAP_HEIGHT),
     `Merge has a min-height of ${heights.join('px and ')}px`,
   )
+  // As large as the text of the other buttons of the phone layout.
+  assert.deepEqual(
+    mergeButtons(shown).map((button) => given(button, 'font-size')),
+    ['1rem', '1rem'],
+  )
 })
 
 test('in a wide window, Merge on the Run page keeps its compact size', async (t) => {
   const shown = await openRunPage(t, WIDE)
 
   assert.deepEqual(mergeButtons(shown).map(minHeight), [0])
+  assert.deepEqual(
+    mergeButtons(shown).map((button) => given(button, 'font-size')),
+    [undefined],
+  )
 })
