@@ -67,6 +67,11 @@ Until it has moved, the Task stays in Intake, and wherever it is read for a page
   again clears it;
 - `null`: nothing was pressed, or the Task has left Intake.
 
+While a Parent Task is being taken on, every Task below it in Intake, at any depth, says
+`{"state": "taking_on", "with_number": …}`, with that Parent Task's number. If the Take on fails,
+the Parent Task says why and the Tasks below it say nothing, also where one of them had a reason of
+its own from before.
+
 | `reason` | Why the Task was not taken on |
 | --- | --- |
 | `issue_changed` | its text is another than `approved`: the Issue and Comments, read from GitHub again, or the Notes, or a Local Task's title or Body |
@@ -76,14 +81,18 @@ Until it has moved, the Task stays in Intake, and wherever it is read for a page
 | `database_busy` | cdeck's database was busy |
 | `take_on_failed` | something unexpected, which cdeck logs: try again |
 
-Another rule that stops the move or the Run says its own reason. A Task that is gone, or no longer
-in Intake, when its turn comes says nothing. All of this is kept in memory only: after a restart, a
+Another rule that stops the move or the Run says its own reason. Delete, which Dismisses a Linked
+Task's Issue, and a finish work while a Task is being taken on: it then says nothing, and no Run
+begins. A Child Task finished or deleted meanwhile is left out of its Parent Task's Take on, and the
+rest move. A Parent Task still begins nothing if its last Child Task is deleted meanwhile. A reason
+is gone once its Task leaves Intake, and does not return with a Task that comes back. All of this is kept in memory only: after a restart, a
 Task that had not moved is in Intake as before the press.
 
 `POST /api/tasks/{id}/turn-down` finishes a Task in Intake as `wontfix`, as `cdeck task finish
 --wontfix` by you does, with the same questions about open Child Tasks (`children`) and Queued Runs
-(`runs_answered`). Nothing is written to GitHub, so an Issue stays open there. Delete, which
-Dismisses a Linked Task's Issue, works in Intake too.
+(`runs_answered`). Nothing is written to GitHub, so an Issue stays open there. It is refused with
+`already_taking_on` for a Task that is being taken on, by itself or with its Parent Task. Delete,
+which Dismisses a Linked Task's Issue, works in Intake too.
 
 A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
 It begins the Workflow of the Task's [Track](tracks.md), the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).
