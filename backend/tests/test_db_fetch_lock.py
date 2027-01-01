@@ -39,6 +39,8 @@ def in_threads(*works: Callable[[], None]) -> None:
     def run(work: Callable[[], None]) -> None:
         try:
             work()
+        # Whatever a thread raises, a failed `assert` too, is asserted on by the caller, as it
+        # would else end with the thread and let the test pass.
         except BaseException as error:  # noqa: BLE001
             errors.append(error)
 
@@ -101,6 +103,7 @@ def test_a_write_waiting_for_the_write_lock_holds_up_no_read(tmp_path: Path) -> 
             with engine.begin() as connection:
                 writing.set()
                 connection.exec_driver_sql("INSERT INTO t VALUES (1) RETURNING id").fetchall()
+        # Any error is kept for the assert below, as it would else end with the thread unseen.
         except Exception as error:  # noqa: BLE001
             errors.append(error)
 

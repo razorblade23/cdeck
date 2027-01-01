@@ -7,7 +7,7 @@ from typing import Annotated, Any, NamedTuple, Self
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import object_session
-from sqlmodel import Session, col, func, select
+from sqlmodel import Session, col, select
 
 from cdeck.board import (
     blockers,
@@ -73,6 +73,7 @@ from cdeck.session_host import SessionHost, SessionState
 from cdeck.workflows import queued_runs, take_ons
 from cdeck.workflows.models import Run, RunState
 from cdeck.workflows.occupancy import unfinished_task_ids
+from cdeck.workflows.run_lookup import latest_of_each_task
 from cdeck.workflows.take_ons import TakeOnState
 
 router = APIRouter(tags=["tasks"])
@@ -582,7 +583,11 @@ def _tree_fields(
     waits = blockers.Blockers.load(db, projects, tree)
     below = {d for task_id, _ in ids for d in tree.descendants(task_id)}
     latest_runs = _latest_runs_of(db, below)
-    needs_you = {i for i, run in latest_runs.items() if desk.needs_you(run, run)}
+    needs_you = {
+        i
+        for i, run in latest_runs.items()
+        if desk.needs_you(run.state, run.cancelled_by, run.column)
+    }
     in_progress = {i for i, run in latest_runs.items() if run.state in IN_PROGRESS}
     needs_you |= {
         task_id for task_id, reported in states.reported.items() if reported.state in WAITING
@@ -627,9 +632,7 @@ def _tree_fields(
 
 
 class _LatestRun(NamedTuple):
-    """What is used of a Task's latest Run, which has far more stored than that, and of the Task.
-    `desk.needs_you` takes it as both.
-    """
+    """What is used of a Task's latest Run, which has far more stored than that, and of the Task."""
 
     state: RunState
     cancelled_by: str | None
@@ -640,11 +643,11 @@ def _latest_runs_of(db: Session, task_ids: set[int]) -> dict[int, _LatestRun]:
     """The latest Run of each of these Tasks that has one, in one read."""
     if not task_ids:
         return {}
-    latest = select(func.max(Run.id)).where(col(Run.task_id).in_(task_ids)).group_by(Run.task_id)
+    latest = latest_of_each_task(task_ids)
     rows = db.exec(
         select(Run.task_id, Run.state, Run.cancelled_by, Task.column)
+        .join(latest, latest.c.id == col(Run.id))
         .join(Task, col(Task.id) == col(Run.task_id))
-        .where(col(Run.id).in_(latest))
     )
     return {task_id: _LatestRun(*used) for task_id, *used in rows}
 
@@ -700,21 +703,26 @@ def read_board(
     all_done: bool = False,
     with_children: bool = False,  # also the Child Tasks that have no Card, as `cdeck task` needs
 ):
-    columns = tasks.read_board(session, project_id, all_done, with_children, wip_limit=wip_limit)
+    board = tasks.read_board(session, project_id, all_done, with_children, wip_limit=wip_limit)
     open_idea_count = ideas.count_open(session, project_id)
     sync_status = sync.read_status(session, project_id)
     states = sessions.read_states(host)
-    tree, names = columns.pop("tree"), columns.pop("project_names")
     # Read as one lot, so that what they need is queried once and not once for each Column.
-    shown = ("now", "next", "later", "done", "intake")
-    read = iter(read_tasks([t for c in shown for t in columns[c]], states, tree))
-    for column in shown:
-        columns[column] = list(islice(read, len(columns[column])))
+    stored = board.columns
+    read = iter(read_tasks([t for c in stored.values() for t in c], states, board.tree))
+    columns: dict[str, list[Any]] = {
+        column: list(islice(read, len(found))) for column, found in stored.items()
+    }
     columns["now"] = [
-        {**task.model_dump(), "project_name": names[task.project_id]} for task in columns["now"]
+        {**task.model_dump(), "project_name": board.project_names[task.project_id]}
+        for task in columns["now"]
     ]
     return {
         **columns,
+        "wip": board.wip,
+        "done_total": board.done_total,
+        "done_limit": board.done_limit,
+        "blocked_total": board.blocked_total,
         "open_idea_count": open_idea_count,
         "sync_status": sync_status,
         "sessions_error": states.error,

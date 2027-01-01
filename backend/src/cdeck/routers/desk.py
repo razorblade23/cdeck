@@ -32,8 +32,8 @@ from cdeck.workflows.run_lookup import TRACK_GATE_KEY, latest_of_each_task
 from cdeck.workflows.runs import (
     asking_attempt,
     reached_file_changing_step,
+    select_waiting_gate,
 )
-from cdeck.workflows.step_kinds import holds_at_gate_types
 
 router = APIRouter(tags=["desk"])
 
@@ -144,23 +144,23 @@ class DeskRead(BaseModel):
     intake: list[IntakeLine]
 
 
-def needs_you(run: Run, task: Task) -> bool:
+def needs_you(state: RunState, cancelled_by: str | None, column: str) -> bool:
     """Whether a Run is At a Gate, Asking, Failed, or Cancelled by something other than you
     (a Child Run cancelled for its blocker's sake is no news beside the blocker). A Failed or
-    Cancelled one does not while its own Task is in Done. The one place that decides; the
-    frontend only shows the list.
+    Cancelled one does not while its own Task, whose Column `column` is, is in Done. The one
+    place that decides; the frontend only shows the list.
     """
-    if run.state in ("at_gate", "asking"):
+    if state in ("at_gate", "asking"):
         return True
-    if task.column == "done":
+    if column == "done":
         return False
-    if run.state == "cancelled":
-        return run.cancelled_by not in (
+    if state == "cancelled":
+        return cancelled_by not in (
             cancelling.USER,
             cancelling.BLOCKER_CANCELLED,
             cancelling.PARENT_CANCELLED,
         )
-    return run.state == "failed"
+    return state == "failed"
 
 
 def _latest_runs(db: Db) -> list[tuple[Run, Task, Project]]:
@@ -253,7 +253,7 @@ def _runs_needing_you(
     items = []
     for run, task, project in latest:
         unready = _unready(run, task, project, verdicts)
-        if not unready and not needs_you(run, task):
+        if not unready and not needs_you(run.state, run.cancelled_by, task.column):
             continue
         steps = _steps(db, run)
         parent_title = None
@@ -314,16 +314,8 @@ def _gate_reached(db: Db, run: Run) -> datetime | None:
     """When the Run At a Gate reached it. Not `waiting_gate`, which loads every Step whole to
     fill in the Gate's message.
     """
-    query = (
-        select(Step.started_at)
-        .where(
-            Step.run_id == run.id,
-            col(Step.type).in_(holds_at_gate_types()),
-            Step.state == "waiting",
-        )
-        .order_by(col(Step.position))
-    )
-    return db.exec(query).first()
+    step = select_waiting_gate(run).with_only_columns(col(Step.started_at))
+    return db.exec(step).first()
 
 
 def _track_change(run: Run, steps: list[Step]) -> dict | None:

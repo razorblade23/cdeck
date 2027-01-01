@@ -101,6 +101,19 @@ def _strip_entry(task: Task, names: dict[int, str]) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True)
+class FoundBoard:
+    """What `read_board` found: what goes into the response, and what reading the Tasks needs."""
+
+    columns: dict[str, list[Task]]  # each Column's Tasks, and those of `intake`
+    wip: dict[str, Any]
+    done_total: int
+    done_limit: int
+    blocked_total: int
+    tree: task_tree.TaskTree
+    project_names: dict[int, str]
+
+
 def read_board(
     session: Session,
     project_id: int,
@@ -108,7 +121,7 @@ def read_board(
     with_children: bool = False,
     *,
     wip_limit: int,
-) -> dict[str, Any]:
+) -> FoundBoard:
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
     `intake` is the Cards of Intake, which is none of the board's Columns: the pages show it apart.
@@ -135,27 +148,31 @@ def read_board(
         )
         .order_by(col(Task.position), col(Task.id))
     )
-    board: dict[str, Any] = {column: [] for column in BOARD_COLUMNS}
+    columns: dict[str, list[Task]] = {column: [] for column in BOARD_COLUMNS}
     for task in session.exec(query):
-        board[task.column].append(task)
-    now = _now_tasks(session)
-    board["now"] = now
-    board["project_names"] = _project_names(session)
-    board["tree"] = task_tree.TaskTree.load(session, {project_id, *(t.project_id for t in now)})
-    board["wip"] = {
-        "count": len(now),
-        "target": _wip_target(wip_limit),
-        "cap": wip_limit,
-        "over_target": len(now) > _wip_target(wip_limit),
-    }
-    board["done_total"] = session.exec(
+        columns[task.column].append(task)
+    now = columns["now"] = _now_tasks(session)
+    names = _project_names(session)
+    tree = task_tree.TaskTree.load(session, {project_id, *(t.project_id for t in now)})
+    done_total = session.exec(
         select(func.count()).select_from(Task).where(*_done_cards(project_id))
     ).one()
-    board["done_limit"] = DONE_LIMIT
-    board["done"] = _done_tasks(session, project_id, all_done, with_children)
-    board["intake"] = _intake_tasks(session, project_id, with_children)
-    board["blocked_total"] = blockers.count_blocked(session, project_id, board["tree"])
-    return board
+    columns["done"] = _done_tasks(session, project_id, all_done, with_children)
+    columns["intake"] = _intake_tasks(session, project_id, with_children)
+    return FoundBoard(
+        columns=columns,
+        wip={
+            "count": len(now),
+            "target": _wip_target(wip_limit),
+            "cap": wip_limit,
+            "over_target": len(now) > _wip_target(wip_limit),
+        },
+        done_total=done_total,
+        done_limit=DONE_LIMIT,
+        blocked_total=blockers.count_blocked(session, project_id, tree),
+        tree=tree,
+        project_names=names,
+    )
 
 
 def _done_cards(project_id: int) -> tuple[Any, ...]:
