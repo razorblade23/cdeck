@@ -2,9 +2,9 @@
 
 You approve the text when you add the Label: the Task's title and body as cdeck held them then,
 which the `TriggerFiring` keeps. Whatever came after is not covered, so it is left out: Comments
-created or edited, and Notes written or edited, after the Label was added. A Superseded mark set
-after it is left out too, so that Note is held as current (ADR-0084); a Note's Category is taken as
-it is as the Run begins. A Linked Task's Issue is
+created or edited, and Notes written or edited, after the Label was added. A Note Superseded only
+after it is held as current (ADR-0084), while one Superseded before it stays so, though marked anew
+since; a Note's Category is taken as it is as the Run begins. A Linked Task's Issue is
 read as the Run begins, and if its title or body are no longer what you approved the Run is not
 begun.
 """
@@ -43,10 +43,10 @@ def read_issue(github: GitHub, repo: str, number: int) -> IssueRead:
 
 
 def _without_later_mark(
-    held: approval.HeldNote, marked_at: datetime | None, added: datetime
+    held: approval.HeldNote, since: datetime | None, added: datetime
 ) -> approval.HeldNote:
-    """The Note as current, if it was marked only after the Label was added."""
-    if marked_at is not None and as_utc(marked_at) > added:
+    """The Note as current, if it has been Superseded only since after the Label was added."""
+    if since is not None and as_utc(since) > added:
         return held._replace(superseded_by=None)
     return held
 

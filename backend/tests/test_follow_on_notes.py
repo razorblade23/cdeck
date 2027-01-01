@@ -3,6 +3,7 @@
 from datetime import timedelta
 from pathlib import Path
 
+import pytest
 import stand_in_claude
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run
@@ -162,3 +163,71 @@ def test_a_note_superseded_by_a_note_of_the_chain_is_left_out_even_if_already_he
         ("user", "Untouched."),
         ("cdeck", "Brief Fix it."),
     ]
+
+
+def test_a_note_the_run_wrote_is_held_as_current_though_marked_since_the_run_wrote_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "triage", BRIEFING)
+    run = held(client, task, claude)
+    [brief] = client.get(f"/api/tasks/{task['id']}/notes").json()
+    added = client.post(
+        f"/api/tasks/{task['id']}/notes", json={"text": "Note X.", "supersedes": [brief["id"]]}
+    )
+    assert added.status_code == 201, added.text
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    follow_id = get_run(client, run["id"])["follow_on"]["run_id"]
+    with Session(client.app.state.engine) as db:
+        follow = db.get(Run, follow_id)
+        assert follow is not None
+        shown = {n["text"]: n["superseded_by"] for n in follow.task_notes or []}
+    assert shown["Brief Fix it."] is None
+    assert "Note X." not in shown
+
+
+@pytest.mark.parametrize(
+    ("age", "text", "kept"),
+    [
+        # Deleted, and its number given to a Note written since the Run began: the held one stays.
+        (timedelta(seconds=1), "Another Note with the same number.", True),
+        # Older than the Run: the same Note, whatever you have edited of it since.
+        (timedelta(days=-1), "Held, and edited since.", False),
+        # Added after the Run began, and held by a Retry or an Accept.
+        (timedelta(seconds=1), "Held.", False),
+    ],
+)
+def test_a_held_note_is_dropped_only_if_the_chain_superseded_that_note_and_not_its_number(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    age: timedelta,
+    text: str,
+    kept: bool,
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "triage", BRIEFING)
+    run = held(client, task, claude)
+    [brief] = client.get(f"/api/tasks/{task['id']}/notes").json()
+    with Session(client.app.state.engine) as db:
+        ending = db.get(Run, run["id"])
+        assert ending is not None
+        ending.task_notes = [{"id": 900, "author": "agent", "text": "Held."}]
+        db.add(
+            Note(
+                id=900,
+                task_id=ending.task_id,
+                author="agent",
+                text=text,
+                created_at=ending.created_at + age,
+                superseded_by_note_id=brief["id"],
+            )
+        )
+        db.commit()
+
+        held_texts = [n["text"] for n in follow_on_notes.held_by_follow_on(db, ending)]
+
+    assert ("Held." in held_texts) is kept

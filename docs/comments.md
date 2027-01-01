@@ -30,14 +30,14 @@ A Run holds them with the text it was approved with, and gives its Steps only cu
 A Note without one is a **plain** Note (`plain` where a command or a request names it). The list is the same in every Project.
 
 - You may change the Category of any Note, except to or from `continuation` or `carry-over`. An Agent may do so only on Notes by Agents.
-- A Note is Superseded by one Note or one Task of the same Project. One that is not is **current**. Refused: a Note by itself, by its own Task, by a Note or Task of another Project, and marks that would form a circle.
+- A Note is Superseded by one Note or one Task of the same Project. One that is not is **current**. Refused: a Note by itself, by its own Task, by a Note or Task of another Project, and marks of Notes by Notes that would form a circle. Only circles of Notes are refused: two Notes on two Tasks may each be superseded by the other's Task, as they can be about different things.
 - You may mark any Note and undo any mark. An Agent may mark only Notes by Agents or cdeck, and may neither undo nor change a mark of yours.
-- Who set the mark (you, an Agent or cdeck) and when are kept. Marking, and changing a Category, change neither the Note's text, author, time nor "edited".
+- Who set the mark (you, an Agent or cdeck) and since when the Note has been Superseded are kept; pointing a mark at something else keeps that time, and taking the mark off forgets it. Marking, and changing a Category, change neither the Note's text, author, time nor "edited".
 - When what superseded a Note is deleted (a Note, or a Task with its Notes), the Note is current again. The question that deletes it names the Notes that come back.
 - cdeck writes a Continuation Note as `continuation` and marks the earlier current ones of the Task as Superseded by it, a Carry-over Note as `carry-over` (these don't supersede each other) and the Note of [**Merge anyway**](worktrees.md#merging-a-task) as `report`.
 - A Workflow's Task step may give its Note a Category and have it supersede the earlier ones ([`category` and `supersedes`](workflows/spec.md#a-task-steps-category-and-supersedes)), and an Agent or Model step may narrow the Notes it is given ([`notes`](workflows/spec.md#the-notes-a-step-is-given-adr-0084)).
 
-A read of a Note gives `category` (null for a plain one), `superseded` (null for a current one, else `note_id`, which is null where a Task superseded it, `task_id` and `task_number` of the superseding Task or of the superseding Note's Task, `marked_by` and `marked_at`) and `supersedes`, the Notes it superseded.
+A read of a Note gives `category` (null for a plain one), `superseded` (null for a current one, else `note_id`, which is null where a Task superseded it, `task_id` and `task_number` of the superseding Task or of the superseding Note's Task, `marked_by`, and `marked_at`, since when it has been Superseded) and `supersedes`, the Notes it superseded.
 `POST /api/tasks/{id}/notes` takes `category` and `supersedes`, a list of Note numbers; if one can't be marked, the request is refused and no Note is added.
 `PATCH /api/notes/{id}`, yours alone, takes `category` beside the text.
 `PATCH /api/notes/{id}/mark` changes nothing but the Category and the mark: `category`, and one of `superseded_by_note_id`, `superseded_by_task_id` or `current: true`.

@@ -1456,7 +1456,7 @@ The Run holds the title and body as cdeck held them when you added the Label.
 For a Linked Task the Issue is read as the Run begins: if its title or body differ, no Run begins and the Card's note says so (`issue_changed`).
 If the Issue can't be read then, the firing waits for the next Sync or start, and taking the Label off before that takes it back (`label_gone`).
 The Run leaves out Comments created or edited after the Label was added, and Notes written or edited after it.
-It also ignores Superseded marks set after the Label was added, so a Note marked since is still held as current; each Note's Category is the one it has as the Run begins.
+It also holds as current a Note that was Superseded only after the Label was added, while one Superseded before it stays so, though its mark was changed since; each Note's Category is the one it has as the Run begins.
 A firing whose Issue can't be read stays and is tried again at the next Sync or start.
 
 In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled: false` to switch it off; one per file, no other keys.

@@ -2031,13 +2031,14 @@ a.panel-primary {
   }
 
   .note-actions button,
-  .note-filters button,
+  .note-filters > .label-filter-chip,
   .note-superseded button {
     min-height: 2.75rem;
   }
 
   .note-superseded .task-reference {
     min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 }
 

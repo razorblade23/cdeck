@@ -148,6 +148,24 @@ def test_marking_changes_nothing_else_and_says_who_and_when(client: TestClient, 
     assert current["superseded"] is None and current["edited_at"] is None
 
 
+def test_marking_a_superseded_note_anew_keeps_since_when_it_has_been_superseded(
+    client: TestClient, task: dict
+) -> None:
+    old = note(client, task["id"], "old", agent=True)
+    first = note(client, task["id"], "first", agent=True)
+    second = note(client, task["id"], "second", agent=True)
+    since = mark(client, old["id"], agent=True, superseded_by_note_id=first["id"]).json()
+
+    anew = mark(client, old["id"], superseded_by_note_id=second["id"]).json()["superseded"]
+
+    assert (anew["note_id"], anew["marked_by"]) == (second["id"], "user")
+    assert anew["marked_at"] == since["superseded"]["marked_at"]
+
+    mark(client, old["id"], current=True)
+    again = mark(client, old["id"], superseded_by_note_id=first["id"]).json()["superseded"]
+    assert again["marked_at"] > since["superseded"]["marked_at"]
+
+
 def test_a_task_supersedes_a_note(client: TestClient, project: dict, task: dict) -> None:
     other = make_task(client, project["id"], "other")
     one = note(client, task["id"])

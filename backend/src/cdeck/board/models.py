@@ -205,7 +205,8 @@ class Note(SQLModel, table=True):
     # A `note_category.Category`, or None for a plain Note.
     category: str | None = None
     # The Superseded mark (`board.note_marks`): the Note or the Task that superseded this one, who
-    # set it ("user", "agent" or "cdeck") and when. All None for a current Note.
+    # set it ("user", "agent" or "cdeck") and since when it has been Superseded, which marking it
+    # anew keeps. All None for a current Note.
     superseded_by_note_id: int | None = Field(default=None, index=True)
     superseded_by_task_id: int | None = Field(default=None, index=True)
     superseded_marked_by: str | None = None

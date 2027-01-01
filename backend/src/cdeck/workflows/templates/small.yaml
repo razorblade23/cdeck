@@ -195,6 +195,7 @@ steps:
       {{ task }}
 
       ## Agent brief
+      This brief wins over any earlier brief in the Task.
       {{ brief.brief }}
 
       ## What the user said during this Run
@@ -341,6 +342,7 @@ steps:
           ## Task
           {{ task }}
           ## Agent brief
+          This brief wins over any earlier brief in the Task.
           {{ brief.brief }}
           ## What the user said during this Run
           {{ your_words }}
@@ -444,6 +446,7 @@ steps:
           ## Task
           {{ task }}
           ## Agent brief
+          This brief wins over any earlier brief in the Task.
           {{ brief.brief }}
           ## What the user said during this Run
           {{ your_words }}
@@ -512,6 +515,7 @@ steps:
           ## Task
           {{ task }}
           ## Agent brief
+          This brief wins over any earlier brief in the Task.
           {{ brief.brief }}
           ## What the user said during this Run
           {{ your_words }}

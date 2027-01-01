@@ -72,8 +72,8 @@ def supersede(
     task_id: int | None = None,
 ) -> None:
     """Mark the Note as Superseded by the Note `note_id` or the Task `task_id`, one of the two, of
-    the same Project. A mark already there is replaced, but an Agent may neither mark your Notes
-    nor change a mark of yours.
+    the same Project. A mark already there is replaced, but keeps its time, which says since when
+    the Note has been Superseded. An Agent may neither mark your Notes nor change a mark of yours.
     """
     if (note_id is None) == (task_id is None):
         raise InvalidInput("note_mark_target", "Name one Note or one Task that supersedes it.")
@@ -83,13 +83,11 @@ def supersede(
         _ensure_may_supersede_by_note(session, note, project_id, note_id)
     else:
         _ensure_may_supersede_by_task(session, note, project_id, task_id)
-    same = (note.superseded_by_note_id, note.superseded_by_task_id) == (note_id, task_id)
-    if same and note.superseded_marked_by == by:
-        return  # the mark keeps the time it was set
+    if not is_superseded(note):
+        note.superseded_at = utcnow()
     note.superseded_by_note_id = note_id
     note.superseded_by_task_id = task_id
     note.superseded_marked_by = by
-    note.superseded_at = utcnow()
     session.add(note)
     session.flush()
 

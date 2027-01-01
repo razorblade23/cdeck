@@ -134,7 +134,7 @@ cdeck workflow validate small.yaml
 Then add a Note to the Task that lists, for each file, everything of the user's that you **kept**, **moved** and **dropped**, each with the reason. Name where you saved the old file. A change in behaviour, such as a Merge step that can now fail, goes there too.
 
 ```sh
-cdeck task note T-42 - <<'NOTE'
+cdeck task note T-42 --category report - <<'NOTE'
 ## small.yaml
 
 Old file: ~/.config/cdeck/workflows-before-2027-03-01/small.yaml
