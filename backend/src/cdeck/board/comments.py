@@ -1,5 +1,6 @@
 """Reading the Comments of a Linked Task's Issue. They are read from GitHub each time they are
-asked for, and never stored.
+asked for here, and never stored. Those that a Task in Intake is taken on by are kept in memory
+(`kept_issues`).
 """
 
 import logging

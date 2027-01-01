@@ -5,6 +5,7 @@ import { emptiedIntake, filterIntake, intakeCards } from './intake'
 import { focusInIntake } from './intakeFocus'
 import { IntakeList, IntakeSection } from './IntakeCards'
 import { useIntakeOpen } from './useIntakeOpen'
+import { useReadAhead } from './useReadAhead'
 import {
   useEffect,
   useEffectEvent,
@@ -151,6 +152,7 @@ export function Board(props: {
   const intakeShown = intake?.cards ?? inIntake
   const intakeCount = intake ? filteredCount(intake.cards.length, intake.total) : inIntake.length
   const hasIntake = inIntake.length > 0
+  useReadAhead(projectId, { hasIntake, narrow, tab, unfolded: intakeOpen })
   // Emptied, it folds, and the phone's tab goes over to Next.
   const emptied = emptiedIntake({
     loaded: data !== undefined,

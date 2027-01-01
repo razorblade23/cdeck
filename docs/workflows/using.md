@@ -23,10 +23,23 @@ you only: an Agent is refused with `agent_forbidden`. A Task that is not in Inta
 `GET /api/tasks/{id}/take-on` is what you read before the press:
 
 - `approved`: the Task's text as it is now, which Take on is held to, as at a Dispatch;
+- `comments`: a Linked Task's [Comments](../comments.md#comments) as `GET /api/tasks/{id}/comments`
+  gives them, with their times and `hidden_count`, from the same reading of GitHub as `approved`,
+  which is where the Task panel gets them; null for a Local Task;
+- `kept`: whether the Issue and its Comments are as cdeck read them before, and GitHub was not
+  asked;
 - `workflow_id` and `workflow_name`: the Workflow that would begin, or null with `no_run_reason`
   saying why none will;
 - `takes_along`: the numbers of the Tasks below it that are taken on with it;
 - `held_by`: the Tasks a Run would wait for, and `merges_without_you` as on the Dispatch sheet.
+
+cdeck [keeps in memory](../comments.md#comments) the Issue and Comments of a Linked Task in Intake
+as it last read them, so that a later reading is answered at once, and
+[reads them ahead](../board.md#intake-on-the-board) as you open Intake. The Notes are never kept. With
+`?check=true` GitHub is read again, which is what the Task panel asks for behind a kept text, and
+what it reads takes the kept text's place. If GitHub can't be read (`github_unreadable`) the kept
+text stays; an Issue found closed (`issue_not_open`) keeps none. Requests at the same time for one
+Issue share one read of GitHub.
 
 `POST /api/tasks/{id}/take-on` takes that text as `approved`, and `triage` (false for **Take on
 without Triage**). It is answered at once, with status 202 and `take_on`, what the Task now says of
@@ -91,6 +104,9 @@ While cdeck's database is busy, it repeats the whole Take on from its start, rea
 for a Linked Task, for about 2 minutes. They are counted from when cdeck begins on it, not from the
 press, so the wait for its turn is left out. The Task says Taking on… meanwhile. Only a busy database is
 tried again: any other reason ends the Take on at once.
+
+A Take on never goes by kept text: it reads GitHub again, and what it reads is kept, so that after
+`issue_changed` the Task opens with the new text at once.
 
 Another rule that stops the move or the Run says its own reason. Delete, which Dismisses a Linked
 Task's Issue, and a finish work while a Task is being taken on: it then says nothing, and no Run

@@ -236,6 +236,11 @@ def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
     return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
 
 
+def intake_cards(session: Session, project_id: int) -> list[Task]:
+    """The Project's Cards in Intake, in Card order."""
+    return _column_tasks(session, project_id, "intake")
+
+
 def next_cards(session: Session, project_id: int) -> list[Task]:
     """The Project's Cards in Next, in Card order."""
     return _column_tasks(session, project_id, "next")

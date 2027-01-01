@@ -74,6 +74,7 @@ from cdeck.session_host import SessionHost, TmuxSessionHost
 from cdeck.workflows import records
 from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.notifications import RunNotifier
+from cdeck.workflows.read_ahead import ReadAhead
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
 from cdeck.workflows.take_ons import TakeOns
@@ -417,6 +418,7 @@ def create_app(
         app.state.github,
         lambda: app.state.changes.publish(),
     )
+    app.state.read_ahead = ReadAhead(app.state.engine, app.state.github, stopping)
     app.add_middleware(PublishRequestedChanges, publish=lambda: app.state.changes.publish())
     # Added last, so that it stands in front of everything.
     app.add_middleware(AccessMiddleware, allowed_hosts=settings.allowed_hosts.split(","))

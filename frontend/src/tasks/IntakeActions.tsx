@@ -79,6 +79,11 @@ export function IntakeActions({
         </div>
       )}
       {error && state !== 'changed' && <p role="alert">{error.message}</p>}
+      {take.unchecked && (
+        <p role="status" className="muted">
+          {take.unchecked}
+        </p>
+      )}
       {state === 'changed' && (
         <div className="intake-changed">
           {/* A refused press says why itself. */}

@@ -13,6 +13,7 @@ from cdeck.github import GitHub
 from cdeck.push_sender import PushSender
 from cdeck.session_host import SessionHost
 from cdeck.workflows.draft_notifications import DraftNotifier
+from cdeck.workflows.read_ahead import ReadAhead
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.runs import Runs
 from cdeck.workflows.take_ons import TakeOns, note_seen
@@ -72,6 +73,10 @@ def get_take_ons(request: Request) -> TakeOns:
     return request.app.state.take_ons
 
 
+def get_read_ahead(request: Request) -> ReadAhead:
+    return request.app.state.read_ahead
+
+
 def get_request_session(
     session: Annotated[Session, Depends(get_session)],
     take_ons: Annotated[TakeOns, Depends(get_take_ons)],
@@ -97,3 +102,4 @@ ContinueFreshesDep = Annotated[ContinueFreshes, Depends(get_continue_freshes)]
 WipLimitDep = Annotated[int, Depends(get_wip_limit)]
 DraftNotifierDep = Annotated[DraftNotifier, Depends(get_draft_notifier)]
 ReadPathsDep = Annotated[ReadPathPolicy, Depends(get_read_paths)]
+ReadAheadDep = Annotated[ReadAhead, Depends(get_read_ahead)]
