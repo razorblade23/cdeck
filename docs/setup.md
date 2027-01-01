@@ -145,11 +145,17 @@ Nice=10
 
 Keep the cap at `1`: a second local Attempt at once only halves the speed of each. Do not change anything else about the service for cdeck's sake; cdeck only needs the address and the model of the Backend. The reference [`triage-local.yaml`](workflows/README.md#triage-localyaml) expects a Backend named `local`, such as `gemma4:e4b`, with the default context size. The experiment behind it is in [Local models for triage](research/local-triage.md).
 
+## The database
+
+A database in a file is in SQLite's WAL mode with `synchronous=NORMAL` ([ADR-0085](adr/0085-the-database-is-in-wal-mode-and-a-commit-does-not-wait-for-the-disk.md)), so that saving doesn't wait for the disk, and reading and saving don't block each other. A database from before is switched when cdeck first opens it. A power cut or a crash of the machine can undo what was saved just before it, but doesn't damage the database; a crash or stop of cdeck alone loses nothing.
+
+Beside the database file, SQLite keeps two files named after it, ending in `-wal` and `-shm`. The `-wal` file can hold changes that are not yet in the database file, so don't copy the database file alone: use a backup. Keep the database on a disk of the machine, as WAL mode doesn't work on a network filesystem.
+
 ## Backups
 
 The database holds specs, Notes and everything else you wrote in cdeck, so cdeck backs it up itself. When it starts, and then every ten minutes, it looks at its newest backup, and makes a new one if that is more than a day old or there is none. So a day cdeck was off, or a month, costs one backup at the next start, not a backlog. It keeps the newest 14 and removes the older ones.
 
-A backup is a complete copy made with SQLite's online backup, so one taken while cdeck is writing opens and is whole. It is written under a temporary name and renamed when finished, so a half-written file is never taken for a backup, and a leftover one is removed at the next backup. The files are named `cdeck-backup-YYYYMMDDTHHMMSSZ.db` (UTC) and go in `backups`, beside the database file, or in `CDECK_BACKUP_DIR`. Only files of that name are ever removed; anything else you keep in the folder is left alone. A database that is not a file, such as one in memory, is not backed up.
+A backup is a complete copy made with SQLite's online backup, so one taken while cdeck is writing opens and is whole. It is one file, with no `-wal` or `-shm` beside it. It is written under a temporary name and renamed when finished, so a half-written file is never taken for a backup, and a leftover one is removed at the next backup. The files are named `cdeck-backup-YYYYMMDDTHHMMSSZ.db` (UTC) and go in `backups`, beside the database file, or in `CDECK_BACKUP_DIR`. Only files of that name are ever removed; anything else you keep in the folder is left alone. A database that is not a file, such as one in memory, is not backed up.
 
 A backup that fails, for a full disk or a folder that can't be written, shows as a banner at the top of cdeck's pages with the reason, until a later backup succeeds. cdeck goes on working and tries again at the next look. After a restart the banner comes back only if a backup fails again.
 
