@@ -439,14 +439,20 @@ def test_the_wrapped_claude_code_can_ask_to_renew_an_expired_login(
     credentials.chmod(0o600)
     (made_up_home / ".claude.json").write_text("{}")
 
-    outcome = run_with_an_expired_login(
-        stepping.__file__,
-        tmp_path,
-        monkeypatch,
-        # A minute: where the renewal can't be reached, Claude Code retries for over three.
-        limits={"minutes": 1, "usd": 0.5, "turns": 3},
-        model="haiku",
-    )
+    # Twice at most: now and then the renewal failed with no answer from the server, and passed on
+    # the next run. Where the Sandbox blocks the host, it fails every time.
+    for attempt in ("first", "second"):
+        (tmp_path / attempt).mkdir()
+        outcome = run_with_an_expired_login(
+            stepping.__file__,
+            tmp_path / attempt,
+            monkeypatch,
+            # A minute: where the renewal can't be reached, Claude Code retries for over three.
+            limits={"minutes": 1, "usd": 0.5, "turns": 3},
+            model="haiku",
+        )
+        if outcome["reason"] != "time_limit":
+            break
 
     assert outcome["reason"] == "login_failed", outcome
     assert "could not be refreshed" in outcome["message"]
