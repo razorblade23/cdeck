@@ -89,10 +89,6 @@ class Node {
       if (found) return found
     }
   }
-  findAll(wanted: (node: Node) => boolean): Node[] {
-    const below = this.childNodes.flatMap((child) => child.findAll(wanted))
-    return wanted(this) ? [this, ...below] : below
-  }
 }
 
 class Page extends Node {
@@ -276,88 +272,115 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   assert.equal(presses.length, 1, 'Enter does nothing while it can’t be pressed')
 })
 
-/** The panel while the handoff is written, with Enter pressed on Cancel and not yet answered. */
-async function pressCancel(t: TestContext) {
-  const panel = await openPanel(t, underWay('writing_handoff', true))
-  const [button, cancel] = panel.container.findAll((node) => node.nodeName === 'BUTTON')
-  assert.equal(button.textContent, 'Writing the handoff…')
-  assert.equal(cancel.textContent, 'Cancel')
+/** The panel of a Task whose handoff is being written, with the keyboard focus on Cancel. */
+async function shownOnCancel(t: TestContext) {
+  const { container, presses, goesOnTo } = await openPanel(t, underWay('writing_handoff', true))
+  const cancel = container.find((n) => n.nodeName === 'BUTTON' && n.textContent === 'Cancel')
+  assert.ok(cancel, 'Cancel is offered')
   cancel.focus()
-  await pressEnter()
-  // Twice: a Cancel that can't be pressed for now mustn't be sent again.
-  await pressEnter()
-  assert.deepEqual(
-    panel.presses.map((press) => press.method),
-    ['DELETE'],
-    'Enter pressed Cancel, once',
-  )
-  return { ...panel, button }
+  return {
+    cancel,
+    presses,
+    alert: () => container.find((n) => n.attributes.role === 'alert')?.textContent,
+    async goesOnTo(next: ContinueFreshRead) {
+      await goesOnTo(next)
+      assert.ok(!container.contains(cancel), 'Cancel is gone')
+    },
+  }
 }
 
-test('the keyboard focus goes from Cancel to the main button once it is cancelled', async (t) => {
-  const { container, presses, serverSays, button } = await pressCancel(t)
-  const whilePending = page.activeElement.nodeName
+const cancelled: ContinueFreshRead = {
+  available: true,
+  refusal: null,
+  progress: {
+    state: 'stopped',
+    reason: { code: 'cancelled', message: 'Cancelled.' },
+    note_id: null,
+    can_cancel: false,
+  },
+}
 
-  serverSays({
-    available: true,
-    refusal: null,
-    progress: {
-      state: 'stopped',
-      reason: { code: 'cancelled', message: 'Cancelled, so no Note is saved.' },
-      note_id: null,
-      can_cancel: false,
-    },
+/** What has the keyboard focus: its element, and its words unless it is the whole page. */
+const focused = () => {
+  const { nodeName, textContent } = page.activeElement
+  return nodeName === 'BODY' ? 'BODY' : `${nodeName} ${textContent}`
+}
+
+for (const [how, next, label] of [
+  ['is cancelled from elsewhere', cancelled, 'Continue fresh'],
+  ["can't be cancelled any more", underWay('clearing', false), 'Clearing the conversation…'],
+] as const) {
+  test(`the keyboard focus on Cancel moves to Continue fresh once that ${how}`, async (t) => {
+    const shown = await shownOnCancel(t)
+
+    await shown.goesOnTo(next)
+
+    assert.equal(focused(), `BUTTON ${label}`)
   })
-  presses[0].answer(new Response(null, { status: 204 }))
-  await settle()
-  const buttons = container.findAll((node) => node.nodeName === 'BUTTON')
+}
+
+test('the keyboard focus on a refused Cancel moves to Continue fresh once that ends', async (t) => {
+  const shown = await shownOnCancel(t)
+  await pressEnter()
   assert.deepEqual(
-    buttons.map((node) => node.textContent),
-    ['Continue fresh'],
-    'Cancel has gone',
+    shown.presses.map((press) => press.method),
+    ['DELETE'],
+    'Enter pressed Cancel',
   )
+  shown.presses[0].answer(new Response(null, { status: 409 }))
+  await settle()
+  assert.equal(shown.alert(), 'DELETE /api/tasks/1/continue-fresh failed: 409')
+  assert.ok(page.activeElement === shown.cancel, 'Cancel is still there, and keeps the focus')
+
+  await shown.goesOnTo(cancelled)
+
+  assert.equal(shown.alert(), undefined)
+  assert.equal(focused(), 'BUTTON Continue fresh')
+})
+
+test('the keyboard focus moves from a pressed Cancel to Continue fresh', async (t) => {
+  const shown = await shownOnCancel(t)
+  await pressEnter()
+  assert.deepEqual(
+    shown.presses.map((press) => press.method),
+    ['DELETE'],
+    'Enter pressed Cancel',
+  )
+  const whileAsked = focused()
+  await pressEnter()
+  assert.equal(shown.presses.length, 1, 'Enter does nothing while cdeck has not answered')
+
+  shown.presses[0].answer(new Response(null, { status: 204 }))
+  await shown.goesOnTo(cancelled)
 
   assert.deepEqual(
-    {
-      'while cdeck has not answered': whilePending,
-      'once it is cancelled': page.activeElement.nodeName,
-    },
-    { 'while cdeck has not answered': 'BUTTON', 'once it is cancelled': 'BUTTON' },
+    { whileAsked, onceCancelled: focused() },
+    { whileAsked: 'BUTTON Cancelling…', onceCancelled: 'BUTTON Continue fresh' },
   )
-  assert.ok(page.activeElement === button, 'the main button has the focus')
 })
 
-test('the keyboard focus stays on a button when Cancel is refused', async (t) => {
-  const { container, presses } = await pressCancel(t)
-  presses[0].answer(Response.json({ message: 'It is too late to cancel.' }, { status: 409 }))
-  await settle()
-  assert.ok(container.find((node) => node.textContent === 'It is too late to cancel.'))
-  assert.equal(page.activeElement.nodeName, 'BUTTON')
-  assert.equal(page.activeElement.textContent, 'Cancel', 'Cancel is still there, and keeps it')
-})
-
-test('the keyboard focus goes to the main button when it gets too late to cancel', async (t) => {
-  const { container, goesOnTo } = await openPanel(t, underWay('writing_handoff', true))
-  const [button, cancel] = container.findAll((node) => node.nodeName === 'BUTTON')
-  cancel.focus()
-
-  await goesOnTo(underWay('clearing', false))
-
-  assert.equal(button.textContent, 'Clearing the conversation…')
-  assert.equal(page.activeElement.nodeName, 'BUTTON')
-  assert.ok(page.activeElement === button, 'the main button has the focus')
-})
-
-test('the keyboard focus stays where it is when Cancel goes without it', async (t) => {
-  const { container, goesOnTo } = await openPanel(t, underWay('writing_handoff', true))
-  const [, cancel] = container.findAll((node) => node.nodeName === 'BUTTON')
-  // It had the focus once, which the user has since moved on.
-  cancel.focus()
+test('the end of Continue fresh takes no focus that was not on Cancel', async (t) => {
+  const shown = await shownOnCancel(t)
   const elsewhere = page.body.appendChild(new Node('input'))
+  t.after(() => page.body.removeChild(elsewhere))
   elsewhere.focus()
 
-  await goesOnTo(underWay('clearing', false))
+  await shown.goesOnTo(cancelled)
 
-  assert.ok(!container.find((node) => node.textContent === 'Cancel'), 'Cancel has gone')
-  assert.ok(page.activeElement === elsewhere, 'the focus has not moved')
+  assert.ok(page.activeElement === elsewhere)
+})
+
+test('the keyboard focus moves from Cancel only once, not again as the panel is redrawn', async (t) => {
+  const shown = await shownOnCancel(t)
+  await shown.goesOnTo(underWay('clearing', false))
+  const button = page.activeElement
+  assert.equal(focused(), 'BUTTON Clearing the conversation…')
+  const elsewhere = page.body.appendChild(new Node('input'))
+  t.after(() => page.body.removeChild(elsewhere))
+  elsewhere.focus()
+
+  await shown.goesOnTo(cancelled)
+
+  assert.equal(button.textContent, 'Continue fresh', 'the panel was redrawn')
+  assert.ok(page.activeElement === elsewhere)
 })

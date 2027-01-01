@@ -87,7 +87,7 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model**, say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), and when the bars [offer Continue fresh](#continue-fresh-offer). cdeck saves them. **Back to board** leaves the page.
+**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model**, say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), when the bars [offer Continue fresh](#continue-fresh-offer), and how much [memory each step](#memory-per-step) of a Run may use. cdeck saves them. **Back to board** leaves the page.
 
 ### Default Agent
 
@@ -107,6 +107,15 @@ The **Continue fresh** section sets [the offer in the bars](#the-offer-in-the-ba
 - **Context use, in percent**, a whole number from 1 to 100, 70 until you change it. It is saved as you leave the field or press Enter, and anything else is refused under it. The percentage is of the auto-compact window, or of the model's whole window with auto-compact off, so the same figure can mean quite different amounts.
 
 Both reach open pages without a reload. `GET /api/continue-fresh-offer` gives `shown` and `percentage`; `PUT /api/continue-fresh-offer/shown` and `PUT /api/continue-fresh-offer/percentage` set each, for you only: an Agent is refused with `agent_forbidden`, and anything but a whole number from 1 to 100 with `percentage_invalid`.
+
+### Memory per step
+
+The **Memory per step** section sets how much memory one step of a Run may use, with all it starts, in every Project ([what happens at the limit](workflows/spec.md#a-steps-memory-adr-0083)):
+
+- **Limit the memory of each step**, on until you switch it off. The number is kept while it is off.
+- **Limit, in GB**, a whole number from 1 to 1024, 8 until you change it. It is saved as you leave the field or press Enter, and anything else is refused under it.
+
+A change applies to steps that start after it. Where no limit can be put on steps, as without systemd, the section says so and why. `GET /api/step-memory` gives `limited`, `gigabytes` and `problem` (why there is no limit here, or null); `PUT /api/step-memory/limited` and `PUT /api/step-memory/gigabytes` set the first two, for you only: an Agent is refused with `agent_forbidden`, and anything but a whole number from 1 to 1024 with `gigabytes_invalid`.
 
 ### Starter skills
 
@@ -346,7 +355,7 @@ Whatever the percentage and with the offer switched off, the bar shows one that 
 - While it can be cancelled, it is a cross, **Cancel Continue fresh**, dimmed and named **Cancelling…** while the Cancel is sent.
 - Once it is too late, it is the note again, dimmed, with what is going on in its tooltip.
 
-The second tap of a double tap on the icon does nothing, so that it can't cancel what the first one started. The reason one failed, or a press was refused, is in the line under the bar too. A refused Cancel is dropped, here and in the Task panel, once that one is no longer under way, and a refused **Send the Continuation Note** once the Note no longer waits to be sent. If the Note [didn't get through](#sending-the-note-again), the icon goes and **Send the Continuation Note** is in that line, below the reason. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. The keyboard focus stays on the icon as it changes. It moves to the icon from **Send the Continuation Note** once that is pressed, and to that button if the Note fails to get through again. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
+The second tap of a double tap on the icon does nothing, so that it can't cancel what the first one started. The reason one failed, or a press was refused, is in the line under the bar too. A refused Cancel is dropped, here and in the Task panel, once that one is no longer under way, a refused **Send the Continuation Note** once the Note no longer waits to be sent, and a refused press of Continue fresh once a later one is under way, for instance one pressed from another device. A later one that starts and ends between two reads of the Sessions goes unnoticed. If the Note [didn't get through](#sending-the-note-again), the icon goes and **Send the Continuation Note** is in that line, below the reason. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. The keyboard focus stays on the icon as it changes. It moves to the icon from **Send the Continuation Note** once that is pressed, and to that button if the Note fails to get through again. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
 
 While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), none of this shows.
 

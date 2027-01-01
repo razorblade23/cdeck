@@ -20,6 +20,7 @@ Common reasons, and what to do:
 | --- | --- |
 | The step ran out of time. | Raise `minutes`, then retry. |
 | The step reached its spend limit. | Raise `usd`, then retry. |
+| The step ran out of memory. | See [what used it](/cdeck/troubleshooting/#the-step-ran-out-of-memory), then retry. |
 | A Verify command failed. | Fix the branch in a [Session](/cdeck/sessions/start/), then retry. The commands run again before any Agent does. |
 | The Agent finished without the structured output the step asks for. | Retry. If it happens again, say in the prompt what to return. |
 | The Agent could not go on because a Plan limit was reached. | Retry after the limit resets. Or give the Step a [second Agent](/cdeck/steps/agent/#a-second-agent-for-a-plan-limit). |

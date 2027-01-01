@@ -148,11 +148,17 @@ const SEND = 'Send the Continuation Note'
 
 /**
  * Continue fresh for Task 7, whose Context is full, on which every press is refused with a bare
- * 409. Task 8 has a Session too, with none under way.
+ * 409. Task 8 has a Session too, with none under way unless `other` says so, and its presses are
+ * refused in the same way unless they are `accepted`.
  */
-async function shownAt(View: (props: { taskId: number }) => ReactNode, start: Progress) {
+async function shownAt(
+  View: (props: { taskId: number }) => ReactNode,
+  start: Progress,
+  { other = null, accepted = false }: { other?: Progress; accepted?: boolean } = {},
+) {
   let live: Live = { progress: start }
   let listed = true
+  let answered: Promise<void> = Promise.resolve()
   const sessionOf = (task_id: number, { progress, context = 80 }: Live) => ({
     task_id,
     usage: { context_percentage: context },
@@ -163,12 +169,16 @@ async function shownAt(View: (props: { taskId: number }) => ReactNode, start: Pr
     },
   })
   globalThis.fetch = async (url, init) => {
-    if ((init?.method ?? 'GET') !== 'GET') return new Response(null, { status: 409 })
+    if ((init?.method ?? 'GET') !== 'GET') {
+      await answered
+      const goesWell = accepted && String(url).startsWith('/api/tasks/8/')
+      return new Response(null, { status: goesWell ? 204 : 409 })
+    }
     if (url === '/api/continue-fresh-offer') return Response.json({ shown: true, percentage: 70 })
     assert.equal(url, '/api/sessions')
     if (!listed) return new Response(null, { status: 500 })
     const sessions = live.ended ? [] : [sessionOf(7, live)]
-    return Response.json([...sessions, sessionOf(8, { progress: null })])
+    return Response.json([...sessions, sessionOf(8, { progress: other })])
   }
 
   const container = new Node('div')
@@ -215,6 +225,15 @@ async function shownAt(View: (props: { taskId: number }) => ReactNode, start: Pr
     async moveOn(to: Progress, rest: Omit<Live, 'progress'> = {}) {
       live = { progress: to, ...rest }
       await refetch()
+    },
+    /** Has the next press wait for its refusal until the returned function is called. */
+    holdAnswer() {
+      let answer = () => {}
+      answered = new Promise((resolve) => (answer = resolve))
+      return async () => {
+        answer()
+        await settle()
+      }
     },
     /** Has the list of Sessions fail to be read, or be read again. */
     async list(readable: boolean) {
@@ -315,6 +334,73 @@ for (const { where, View, PRESS, CANCEL } of [inBar, inPanel]) {
 
     assert.equal(shown.alert(), CANCEL_REFUSED)
   })
+
+  test(`${where}, a refused press goes once the next Continue fresh has started`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    assert.equal(shown.alert(), PRESS_REFUSED)
+
+    // Started and cancelled on another page.
+    await shown.moveOn(writing)
+    assert.ok(shown.button(CANCEL), 'the next one is under way')
+    const whileUnderWay = shown.alert()
+    await shown.moveOn(cancelled)
+    assert.ok(shown.button(PRESS), 'Continue fresh is offered')
+    const onceCancelled = shown.alert()
+
+    assert.deepEqual(
+      { whileUnderWay, onceCancelled },
+      { whileUnderWay: undefined, onceCancelled: undefined },
+    )
+  })
+
+  // cdeck lists one as under way while it types the prompt, and refuses the press if that fails.
+  test(`${where}, a refused press stays though it was listed as under way itself`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    await shown.moveOn(writing)
+
+    await answer()
+    assert.equal(shown.alert(), PRESS_REFUSED)
+    await shown.moveOn(null)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+}
+
+for (const { where, View, PRESS } of [inBar, inPanel]) {
+  test(`${where}, a refused press outlasts a list of Sessions that can't be read`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    // Its own, still listed as the refusal arrives.
+    await shown.moveOn(writing)
+    await answer()
+
+    await shown.list(false)
+    await shown.list(true)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+
+  test(`${where}, a second refused press stays though it was listed as under way`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    // Past the double tap, which the bar takes for nothing.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    await shown.moveOn(writing)
+
+    await answer()
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
 }
 
 // Only the bar is switched from Task to Task: the panel is keyed by its Task.
@@ -347,3 +433,52 @@ for (const [what, start, label, message] of [
     assert.notEqual(bar.alert(), message)
   })
 }
+
+test('a refused press is gone if the next started while the bar showed another Task', async (t) => {
+  const bar = await shownAt(Bar, null)
+  t.after(bar.leave)
+  await bar.press(inBar.PRESS)
+  assert.equal(bar.alert(), PRESS_REFUSED)
+  await bar.show(8)
+
+  await bar.moveOn(writing)
+  await bar.show(7)
+
+  assert.equal(bar.alert(), undefined)
+})
+
+for (const [how, accepted, message] of [
+  ['that goes well', true, undefined],
+  ['that is refused too', false, 'DELETE /api/tasks/8/continue-fresh failed: 409'],
+] as const) {
+  test(`a refused press isn't shown under another Task after a Cancel there ${how}`, async (t) => {
+    const bar = await shownAt(Bar, null, { other: writing, accepted })
+    t.after(bar.leave)
+    await bar.press(inBar.PRESS)
+    assert.equal(bar.alert(), PRESS_REFUSED)
+    await bar.show(8)
+    assert.equal(bar.alert(), undefined)
+    // Longer than what is taken for the second tap of a double tap.
+    await new Promise((resolve) => setTimeout(resolve, 600))
+
+    await bar.press(inBar.CANCEL)
+
+    assert.equal(bar.alert(), message)
+  })
+}
+
+test('a Cancel keeps what the press before it on the same Task was refused for', async (t) => {
+  const bar = await shownAt(Bar, null)
+  t.after(bar.leave)
+  const answer = bar.holdAnswer()
+  // cdeck lists a press as under way while it types the prompt, and can still refuse it then.
+  await bar.press(inBar.PRESS)
+  await bar.moveOn(writing)
+  await answer()
+  assert.equal(bar.alert(), PRESS_REFUSED)
+  await new Promise((resolve) => setTimeout(resolve, 600))
+
+  await bar.press(inBar.CANCEL)
+
+  assert.equal(bar.alert(), PRESS_REFUSED)
+})

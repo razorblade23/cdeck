@@ -16,7 +16,8 @@ import { useForgetEndedRefusals } from './continueFreshRefusals'
  * pressed or how the last one ended under it. While one is under way the button says what cdeck is
  * doing, with **Cancel** until the conversation is being cleared, and after a Note that didn't get through
  * it sends it again. The Session's Context use stands after the buttons, while it is known. An Agent
- * that doesn't support Continue fresh has that figure alone. Key it by the Task.
+ * that doesn't support Continue fresh has that figure alone. Keyboard focus on Cancel moves to the
+ * button beside it as Cancel goes. Key it by the Task.
  */
 export function ContinueFresh({ taskId }: { taskId: number }) {
   const sessions = useLiveSessions().data?.list
@@ -26,21 +27,8 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   const cancel = useCancelContinueFresh(taskId)
   const send = useSendContinuationNote(taskId)
   const offer = useContinueFreshOffer().data
-  useForgetEndedRefusals(sessions, taskId, cancel, send)
-  const main = useRef<HTMLButtonElement>(null)
-  const cancelHadFocus = useRef(false)
-  // Its clean-up runs while Cancel is still in the page, and so still has the focus.
-  const cancelRef = useCallback((element: HTMLButtonElement) => {
-    return () => {
-      cancelHadFocus.current = element === document.activeElement
-    }
-  }, [])
-  // A Cancel that goes with the focus on it hands the focus to the button next to it.
-  useLayoutEffect(() => {
-    if (!cancelHadFocus.current) return
-    cancelHadFocus.current = false
-    main.current?.focus({ preventScroll: true })
-  })
+  useForgetEndedRefusals(sessions, taskId, press, cancel, send)
+  const keptFocus = useFocusFromCancel()
   if (session && wasUnderWay !== isUnderWay(session)) setWasUnderWay(isUnderWay(session))
   // Sessions that can't be listed say nothing of whether this one has ended.
   const view = sessions ? continueFreshView(session, wasUnderWay) : null
@@ -74,7 +62,7 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
       {action && (
         <div className="continue-fresh-row">
           <button
-            ref={main}
+            ref={keptFocus.main}
             type="button"
             className="quiet-button"
             data-busy={view.busy || undefined}
@@ -92,7 +80,7 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
           </button>
           {view.cancel && (
             <button
-              ref={cancelRef}
+              ref={keptFocus.cancel}
               type="button"
               aria-disabled={cancel.isPending || undefined}
               onClick={() => {
@@ -115,4 +103,23 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
       {action?.why && <p>{action.why}</p>}
     </div>
   )
+}
+
+/** Gives `main` the keyboard focus where `cancel` has it as it is taken out of the page. */
+function useFocusFromCancel() {
+  const main = useRef<HTMLButtonElement>(null)
+  const lost = useRef(false)
+  // Its clean-up runs while Cancel is still in the page, and so still has the focus. It must stay
+  // the same function, or each drawing would run it.
+  const cancel = useCallback((element: HTMLButtonElement) => {
+    return () => {
+      if (element.contains(document.activeElement)) lost.current = true
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (!lost.current) return
+    lost.current = false
+    main.current?.focus({ preventScroll: true })
+  })
+  return { main, cancel }
 }

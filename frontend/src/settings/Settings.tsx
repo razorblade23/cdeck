@@ -4,7 +4,7 @@ import { agentName, installedAgents } from '../agents/agents'
 import { DOCS_URL } from '../docsSite'
 import { Icon } from '../icons'
 import { useNarrowScreen } from '../layout'
-import { Page, PageHead, Panel } from '../page'
+import { Callout, Page, PageHead, Panel } from '../page'
 import { projectColourStyle } from '../projects/colour'
 import type { Project } from '../projects/api'
 import { useModels } from '../tasks/api'
@@ -27,7 +27,13 @@ import {
   type Skill,
 } from './api'
 import { Backends } from './Backends'
+import { NumberSetting } from './NumberSetting'
 import { CLAUDE_CODE_KEY, switchedOn } from './starterSkills'
+import {
+  useSetStepMemoryGigabytes,
+  useSetStepMemoryLimited,
+  useStepMemory,
+} from './stepMemoryApi'
 
 /**
  * The Settings page: the global Default model, the Backends, and the skills the Agent lists,
@@ -51,6 +57,7 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
           <DefaultModel />
         </div>
         <ContinueFreshOffer />
+        <MemoryPerStep />
         <Backends />
         <StarterSkills projects={projects} />
       </div>
@@ -171,19 +178,7 @@ function ContinueFreshOffer() {
   const offer = useContinueFreshOffer()
   const setShown = useSetContinueFreshShown()
   const setPercentage = useSetContinueFreshPercentage()
-  // What is typed and not yet saved, a refused value too.
-  const [typed, setTyped] = useState<string | null>(null)
   const saved = offer.data
-
-  function save() {
-    if (typed === null || !saved) return
-    // Nothing typed is no number, rather than 0, and is refused with the same words.
-    const percentage = typed.trim() === '' ? NaN : Number(typed)
-    if (percentage === saved.percentage) {
-      setTyped(null)
-      setPercentage.reset()
-    } else setPercentage.mutate(percentage, { onSuccess: () => setTyped(null) })
-  }
 
   return (
     <Panel
@@ -208,39 +203,73 @@ function ContinueFreshOffer() {
               onChange={(e) => setShown.mutate(e.target.checked)}
             />
           </label>
-          <form
-            noValidate
-            onSubmit={(e) => {
-              e.preventDefault()
-              save()
-            }}
-          >
-            <label className="field">
-              <span className="field-label">Context use, in percent</span>
-              <input
-                type="number"
-                className="percentage-field"
-                inputMode="numeric"
-                min={1}
-                max={100}
-                value={typed ?? String(saved.percentage)}
-                aria-describedby="continue-fresh-percentage-help"
-                aria-invalid={setPercentage.error ? true : undefined}
-                onChange={(e) => setTyped(e.target.value)}
-                onBlur={save}
-              />
-            </label>
-            {setPercentage.error && (
-              <p role="alert">Could not save: {setPercentage.error.message}</p>
-            )}
-            <p id="continue-fresh-percentage-help" className="field-hint">
-              The percentage is of the auto-compact window, or of the model’s whole window with
-              auto-compact off, so the same figure can mean quite different amounts.
-            </p>
-          </form>
+          <NumberSetting
+            label="Context use, in percent"
+            min={1}
+            max={100}
+            saved={saved.percentage}
+            set={setPercentage}
+            hint="The percentage is of the auto-compact window, or of the model’s whole window with auto-compact off, so the same figure can mean quite different amounts."
+          />
         </div>
       )}
       {setShown.error && <p role="alert">Could not save: {setShown.error.message}</p>}
+    </Panel>
+  )
+}
+
+/**
+ * The memory limit of each step of a Run. A change is saved at once: the switch as you flip it,
+ * the number as you leave the field or press Enter.
+ */
+function MemoryPerStep() {
+  const setting = useStepMemory()
+  const setLimited = useSetStepMemoryLimited()
+  const setGigabytes = useSetStepMemoryGigabytes()
+  const saved = setting.data
+  const limited = setLimited.isPending ? setLimited.variables : saved?.limited
+
+  return (
+    <Panel
+      id="step-memory"
+      icon="layers"
+      title="Memory per step"
+      description="The most memory one step of a Run may use, with all it starts. A step that needs more fails alone, and cdeck and other steps go on."
+    >
+      {setting.error && <p role="alert">Could not load the setting: {setting.error.message}</p>}
+      {setting.isPending && <p className="muted">Loading…</p>}
+      {saved && (
+        <div className="fields">
+          {saved.problem && (
+            <Callout tone="warning">
+              Steps have no memory limit on this machine. {saved.problem}
+            </Callout>
+          )}
+          <label className="setting-row">
+            <span className="setting-text">
+              <span className="setting-label">Limit the memory of each step</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={limited}
+              disabled={setLimited.isPending}
+              onChange={(e) => setLimited.mutate(e.target.checked)}
+            />
+          </label>
+          <NumberSetting
+            label="Limit, in GB"
+            min={1}
+            max={1024}
+            saved={saved.gigabytes}
+            set={setGigabytes}
+            disabled={!limited}
+            hint="A change applies to steps that start after it."
+          />
+        </div>
+      )}
+      {setLimited.error && <p role="alert">Could not save: {setLimited.error.message}</p>}
     </Panel>
   )
 }

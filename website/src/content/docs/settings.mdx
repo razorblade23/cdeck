@@ -7,7 +7,7 @@ cdeck works without changing anything. What you can change is in three places:
 
 | Place | What it holds | When it counts |
 | --- | --- | --- |
-| **More**, then **Settings** | Your Agents, their models and skills, for all Projects | At once |
+| **More**, then **Settings** | Your Agents, their models and skills, and the memory of a Step, for all Projects | At once |
 | **More**, then **Edit project** | One Project: its directory, its Tracks, how it merges | When you press **Save** |
 | The file `backend/.env` | Limits, network and costs, for all of cdeck | When you restart cdeck |
 
@@ -25,6 +25,10 @@ cdeck works without changing anything. What you can change is in three places:
 
 - **Offer it in the bars** shows the button above the Terminal. It is on by default. With it off, the Task still has the button.
 - **Context use, in percent** is how full the context must be, 70 by default. Claude Code counts up to the point where it compacts by itself, or the model's whole window if you turned that off.
+
+**Memory per step** is the most memory one Step of a Run may use, with every program it starts: 8 GB by default. A Step that needs more [fails alone](/cdeck/troubleshooting/#the-step-ran-out-of-memory), while cdeck and your other Runs go on. Raise it if your builds or tests need more. A change counts for Steps that start after it.
+
+The limit needs Linux with systemd. Where cdeck can't set one, such as on a Mac, this section says so.
 
 **Backends** are model servers of your own, such as Ollama, for [Model steps](/cdeck/steps/model/#running-it-on-a-local-model). Two settings below them belong to it:
 
