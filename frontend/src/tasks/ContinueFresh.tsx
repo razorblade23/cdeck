@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import {
   useCancelContinueFresh,
@@ -109,7 +109,8 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
 /**
  * Gives `main` the keyboard focus where it or `cancel` has it as it is taken out of the page, as
  * soon as `main` is there to take it. `listed` says whether the Sessions could be read: if they
- * could and there is no `main`, there is none to wait for.
+ * could and there is no `main`, there is none to wait for. Nor is it given once the user has focused
+ * or pressed something else meanwhile, even if that left the focus on the page's body.
  */
 function useKeptFocus(listed: boolean) {
   const button = useRef<HTMLButtonElement>(null)
@@ -132,6 +133,18 @@ function useKeptFocus(listed: boolean) {
     },
     [cancel],
   )
+  useEffect(() => {
+    const forget = () => {
+      lost.current = false
+    }
+    // Capturing, so that nothing on the page can keep them from here.
+    document.addEventListener('focusin', forget, true)
+    document.addEventListener('pointerdown', forget, true)
+    return () => {
+      document.removeEventListener('focusin', forget, true)
+      document.removeEventListener('pointerdown', forget, true)
+    }
+  }, [])
   useLayoutEffect(() => {
     if (!lost.current || (!button.current && !listed)) return
     lost.current = false

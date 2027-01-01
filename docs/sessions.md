@@ -237,7 +237,7 @@ Claude Code reports nothing as you interrupt it with Escape, so after an interru
 
 ### Writing the Continuation Note
 
-**Continue fresh** is one press that runs to the end by itself: the Agent writes a handoff, cdeck saves it on the Task as a Note, clears the conversation and sends the fresh one the Task with that Note, in the same Session and Terminal. The button in the Task panel shows for a Task with a live Session of an Agent that supports it, and is disabled, with the reason under it, while it can't be pressed. The keyboard focus stays on it as it changes, and comes to it from **Cancel** when **Cancel** goes while it has the focus. Both buttons are gone while the Sessions can't be read, and focus that was on one of them is on the button again once they can, unless you have moved it meanwhile. While one is under way, every open page shows how far it is:
+**Continue fresh** is one press that runs to the end by itself: the Agent writes a handoff, cdeck saves it on the Task as a Note, clears the conversation and sends the fresh one the Task with that Note, in the same Session and Terminal. The button in the Task panel shows for a Task with a live Session of an Agent that supports it, and is disabled, with the reason under it, while it can't be pressed. The keyboard focus stays on it as it changes, and comes to it from **Cancel** when **Cancel** goes while it has the focus. Both buttons are gone while the Sessions can't be read, and focus that was on one of them is on the button again once they can, unless you have moved it or pressed elsewhere on the page meanwhile. While one is under way, every open page shows how far it is:
 
 | The button reads | `state` | What is going on |
 | --- | --- | --- |

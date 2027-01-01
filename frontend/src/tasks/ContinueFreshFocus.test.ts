@@ -80,7 +80,9 @@ class Node {
     return false
   }
   focus() {
-    if (!this.disabled) page.activeElement = this
+    if (this.disabled || page.activeElement === this) return
+    page.activeElement = this
+    page.hears('focusin')
   }
   find(wanted: (node: Node) => boolean): Node | undefined {
     if (wanted(this)) return this
@@ -95,6 +97,10 @@ class Page extends Node {
   documentElement = new Node('html')
   body = this.documentElement.appendChild(new Node('body'))
   activeElement = this.body
+  /** Tells the document's own listeners of something that happened in the page. */
+  hears(type: string) {
+    for (const l of this.listeners) if (l.type === type) l.listener.call(this, { type })
+  }
   get defaultView() {
     return globalThis
   }
@@ -440,6 +446,32 @@ test('the Sessions being read again takes no focus the user has moved meanwhile'
   await goesOnTo(underWay('clearing', false))
   assert.equal(focused(), 'BODY')
 })
+
+for (const [what, leave] of [
+  [
+    'has moved on and then off again',
+    () => {
+      const elsewhere = page.body.appendChild(new Node('input'))
+      elsewhere.focus()
+      page.body.removeChild(elsewhere)
+    },
+  ],
+  ['has clicked on plain text', () => page.hears('pointerdown')],
+] as const) {
+  test(`the Sessions being read again gives no focus to Continue fresh once the user ${what}`, async (t) => {
+    const { goesOnTo, goesUnreadable, container } = await openPanel(t, ready)
+    container.find((node) => node.nodeName === 'BUTTON')!.focus()
+    await goesUnreadable()
+    leave()
+    assert.equal(focused(), 'BODY')
+
+    await goesUnreadable()
+    await goesOnTo(ready)
+
+    assert.ok(container.find((node) => node.nodeName === 'BUTTON'), 'Continue fresh is shown')
+    assert.equal(focused(), 'BODY')
+  })
+}
 
 test('the keyboard focus is not given to the button of a later Session', async (t) => {
   const { goesOnTo, goesUnreadable, container } = await openPanel(t, ready)
