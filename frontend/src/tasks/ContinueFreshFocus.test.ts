@@ -150,11 +150,12 @@ const { createRoot } = await import('react-dom/client')
 
 type ContinueFreshRead = components['schemas']['ContinueFreshRead']
 type State = components['schemas']['ContinueFreshProgress']['state']
+const pressed_at = '2027-01-01T10:00:00Z'
 
 const underWay = (state: State, can_cancel: boolean): ContinueFreshRead => ({
   available: false,
   refusal: { code: 'under_way', message: 'Continue fresh is already under way.' },
-  progress: { state, reason: null, note_id: null, can_cancel },
+  progress: { state, reason: null, note_id: null, can_cancel, pressed_at },
 })
 
 /**
@@ -250,7 +251,7 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   await goesOnTo({
     available: false,
     refusal: { code: 'mid_turn', message: 'Wait until Claude Code has ended its turn.' },
-    progress: { state: 'done', reason: null, note_id: 5, can_cancel: false },
+    progress: { state: 'done', reason: null, note_id: 5, can_cancel: false, pressed_at },
   })
   look('once it is done')
   await pressEnter()
@@ -297,6 +298,7 @@ const cancelled: ContinueFreshRead = {
     reason: { code: 'cancelled', message: 'Cancelled.' },
     note_id: null,
     can_cancel: false,
+    pressed_at,
   },
 }
 

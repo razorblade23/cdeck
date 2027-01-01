@@ -3015,6 +3015,11 @@ export interface components {
             note_id: number | null;
             /** Can Cancel */
             can_cancel: boolean;
+            /**
+             * Pressed At
+             * Format: date-time
+             */
+            pressed_at: string;
         };
         /** ContinueFreshRead */
         ContinueFreshRead: {

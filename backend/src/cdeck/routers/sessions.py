@@ -42,6 +42,8 @@ class ContinueFreshProgress(BaseModel):
     reason: ContinueFreshStop | None  # only if it `stopped` or is `note_not_sent`
     note_id: int | None  # of the Continuation Note, once it is saved
     can_cancel: bool  # whether a Cancel would still keep the conversation
+    # When it was pressed: the same until it ends, so it tells it from the one before.
+    pressed_at: datetime
 
 
 class ContinueFreshRead(BaseModel):

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 from threading import Thread
+from unittest.mock import ANY
 
 import pytest
 from fake_github import FakeGitHub
@@ -39,7 +40,13 @@ REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"  #
 HAND_BACK = '<agent-message from="a185a6">\n[Subagent hand-back]\n  Done.\n</agent-message>'
 # As Claude Code reports a longer text that was pasted.
 AS_REPORTED = f'\n\n<pasted_content id="1f0b">\n{HANDOFF_PROMPT}\n</pasted_content id="1f0b">\n'
-WRITING = {"state": "writing_handoff", "reason": None, "note_id": None, "can_cancel": True}
+WRITING = {
+    "state": "writing_handoff",
+    "reason": None,
+    "note_id": None,
+    "can_cancel": True,
+    "pressed_at": ANY,
+}
 
 
 def stand_in(host: FakeSessionHost) -> Callable[[int, str], None]:
@@ -155,6 +162,7 @@ def test_one_press_asks_for_a_handoff_and_saves_it_whole_as_a_note_by_the_agent(
     assert (prompt.text, prompt.stash_keys) == (HANDOFF_PROMPT, ("C-s",))
     look(client)  # the turn still reads as over from before the press
     assert progress(client) == WRITING
+    pressed_at = progress(client)["pressed_at"]
 
     session_host.begin_turn(task_id, AS_REPORTED)
     look(client)
@@ -171,6 +179,7 @@ def test_one_press_asks_for_a_handoff_and_saves_it_whole_as_a_note_by_the_agent(
         "reason": None,
         "note_id": note["id"],
         "can_cancel": False,
+        "pressed_at": pressed_at,  # the same through every step of one
     }
     assert len(session_host.live_sessions()) == 1
 

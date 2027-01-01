@@ -463,6 +463,22 @@ for (const { where, View, PRESS } of [inBar, inPanel]) {
 
     assert.equal(shown.alert(), PRESS_REFUSED)
   })
+
+  test(`${where}, a second refused press stays while the one that dropped the first is listed`, async (t) => {
+    const shown = await shownAt(View, null)
+    t.after(shown.leave)
+    await shown.press(PRESS)
+    await shown.moveOn({ ...cancelled, ...LATER })
+    assert.equal(shown.alert(), undefined)
+    // Past the double tap, which the bar takes for nothing.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    await shown.press(PRESS)
+    await shown.list(false)
+    await shown.list(true)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
 }
 
 // Only the bar is switched from Task to Task: the panel is keyed by its Task.
