@@ -464,6 +464,21 @@ for (const { where, View, PRESS } of [inBar, inPanel]) {
     assert.equal(shown.alert(), PRESS_REFUSED)
   })
 
+  // A press is listed in place of the one before it, and no longer once typing its prompt has failed.
+  test(`${where}, a refused press stays once neither it nor the one before it is listed`, async (t) => {
+    const shown = await shownAt(View, cancelled)
+    t.after(shown.leave)
+    const answer = shown.holdAnswer()
+    await shown.press(PRESS)
+    await shown.moveOn({ ...writing, ...LATER })
+
+    await answer()
+    assert.equal(shown.alert(), PRESS_REFUSED)
+    await shown.moveOn(null)
+
+    assert.equal(shown.alert(), PRESS_REFUSED)
+  })
+
   test(`${where}, a second refused press stays while the one that dropped the first is listed`, async (t) => {
     const shown = await shownAt(View, null)
     t.after(shown.leave)
