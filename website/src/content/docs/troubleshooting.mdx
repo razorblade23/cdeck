@@ -94,6 +94,8 @@ Every Agent of a Run works in a Sandbox, and it couldn't start. For Verify comma
 
 If it names `rg` and typing `rg` works for you, yours may be a shell function that Claude Code made. The Sandbox needs the real program. On Debian or Ubuntu, `sudo apt install ripgrep` gets it.
 
+**"The node on cdeck's PATH" can't be run, or gave no answer.** A version manager such as mise or asdf puts a stand-in named `node` on your `PATH`, which picks the real one. Here it found none. Set a default version in your version manager, or start cdeck with the `bin` folder of a real Node first on `PATH`. Then retry the Run.
+
 **The programs are there, but `bwrap` fails.** Ubuntu 23.10 and later stop programs from making the namespaces that `bwrap` needs. Some releases come with a rule that allows it. If yours doesn't, run the setup wizard again and it offers to add one for `bwrap` alone, or [add it by hand](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md#checking-the-sandbox). Don't turn the protection off for the whole machine.
 
 Then check it without cdeck. This should print `ok`:
