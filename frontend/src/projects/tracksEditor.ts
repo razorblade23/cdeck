@@ -1,4 +1,5 @@
 import type { Project } from './api'
+import { DEFAULT_PRIORITY, type Priority } from '../tasks/priority.ts'
 import { freeName, moveItem, nextKey } from './orderedList.ts'
 
 export type TrackBody = Project['tracks'][number]
@@ -22,6 +23,8 @@ export type RuleDraft = {
   areas: string[]
   workflow: string
   startWhenTakenOn: boolean
+  /** The fixed first rule has none: its Normal here is never shown or sent. */
+  priority: Priority
 }
 
 /** What a place of the list is: the fixed first rule, the catch-all last, or one of your own. */
@@ -42,13 +45,14 @@ export const draftsFromTracks = (tracks: TrackBody[]): RuleDraft[] =>
     areas: rule.areas ?? [],
     workflow: rule.workflow,
     startWhenTakenOn: rule.start_when_taken_on,
+    priority: rule.priority ?? DEFAULT_PRIORITY,
   }))
 
 const orNull = (values: string[]): string[] | null => (values.length === 0 ? null : values)
 
 /** The list as the Project API takes it: a part with nothing in it is left out, not empty. */
 export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
-  drafts.map((rule) => ({
+  drafts.map((rule, place) => ({
     name: rule.name.trim(),
     workflow: rule.workflow,
     kinds: orNull(rule.kinds),
@@ -56,16 +60,18 @@ export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
     areas: orNull(rule.areas),
     // A `human` Workflow runs nothing. The form keeps the tick in case you pick another again.
     start_when_taken_on: rule.workflow !== 'human' && rule.startWhenTakenOn,
+    priority: place === 0 ? null : rule.priority,
   }))
 
 /** A saved rule in the same shape {@link tracksBody} gives, so the two can be compared. */
-const normalised = (rule: TrackBody): TrackBody => ({
+const normalised = (rule: TrackBody, place: number): TrackBody => ({
   name: rule.name,
   workflow: rule.workflow,
   kinds: rule.kinds ?? null,
   efforts: rule.efforts ?? null,
   areas: rule.areas ?? null,
   start_when_taken_on: rule.start_when_taken_on,
+  priority: place === 0 ? null : (rule.priority ?? DEFAULT_PRIORITY),
 })
 
 /** Whether the list is not what the Project has saved. Only a changed list is sent. */
@@ -101,6 +107,7 @@ export function addRule(drafts: RuleDraft[]): RuleDraft[] {
     areas: [],
     workflow: '',
     startWhenTakenOn: false,
+    priority: DEFAULT_PRIORITY,
   }
   return [...drafts.slice(0, -1), added, ...drafts.slice(-1)]
 }
@@ -112,8 +119,8 @@ export function removeRule(drafts: RuleDraft[], key: number): RuleDraft[] {
 }
 
 /**
- * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow and
- * in whether it starts when taken on.
+ * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow, its
+ * Priority and whether it starts when taken on.
  */
 export function editRule(
   drafts: RuleDraft[],
@@ -125,7 +132,11 @@ export function editRule(
   if (part === 'first') return drafts
   const allowed =
     part === 'catch-all'
-      ? { workflow: change.workflow, startWhenTakenOn: change.startWhenTakenOn }
+      ? {
+          workflow: change.workflow,
+          startWhenTakenOn: change.startWhenTakenOn,
+          priority: change.priority,
+        }
       : change
   const next = Object.fromEntries(Object.entries(allowed).filter(([, v]) => v !== undefined))
   return drafts.map((rule) => (rule.key === key ? { ...rule, ...next } : rule))

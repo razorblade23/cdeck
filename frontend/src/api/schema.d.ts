@@ -3220,6 +3220,8 @@ export interface components {
             areas?: string[] | null;
             /** Start When Taken On */
             start_when_taken_on?: boolean | null;
+            /** Priority */
+            priority?: string | null;
         };
         /**
          * EmptyField
@@ -4477,6 +4479,12 @@ export interface components {
             /** Waits */
             waits: boolean;
         };
+        /**
+         * Priority
+         * @description The levels, highest first.
+         * @enum {string}
+         */
+        Priority: "urgent" | "high" | "normal" | "low";
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -6006,6 +6014,8 @@ export interface components {
             areas?: string[] | null;
             /** Start When Taken On */
             start_when_taken_on?: boolean | null;
+            /** Priority */
+            priority?: string | null;
         };
         /**
          * TrackChangeRead
@@ -6060,6 +6070,7 @@ export interface components {
              * @default false
              */
             start_when_taken_on: boolean;
+            priority?: components["schemas"]["Priority"] | null;
         };
         /** TrackRunDispatch */
         TrackRunDispatch: {

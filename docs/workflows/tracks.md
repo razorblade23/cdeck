@@ -89,8 +89,9 @@ Two Tracks are always there and can't be removed, moved or given another conditi
 1. `human`, first: **Kind is `human` → `human`**, so that work only you can do never goes to an
    Agent;
 2. `default`, last, the **catch-all**: no condition, and the Workflow you pick. A new Project's is
-   `human`, so a combination you didn't foresee never runs on a Workflow nobody meant for it. Only
-   its Workflow can change.
+   `human`, so a combination you didn't foresee never runs on a Workflow nobody meant for it. Its
+   name and conditions can't change; its Workflow, [Priority](#priority) and Start when taken on
+   can.
 
 Between them you add your own, each with a name (the rules of a Kind's name, once in the Project,
 and not `human` or `default`). For example, in this order:
@@ -112,6 +113,20 @@ Card, `▷ Run`, a Run ending). Reordering the rules moves every waiting Task at
 Unfinished Run, which keeps the Workflow it began with: a Run records, as it begins, the Track it
 ran under, the place of the matching rule and the Assessment then.
 
+### Priority
+
+Each Track but `human` has a **Priority**
+([ADR-0087](../adr/0087-a-tasks-priority-comes-from-its-track-and-orders-the-queue.md)): `urgent`,
+`high`, `normal` or `low`. `normal` is the default, and what a Track saved without one has. It is
+no condition: it changes neither what the Track matches nor which rules can never match. The
+Queue does not yet order Runs by it.
+
+The Project API reads it as `priority` on each of `tracks`, null for `human` alone, and saves it
+with the list. A level that doesn't exist is refused (`track_priority_unknown`) at that Track's
+place, and any level on `human` is refused as a change of the first rule (`tracks_first_rule`).
+`normal` is not stored, so a Project that sets no Priority keeps its `lists_version` and its Draft
+doesn't go stale.
+
 The Project API reads the list as `tracks` and saves it whole with `PATCH /api/projects/{id}`
 (`tracks`), after a check that refuses a list that can't be a Project's Tracks, with the reason:
 the fixed first rule (`tracks_first_rule`), the catch-all last and conditionless
@@ -130,9 +145,11 @@ it may be gone from the list, and neither does a missing built-in Kind.
 
 In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
 The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
-Remove, the first has no fields, and the catch-all has only its Workflow and Start when taken on. Each of your own rules
-has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything), a Workflow pick
-(none, `human` or a Workflow that names the Project), [Start when taken on](#start-when-taken-on), and Move up, Move down and Remove;
+Remove, the first has no fields, and the catch-all has only its Workflow, [Priority](#priority)
+and Start when taken on. Each of your own rules has a name, ticks for Kinds, Efforts and Areas
+(nothing ticked matches anything), a Workflow pick (none, `human` or a Workflow that names the
+Project), a Priority pick, [Start when taken on](#start-when-taken-on), and Move up, Move down
+and Remove;
 **Add a Track** adds one just above the catch-all. The Kinds and Areas offered are those in the form
 as it is now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
