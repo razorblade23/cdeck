@@ -439,8 +439,12 @@ Said of a Run, or its Agent step, that is waiting for its turn to run, for its T
 _Avoid_: Pending, waiting
 
 **Queue**:
-A Project's Queued Runs, in the order they will run, oldest first. One that cannot start for a reason of its own holds up no other, and a Run going straight on to a next step under the same limit as its last may go ahead of them all. It is not the Next Column.
+A Project's Queued Runs, in the order they will run: by Priority, and oldest first within one. One that cannot start for a reason of its own holds up no other, and a Run going straight on to a next step under the same limit as its last may go ahead of those of its own Priority or lower. It is not the Next Column.
 _Avoid_: Backlog, task queue
+
+**Priority**:
+Which Queued Run gets a free place first: Urgent, High, Normal or Low. A Project sets one for each Track, Normal unless it says otherwise, and only you may set another on a single Task. An untriaged Task is Normal, and a Child Run has its Parent Run's unless you set one on the Child Task. It means the same in every Project. It never stops a running step, and a Run that needs no place holds back no other, whatever its Priority.
+_Avoid_: Importance, severity, rank, weight
 
 **Agent step limit**:
 How many Agent steps that may change files may run at once in one Project, a cancelled one still stopping among them. Each Project has its own count. Sessions and read-only steps don't count.
