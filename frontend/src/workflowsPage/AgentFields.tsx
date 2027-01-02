@@ -546,6 +546,7 @@ const ASSESS_NAMES: Record<AssessField, string> = {
   effort: 'Effort field',
   areas: 'Areas field',
   reason: 'Reason field',
+  note: 'Note field',
   overlaps: 'Overlaps field',
 }
 
@@ -571,7 +572,8 @@ export function AssessFields({ source, path, agent }: Part) {
             cdeck gives every Kind, or a choice field of Kinds; the effort a choice field of
             trivial, small and large; the areas a list of text, which cdeck gives every Area of the
             Project. It takes a required text field for the reason and, optionally, a required
-            list of whole numbers for the Tasks it overlaps.
+            list of whole numbers for the Tasks it overlaps. It can also name a text field that is left on
+            the Task as a Note of the Category triage; a Model step with a Backend can't.
           </small>
           <span>Assess when</span>
           <WhenValues source={source} path={path} agent={agent} list="assessWhen" />

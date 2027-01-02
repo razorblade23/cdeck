@@ -368,6 +368,7 @@ test('an assessment is added empty, filled in, changed and removed, the rest sta
     effort: null,
     areas: null,
     reason: '',
+    note: null,
     overlaps: null,
   })
   let text = added
@@ -381,6 +382,7 @@ test('an assessment is added empty, filled in, changed and removed, the rest sta
     effort: null,
     areas: null,
     reason: 'why',
+    note: null,
     overlaps: 'near',
   })
   assert.ok(
@@ -391,6 +393,9 @@ test('an assessment is added empty, filled in, changed and removed, the rest sta
   assert.ok(!cleared.includes('overlaps'))
   assert.deepEqual(setAssessField(added, T, 'overlaps', ''), [])
   assert.deepEqual(setAssessField(added, T, 'effort', ''), [])
+  const noted = edited(text, ...setAssessField(text, T, 'note', 'found'))
+  assert.equal(readAgent(noted, T).assess!.note, 'found')
+  assert.ok(!edited(noted, ...setAssessField(noted, T, 'note', '')).includes('note:'))
   assert.equal(edited(text, ...removeAssess(T)), ASSESSED)
 })
 

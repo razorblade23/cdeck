@@ -139,7 +139,7 @@ function slotLength([key, second, third]: (string | number)[]): number {
       if (second === 'questions') return 2
       return second === 'when' && third !== undefined ? 3 : 1
     case 'assess':
-      if (['kind', 'effort', 'areas', 'reason', 'overlaps'].includes(String(second))) return 2
+      if (['kind', 'effort', 'areas', 'reason', 'note', 'overlaps'].includes(String(second))) return 2
       return second === 'when' && third !== undefined ? 3 : 1
     default:
       return 1

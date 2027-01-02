@@ -57,14 +57,21 @@ def _agent(step: dict) -> str:
         f"{who} works on the Task with the {skill} skill" if skill else f"{who} works on the Task"
     )
     if step.get("changes_files") is False:
-        return f"{what} without changing files."
-    return f"{what} in its Worktree."
+        return f"{what} without changing files.{_noting(step)}"
+    return f"{what} in its Worktree.{_noting(step)}"
 
 
 def _model(step: dict) -> str:
     backend = _text(step, "backend")
     where = f" on the {backend} Backend" if backend else ""
-    return f"Asks a model one question{where} and reads a structured answer."
+    return f"Asks a model one question{where} and reads a structured answer.{_noting(step)}"
+
+
+def _noting(step: dict) -> str:
+    """What a Step's `assess.note` adds to its sentence (ADR-0089)."""
+    assess = step.get("assess")
+    field = _text(assess, "note") if isinstance(assess, dict) else None
+    return "" if field is None else f" Leaves what it found, its `{field}`, as a Note on the Task."
 
 
 def _condition(step: dict) -> str:

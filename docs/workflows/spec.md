@@ -1226,6 +1226,8 @@ It describes the Task, and the Project's Tracks decide where it goes.
   A Project's Triage Workflow is a pick of its own.
 - An Agent or Model step may declare `assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason }`.
   `when` and `reason` are required, and at least one of `kind`, `effort` and `areas`.
+  An optional `note: <field>` names a text field (`type: string`) of the `output` ([below](#the-note-of-an-assessment-adr-0089)).
+  A Model step with a `backend` may not have it.
   An optional `overlaps: <field>` names a required field of the `output` with `type: array` and `items: {type: integer}`.
   `when` has the shape of `fails_on`, and each value in it must be one of the `enum` of a required field of the `output`.
   `kind` names a text field (`type: string`) of the `output`, or one with an `enum` whose values are Kinds of the Projects the file names.
@@ -1233,6 +1235,13 @@ It describes the Task, and the Project's Tracks decide where it goes.
   `areas` names an array whose `items` are text (`type: string`), or have an `enum` whose values are Areas of the Projects the file names.
   `reason` names a required text field.
   Anything else makes the file invalid.
+- <a id="the-note-of-an-assessment-adr-0089"></a>**The Note of an Assessment** ([ADR-0089](../adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)).
+  Once the Assessment is accepted, cdeck writes the field that `note` names on the Task as a Note of the Category `triage`, by cdeck and with the Run: for a first Assessment and for an Escalate alike, also one that then waits At a Gate.
+  The Follow-on Run holds it with the other Notes the Run wrote.
+  It supersedes the earlier current `triage` Notes of the Task that are by Agents or cdeck, never yours.
+  A Step of a Run writes one such Note: a restart, a Retry and a later Pass of a Repeat write no second one.
+  An empty field writes none and marks nothing, and nothing is written where nothing is assessed (the output doesn't match `when`, or `ask` or a failed check holds the Step).
+  A text longer than a Note may be (200,000 characters) is cut off.
 - **`track:` is invalid**, and its message says to use `assess:`.
   There is no automatic rewrite of your own Workflow files.
 - **What cdeck offers.**
