@@ -2025,6 +2025,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/merge/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Waiting
+         * @description **Stop waiting**: end a merge that waits for checks, merging nothing. The Pull request stays
+         *     open. Refused once the merge itself has begun.
+         */
+        post: operations["stop_waiting_api_tasks__task_id__merge_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/runs": {
         parameters: {
             query?: never;
@@ -3778,6 +3799,8 @@ export interface components {
             refusal: string | null;
             /** Local */
             local: boolean;
+            /** Waits For Checks */
+            waits_for_checks: boolean;
             /** Target Branch */
             target_branch: string | null;
             /** Pushes */
@@ -3818,6 +3841,8 @@ export interface components {
              * @default 0
              */
             seconds: number;
+            /** Waiting Seconds */
+            waiting_seconds?: number | null;
             /** Mode */
             mode?: ("finish" | "merge-local" | "merge-open" | "merge-new") | null;
             /**
@@ -3881,6 +3906,8 @@ export interface components {
              * @default false
              */
             new_pull_request: boolean;
+            /** Skip Checks */
+            skip_checks?: boolean | null;
         };
         /**
          * MergeUnavailableRead
@@ -10362,6 +10389,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolveRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_waiting_api_tasks__task_id__merge_stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeProgressRead"];
                 };
             };
             /** @description Validation Error */

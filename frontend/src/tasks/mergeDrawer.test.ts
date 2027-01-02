@@ -231,12 +231,14 @@ const assessment = (changes: Record<string, unknown> = {}) => ({
   resolve: null,
   resolution_tested: null,
   readiness: null,
+  waits_for_checks: false,
   ...changes,
 })
 
 const progress = (changes: Record<string, unknown> = {}) => ({
   state: 'none',
   seconds: 0,
+  waiting_seconds: null,
   mode: null,
   draft: false,
   target_branch: null,
@@ -297,9 +299,11 @@ async function open(t: TestContext, where: 'section' | 'panel' = 'section') {
   }
   const asked = { assessment: 0 }
   const presses: Record<string, unknown>[] = []
+  const posted: string[] = []
   t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') return Promise.resolve(Response.json(server.task))
     if (init?.method === 'POST') {
+      posted.push(url)
       presses.push(JSON.parse(String(init.body)))
       const answer = server.merge()
       return answer
@@ -378,6 +382,7 @@ async function open(t: TestContext, where: 'section' | 'panel' = 'section') {
     server,
     asked,
     presses,
+    posted,
     client,
     render,
     find,
@@ -792,4 +797,120 @@ test('Look again with nothing read yet gives the focus to Cancel too', async (t)
   await press(shown.find('BUTTON', 'Look again')!)
 
   assert.ok(page.activeElement === shown.find('BUTTON', 'Cancel'))
+})
+
+const more = 'More ways to merge'
+const skip = 'Merge without waiting for checks'
+
+async function drawerThatWaits(t: TestContext) {
+  const shown = await open(t)
+  shown.server.assessment = () =>
+    Promise.resolve(Response.json(assessment({ waits_for_checks: true })))
+  await shown.rereadQuietly()
+  await shown.openDrawer()
+  const toggle = () =>
+    shown.dialog()!.find((n) => n.nodeName === 'BUTTON' && n.attributes['aria-label'] === more)
+  return { shown, toggle }
+}
+
+test('Merge waits for the checks, and the focus starts on Cancel', async (t) => {
+  const { shown, toggle } = await drawerThatWaits(t)
+
+  assert.ok(toggle())
+  assert.equal(shown.find('BUTTON', skip), undefined, 'not offered until opened')
+  assert.equal(page.activeElement.textContent, 'Cancel')
+  assert.match(shown.text(), /It merges only once the checks allow it\./)
+
+  await press(shown.merge()!)
+
+  assert.equal(shown.presses[0].skip_checks, undefined)
+})
+
+test('the menu of Merge merges without waiting for checks', async (t) => {
+  const { shown, toggle } = await drawerThatWaits(t)
+
+  await press(toggle()!)
+  const option = shown.find('BUTTON', skip)!
+  assert.ok(page.activeElement === option, 'the focus is on what opened')
+  await press(option)
+
+  assert.equal(shown.presses[0].skip_checks, true)
+  assert.equal(shown.dialog(), undefined)
+})
+
+test('Escape closes the menu of Merge and leaves the drawer open', async (t) => {
+  const { shown, toggle } = await drawerThatWaits(t)
+  await press(toggle()!)
+  const option = shown.find('BUTTON', skip)!
+  const stopped: boolean[] = []
+  const key = Object.keys(option).find((name) => name.startsWith('__reactProps'))!
+  const props = (option as unknown as Record<string, { onKeyDown: (e: object) => void }>)[key]
+
+  await act(async () =>
+    props.onKeyDown({ key: 'Escape', stopPropagation: () => stopped.push(true) }),
+  )
+  await settle()
+
+  assert.deepEqual(stopped, [true], 'kept from the drawer')
+  assert.equal(shown.find('BUTTON', skip), undefined)
+  assert.ok(page.activeElement === toggle())
+})
+
+test('with nothing to wait for Merge has no menu', async (t) => {
+  const shown = await open(t)
+  await shown.openDrawer()
+
+  assert.ok(shown.merge())
+  assert.equal(
+    shown.dialog()!.find((n) => n.attributes['aria-label'] === more),
+    undefined,
+  )
+})
+
+test('a waiting merge says so with its time, and Stop waiting stops it', async (t) => {
+  t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
+  const shown = await open(t)
+  const waiting = progress({
+    state: 'working',
+    mode: 'merge-open',
+    seconds: 200,
+    waiting_seconds: 185,
+  })
+
+  await shown.told(waiting) // as after a reload, or on another device
+
+  assert.match(shown.text(), /Waiting for checks… · 3 min/)
+  const stop = shown.find('BUTTON', 'Stop waiting')!
+  shown.server.merge = () => Promise.resolve(Response.json(waiting))
+  shown.server.progress = progress({ state: 'failed', message: 'You stopped waiting.' })
+  await press(stop)
+
+  assert.deepEqual(shown.posted, ['/api/tasks/1/merge/stop'])
+  assert.equal(shown.find('BUTTON', 'Stop waiting'), undefined)
+  assert.match(shown.text(), /You stopped waiting\./)
+  assert.equal(page.activeElement.attributes.role, 'status', 'the focus is on the line')
+  assert.equal(disabled(shown.find('BUTTON', 'Merge')!), false)
+})
+
+test('a stop that came too late says why', async (t) => {
+  t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
+  const shown = await open(t)
+  await shown.told(progress({ state: 'working', mode: 'merge-open', waiting_seconds: 1 }))
+  shown.server.merge = () =>
+    Promise.resolve(
+      Response.json({ reason: 'merge_not_waiting', message: 'Too late.' }, { status: 409 }),
+    )
+
+  await press(shown.find('BUTTON', 'Stop waiting')!)
+
+  assert.match(shown.text(), /Too late\./)
+})
+
+test('a merge that does not wait has no Stop waiting', async (t) => {
+  t.mock.method(QueryClient.prototype, 'prefetchQuery', () => Promise.resolve())
+  const shown = await open(t)
+
+  await shown.told(progress({ state: 'working', mode: 'merge-open' }))
+
+  assert.equal(shown.find('BUTTON', 'Stop waiting'), undefined)
 })

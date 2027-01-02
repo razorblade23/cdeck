@@ -118,7 +118,10 @@ class Merges:
             found = self._by_task[task_id]
             if found.stop_asked:
                 return False
-            self._by_task[task_id] = replace(found, waiting_since=None)
+            # Nothing is pushed or opened any more: what is left is the merge itself.
+            self._by_task[task_id] = replace(
+                found, waiting_since=None, mode="merge-open", draft=False
+            )
         return True
 
     def stop(self, task_id: int) -> bool:

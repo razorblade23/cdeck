@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { duration } from '../duration.ts'
 
 /** Where a Task's Pull request stands, as the backend reports it. */
 export type PullRequestState = components['schemas']['PullRequestRead']
@@ -168,6 +169,14 @@ export type MergeBody = {
   expected_head: string
   /** The dialog showed that a Pull request is opened, so it needs a title. */
   new_pull_request: boolean
+  /** **Merge without waiting for checks**. */
+  skip_checks?: boolean
+}
+
+/** Whether a press would wait for checks, and so may be made without waiting for them. */
+export function offersSkip(assessment: MergeAssessment): boolean {
+  const mode = mergeMode(assessment)
+  return assessment.waits_for_checks && (mode === 'merge-open' || mode === 'merge-new')
 }
 
 /** What a press of Merge sends. Title and body only count where a Pull request is opened. */
@@ -176,6 +185,7 @@ export function mergeRequest(
   title: string,
   body: string,
   chosen: string | null,
+  skipChecks = false,
 ): MergeBody {
   const opening = mergeMode(assessment) === 'merge-new'
   // A merge made with git has no title, description or method.
@@ -186,6 +196,7 @@ export function mergeRequest(
     ...method,
     expected_head: assessment.head ?? '',
     new_pull_request: opening,
+    ...(skipChecks ? { skip_checks: true } : {}),
   }
 }
 
@@ -310,6 +321,10 @@ export function sectionButton(
 
 /** The line of a working merge, `seconds` after it began. */
 export function workingLine(progress: MergeProgress, seconds: number): string {
+  if (isWaiting(progress)) {
+    const text = 'Waiting for checks…'
+    return seconds < 60 ? waitingLine(text, seconds) : `${text} · ${duration(seconds * 1000)}`
+  }
   if (!progress.mode) return waitingLine('Looking at the branch…', seconds)
   return mergingLine(progress.mode, progress.draft, seconds, {
     target: progress.target_branch ?? null,
@@ -317,9 +332,18 @@ export function workingLine(progress: MergeProgress, seconds: number): string {
   })
 }
 
-/** How long a working merge has taken: as the server said, and since that was received. */
+/** Whether a working merge waits for checks, and so can be stopped. */
+export function isWaiting(progress: MergeProgress | undefined): boolean {
+  return progress?.state === 'working' && progress.waiting_seconds != null
+}
+
+/**
+ * How long a working merge has taken, or has waited for checks where it does: as the server said,
+ * and since that was received.
+ */
 export function secondsSoFar(progress: MergeProgress, receivedAt: number, now: number): number {
-  return progress.seconds + Math.max(0, Math.floor((now - receivedAt) / 1000))
+  const said = progress.waiting_seconds ?? progress.seconds
+  return said + Math.max(0, Math.floor((now - receivedAt) / 1000))
 }
 
 /** The lines under the button once a merge has ended, each a warning or not. */

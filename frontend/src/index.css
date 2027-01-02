@@ -2856,6 +2856,20 @@ form.fits-phone,
   gap: 4px;
 }
 
+/* A button joined to the one that opens other ways to do the same. */
+.merge-split {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.merge-split > :first-child:not(:only-child) {
+  border-radius: var(--control-radius) 0 0 var(--control-radius);
+}
+
+.merge-split > :last-child:not(:only-child) {
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+}
+
 .merge-field {
   display: grid;
   gap: 2px;

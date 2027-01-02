@@ -402,8 +402,9 @@ function WaitForChecksSwitch(props: {
       <span className="setting-text">
         <span className="setting-label">Wait for checks</span>
         <span className="setting-description">
-          A Merge step waits for the checks of the commit it merges, up to 60 minutes. Off, it does
-          not look at checks: it merges, and GitHub may still refuse, for a required check.
+          A Merge step, and Merge pressed by you, wait for the checks of the commit they merge, up
+          to 60 minutes. Off, neither looks at checks: they merge, and GitHub may still refuse, for a
+          required check.
         </span>
       </span>
       <input
