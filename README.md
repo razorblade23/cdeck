@@ -133,6 +133,8 @@ make test           # the backend's fast tests, and the frontend's
 make test-full      # all tests: run once before a Pull request
 ```
 
+`make test-full` includes the [browser tests](docs/testing.md#browser-tests), which need tmux and the Chromium that `make install` downloads.
+
 [Testing](docs/testing.md) says what sets the fast tests apart, and how runs of the others take turns.
 
 ## Documentation
