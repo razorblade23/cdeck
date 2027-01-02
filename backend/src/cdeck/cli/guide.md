@@ -129,10 +129,11 @@ cdeck project draft lists.json --reason "Add a Track for documentation work"
 - Each list is whole, not a set of changes. A list you leave out of the file is kept as it is.
 - Order decides: the first Track that matches a Task wins. The first Track is fixed, and the last is the catch-all, whose name and conditions can't change.
 - `start_when_taken_on` on a Track says that its Workflow begins by itself once a Task the user takes on has been triaged, so change it only when the user asks. Keep it as you read it: a Track you list without it has it off.
+- `priority` on a Track says which of its Tasks' Queued Runs get a free place first: `urgent`, `high`, `normal` or `low`. Change it only when the user asks. Keep it as you read it: a Track you list without it is `normal`. The fixed first Track has none.
 - Keep `version` as you read it: it tells the user if the lists changed since.
 - A Track may name a Workflow that isn't there yet (propose it with `cdeck workflow draft`). The user can save once it is there.
 - A Project has one Draft: a later one replaces it.
-- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user. It also names the Tracks whose `start_when_taken_on` it would turn on or off.
+- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user. It also names the Tracks whose `start_when_taken_on` it would turn on or off, and those whose `priority` it would change.
 
 ## Conventions
 

@@ -4550,6 +4550,8 @@ export interface components {
             starts_on: string[];
             /** Starts Off */
             starts_off: string[];
+            /** Priorities Changed */
+            priorities_changed: string[];
         };
         /** ProjectRead */
         ProjectRead: {
