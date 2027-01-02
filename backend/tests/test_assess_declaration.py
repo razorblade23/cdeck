@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from test_backends import add as add_backend
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_validation import DELEGATE, entry_of
 from test_projects import make_project
@@ -15,7 +16,7 @@ from test_workflow_validation import only_entry
 from track_helpers import add_kinds
 from workflow_helpers import listed, write_workflow
 
-from cdeck.workflows import files
+from cdeck.workflows import files, step_sentences
 
 WHEN = "when: {outcome: [needs_info]}"
 ASSESS = "{" + WHEN + ", kind: kind, effort: effort, areas: areas, reason: why}"
@@ -274,7 +275,15 @@ def test_the_published_schema_describes_assess() -> None:
     assess = files.schema()["$defs"]["agent"]["properties"]["assess"]
 
     assert assess["required"] == ["when", "reason"]
-    assert set(assess["properties"]) == {"when", "kind", "effort", "areas", "reason", "overlaps"}
+    assert set(assess["properties"]) == {
+        "when",
+        "kind",
+        "effort",
+        "areas",
+        "reason",
+        "note",
+        "overlaps",
+    }
     assert assess["description"] and all(p["description"] for p in assess["properties"].values())
     assert "track" not in files.schema()["$defs"]["agent"]["properties"]
 
@@ -318,3 +327,51 @@ def test_a_workflow_naming_a_new_kind_and_area_can_be_picked_in_the_request_that
     assert added.status_code == 200, added.text
     # Picked anew in the request that takes away the Kind it names.
     assert (dropped.status_code, dropped.json()["reason"]) == (422, "track_pick_invalid")
+
+
+def noted(field: str) -> str:
+    return "{" + WHEN + ", kind: kind, reason: why, note: " + field + "}"
+
+
+def test_an_assess_may_name_a_text_field_for_the_note(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    entry = only_entry(client, tmp_path, workflows, assessing(noted("why")))
+
+    assert entry["unusable_reason"] is None
+
+
+@pytest.mark.parametrize("field", ["nope", "count", "areas"])
+def test_a_note_naming_no_text_field_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path, field: str
+) -> None:
+    entry = only_entry(client, tmp_path, workflows, assessing(noted(field)))
+
+    assert f"`assess.note` names '{field}', which must be a text field" in entry["unusable_reason"]
+
+
+@pytest.mark.parametrize("backend", ["", "    backend: local\n"])
+def test_a_model_step_may_name_a_note_only_without_a_backend(
+    client: TestClient, tmp_path: Path, workflows: Path, backend: str
+) -> None:
+    add_backend(client, name="local")
+    text = assessing(noted("why")).replace(
+        "    type: agent\n    changes_files: false\n",
+        f"    type: model\n    prompt: Triage it.\n{backend}",
+    )
+
+    entry = only_entry(client, tmp_path, workflows, text)
+
+    if backend:
+        assert "`assess.note` is not for a Model step with a `backend`" in entry["unusable_reason"]
+    else:
+        assert entry["unusable_reason"] is None
+
+
+def test_the_sentence_of_a_step_says_that_it_leaves_a_note() -> None:
+    step = {"id": "triage", "type": "agent", "assess": {"note": "found"}}
+
+    said = step_sentences.sentences({"steps": [step, {**step, "id": "ask", "type": "model"}]})
+
+    for sentence in said.values():
+        assert sentence.endswith("Leaves what it found, its `found`, as a Note on the Task.")

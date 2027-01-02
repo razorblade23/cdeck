@@ -283,6 +283,8 @@ the Draft and the form. A save without having opened the Draft leaves it waiting
   Run. On a Triage step `kind` and `effort` must be given (`areas` may be empty), or the Step fails
   (`assessment_incomplete`). A Kind or Area removed while the Step ran fails it too
   (`assessment_value_removed`), and it can be retried.
+  Where `assess:` names a `note`, that field is written on the Task as a Note of the Category
+  `triage` ([spec](spec.md#the-note-of-an-assessment-adr-0089)).
 - **An Escalate**, an `assess:` that fires on a Task that is already triaged, revises the
   Assessment from inside a Run ([below](#an-escalate)).
 - **You** change it on the Card, or over the API, while the Task has no Unfinished Run

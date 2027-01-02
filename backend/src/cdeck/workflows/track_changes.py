@@ -20,7 +20,14 @@ from cdeck.board import kinds, labels, routing, track_workflow
 from cdeck.board.models import AssessmentSource, Project, Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
-from cdeck.workflows import carry_over_note, files, follow_on_notes, merge_verdict, rendering
+from cdeck.workflows import (
+    assessment_note,
+    carry_over_note,
+    files,
+    follow_on_notes,
+    merge_verdict,
+    rendering,
+)
 from cdeck.workflows.models import Run, Step, live
 from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import (
@@ -42,6 +49,7 @@ class AssessmentChange:
     effort: str | None
     areas: list[str] | None
     reason: str
+    note: str | None = None  # the text of the field `assess.note` names
 
 
 def assessment_change(assess: dict[str, Any] | None, output: Any) -> AssessmentChange | None:
@@ -67,6 +75,7 @@ def assessment_change(assess: dict[str, Any] | None, output: Any) -> AssessmentC
         effort=text("effort"),
         areas=[rendering.as_text(a) for a in areas] if isinstance(areas, list) else None,
         reason=reason,
+        note=text("note"),
     )
 
 
@@ -159,6 +168,9 @@ def change_assessment(
         message = f"{' and '.join(removed)} was removed while this Run worked. Retry the step."
         ctx.fail(run, step, "assessment_value_removed", message)
         return False
+    # The Assessment is accepted. The Note is written before it is saved or a Gate waits for it.
+    assert task.id is not None
+    assessment_note.write(db, run.id, task.id, step.key, change.note)
     after = routing.Assessment(kind, effort, frozenset(areas))
     found = routing.route(after, project.track_rules)
     if before is None:

@@ -319,6 +319,11 @@
               "minLength": 1,
               "description": "The required text field of `output` that holds why."
             },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional. A text field (`type: string`) of `output` that cdeck writes on the Task as a Note of the Category `triage` once the Assessment is accepted, superseding the earlier ones (ADR-0089). An empty one writes none. Not on a Model step with a `backend`."
+            },
             "overlaps": {
               "type": "string",
               "minLength": 1,

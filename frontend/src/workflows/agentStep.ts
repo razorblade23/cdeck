@@ -69,10 +69,11 @@ export type Assess = {
   effort: string | null
   areas: string | null
   reason: string | null
+  note: string | null
   overlaps: string | null
 }
 
-export const ASSESS_FIELDS = ['kind', 'effort', 'areas', 'reason', 'overlaps'] as const
+export const ASSESS_FIELDS = ['kind', 'effort', 'areas', 'reason', 'note', 'overlaps'] as const
 
 export type AssessField = (typeof ASSESS_FIELDS)[number]
 
@@ -144,6 +145,7 @@ function readAssess(assess: Mapping): Assess {
     effort: textOr(assess.effort),
     areas: textOr(assess.areas),
     reason: textOr(assess.reason),
+    note: textOr(assess.note),
     overlaps: textOr(assess.overlaps),
   }
 }
@@ -405,10 +407,10 @@ export const addAssess = (path: Path): Edit[] => [
 export const removeAssess = (path: Path): Edit[] => [{ op: 'remove', path: [...path, 'assess'] }]
 
 /** Optional keys, which naming no field takes out. */
-const OPTIONAL_FIELDS: AssessField[] = ['effort', 'areas', 'overlaps']
+const OPTIONAL_FIELDS: AssessField[] = ['effort', 'areas', 'note', 'overlaps']
 
 /**
- * Name the output field that is the assessment's `kind`, `effort`, `areas`, `reason` or
+ * Name the output field that is the assessment's `kind`, `effort`, `areas`, `reason`, `note` or
  * `overlaps`; none clears it, where the key is optional.
  */
 export function setAssessField(text: string, path: Path, key: AssessField, field: string): Edit[] {
