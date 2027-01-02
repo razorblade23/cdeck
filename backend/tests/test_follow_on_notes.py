@@ -6,13 +6,14 @@ from pathlib import Path
 import pytest
 import stand_in_claude
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run
+from run_helpers import dispatched, finished, get_run, retry_run
 from sqlmodel import Session
 from test_track_gate import answer, held
 from test_track_handover import TRIAGE, described, returns, triaging
 from workflow_helpers import write_workflow
 
-from cdeck.board.models import Note
+from cdeck.board.attached_paths import with_file
+from cdeck.board.models import Note, utcnow
 from cdeck.workflows import carry_over_note, follow_on_notes
 from cdeck.workflows.models import Run
 
@@ -108,6 +109,92 @@ def test_the_notes_of_two_runs_in_a_row_add_up(
         ("cdeck", "Brief Fix it."),
         ("cdeck", "Second Fix it."),
     ]
+
+
+def test_a_note_the_run_wrote_before_a_retry_is_held_once(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "triage", BRIEFING)
+    failure = stand_in_claude.result(None, subtype="error_during_execution", is_error=True)
+    routed = stand_in_claude.result({**DESCRIBED_SMALL, "outcome": "routed", "why": "One file."})
+    stand_in_claude.script(
+        claude,
+        sequence=[{"lines": [stand_in_claude.init(), end]} for end in (failure, routed)],
+    )
+    failed = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert failed["state"] == "failed", failed
+    add_note(client, task["id"], "Before the Retry.", "user")
+
+    retried = retry_run(client, failed["id"])
+    assert retried.status_code == 200, retried.text
+    ended = finished(client, failed["id"])
+
+    assert task_step_notes(client, ended["follow_on"]["run_id"]) == [
+        ("cdeck", "Brief Fix it."),
+        ("user", "Before the Retry."),
+    ]
+
+
+HELD = {"id": 900, "author": "cdeck", "text": "Held."}
+
+
+@pytest.mark.parametrize(
+    ("held_entry", "now", "shown"),
+    [
+        # Marked from outside the chain when the Retry held it: the Run wrote it, so it is current.
+        ({**HELD, "superseded_by": "Note 5"}, {}, ["Held."]),
+        # You edited it, or added a file to it, since: what was approved stays.
+        (HELD, {"text": "Edited.", "edited_at": utcnow()}, ["Held."]),
+        (HELD, {"text": with_file("Held.", "/files/shot.png")}, ["Held."]),
+        # Deleted, and its number given to a Note the Run wrote later: both are held.
+        (HELD, {"text": "Another."}, ["Held.", "Another."]),
+        ({**HELD, "author": "user"}, {}, ["Held.", "Held."]),
+        # Held before Notes were held with their number: it matches nothing.
+        ({"author": "cdeck", "text": "Held."}, {}, ["Held.", "Held."]),
+    ],
+)
+def test_a_held_note_is_the_one_the_run_wrote_only_by_more_than_its_number(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    held_entry: dict[str, object],
+    now: dict[str, object],
+    shown: list[str],
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    with Session(client.app.state.engine) as db:
+        ending = db.get(Run, run["id"])
+        assert ending is not None
+        ending.task_notes = [held_entry]
+        written = {"author": "cdeck", "text": "Held.", **now}
+        db.add(Note(id=900, task_id=ending.task_id, run_id=ending.id, **written))
+        db.commit()
+
+        notes = follow_on_notes.held_by_follow_on(db, ending)
+
+    assert [(n["text"], n.get("superseded_by")) for n in notes] == [(text, None) for text in shown]
+
+
+def test_a_note_edited_since_it_was_held_is_left_out_once_the_chain_supersedes_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    with Session(client.app.state.engine) as db:
+        ending = db.get(Run, run["id"])
+        assert ending is not None
+        ending.task_notes = [HELD]
+        ids = {"task_id": ending.task_id, "author": "cdeck", "run_id": ending.id}
+        db.add(Note(id=901, text="Newer.", **ids))
+        db.add(Note(id=900, text="Edited.", edited_at=utcnow(), superseded_by_note_id=901, **ids))
+        db.commit()
+
+        held_texts = [n["text"] for n in follow_on_notes.held_by_follow_on(db, ending)]
+
+    assert held_texts == ["Newer."]
 
 
 def test_a_note_of_a_deleted_run_with_the_same_id_is_not_held(

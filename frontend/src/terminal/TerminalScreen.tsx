@@ -237,6 +237,8 @@ export function TerminalScreen({
           if (status.kind === 'reconnecting') return true
           over = true
           terminal.blur()
+          // No longer a Tab stop, as nothing would show the focus there. A click still gives it.
+          terminal.textarea!.tabIndex = -1
           return false
         },
       }

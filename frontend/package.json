@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "node --test \"src/**/*.test.ts\"",
+    "test:browser": "npm run build && sh browser/run.sh",
     "coverage": "c8 --temp-directory coverage-data/frontend.coverage --reporter none npm test",
     "coverage:modules": "c8 report --all --src src --temp-directory coverage-data/frontend.coverage --reporter html --reporter json-summary --reports-dir ../htmlcov/modules --include 'src/**/*.ts' --exclude 'src/**/*.test.ts' --exclude 'src/**/*.d.ts'",
     "coverage:components": "c8 report --all --src src --temp-directory coverage-data/frontend.coverage --reporter html --reporter json-summary --reports-dir ../htmlcov/components --include 'src/**/*.tsx' --exclude 'src/**/*.test.tsx'",
@@ -43,6 +44,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/hast": "3.0.5",
     "@types/mdast": "4.0.4",
     "@types/node": "^24.19.2",

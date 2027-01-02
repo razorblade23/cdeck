@@ -117,6 +117,14 @@ subscribePanelPlacement(matchHistory)
 window.addEventListener('popstate', (event) => {
   if (!event.isTrusted) return // navigate()'s own
   restoreScrollRestoration()
+  if (goingBack && window.location.pathname !== shownPath) {
+    // A page was opened while our own going back was under way, as by a press that also closed
+    // what was open, and that took its address away again: open it once more.
+    window.history.pushState(null, '', shownPath)
+    goingBack = false
+    matchHistory()
+    return
+  }
   // The browser's back or forward has already changed the address. This listener is the first,
   // so that putting it back keeps the page on screen.
   if (departure(shownPath, window.location.pathname) === 'stay') {

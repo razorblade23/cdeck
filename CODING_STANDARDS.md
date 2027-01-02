@@ -10,6 +10,7 @@ A finding names the rule, the file and line, and what goes wrong for the user.
 - **A warning is fixed, not hidden.** Look for its cause first. A new `noqa`, an `oxlint-disable` or a skipped test needs a comment saying why, and the reason can't be "to make it pass".
 - **Fix it, or give it a Task: the 2x rule.** For a warning, an error or a broken rule found along the way, estimate how long the fix takes. If that is less than twice the work left on the change, fix it now. If not, make a cdeck Task for it (`cdeck task`; see [docs/task-command.md](docs/task-command.md)) that says what is wrong, how to reproduce it, what it affects, and the estimate. "It's only a warning", "later" and "out of scope" are not estimates.
 - **A fix comes with a test that failed before it.** For a bug, write the test first and watch it fail for the reason the bug gives. For new behaviour, a test shows it works. A test written only after the code, never seen failing, may test nothing.
+- **A main flow or a page has its browser test.** A change that adds or alters one updates its [browser test](docs/testing.md#browser-tests), and a bug in the interface gets its failing test there when only a browser can show it.
 - **Check the change against this file** and the documents it points to, then say it is done. Each finding is fixed, or has its Task under the 2x rule.
 
 ## Secrets

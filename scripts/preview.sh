@@ -16,6 +16,7 @@
 #   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass, with the findings of two of its steps in every state
+#   $URL/workflows has `twice`, a file of two Gates with a Step between, for a Run that moves on
 #   $NOTED     a Task with Notes of several Categories, one plain, one a `continuation`, and two
 #            Superseded: one by a Note, one by a Task
 #   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
@@ -40,7 +41,7 @@
 #   run_states   adds a Run in each state its page shows something else for, and sets the numbers of
 #            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
-#            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
+#            $PARENT_CANCELLED (many Child Runs, one of them $CANCELLED_CHILD) $CANCELLED $RUNNING (can be steered) $COMPLETED
 #            $QUEUED (waits for a free place) $AT_JOIN
 #            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED, and of a branch that moved since the tests:
@@ -65,6 +66,12 @@
 #            read of that Issue take 25 s, to see a Task that is being taken on, and `issue_fail N
 #            TEXT` has every later read of it fail with TEXT, to see why a Task was not taken on.
 #            `github_down` makes every read of the stand-in GitHub fail until `github_up`
+#   merge_sample   adds the Project Orchard, with a GitHub repo of the stand-in `gh`, a bare
+#            `origin` and a Task ($MERGE) whose Worktree branch ($MERGE_HEAD) can be merged. The
+#            stand-in opens and merges its Pull request, by moving `main` of $MERGE_ORIGIN
+#   queued_run     Dispatches the blocked Task $BLOCKED, so that its Run is Queued until the blocker
+#            is gone
+#   idea_sample    adds an Idea of the Sample Project to the Inbox
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -118,6 +125,14 @@ version: 1
 projects: [Sample]
 steps:
   - { id: ok, type: gate, message: "The brief is ready. Build it?", answers: [go, no] }
+YAML
+cat > "$S/config/cdeck/workflows/twice.yaml" <<'YAML'
+version: 1
+projects: [Sample]
+steps:
+  - { id: first, type: gate, message: "Begin the work?", answers: [go, no] }
+  - { id: said, type: notify, message: "The work has begun" }
+  - { id: second, type: gate, message: "Is the work done?", answers: [done, no] }
 YAML
 cat > "$S/config/cdeck/workflows/polish.yaml" <<'YAML'
 version: 2
@@ -255,6 +270,10 @@ cat > "$S/issues.json" <<'JSON'
 JSON
 cat > "$S/bin/gh" <<GH
 #!/bin/sh
+# What merge_sample adds is answered apart, once it has been called.
+if [ -f "$S/pulls.json" ]; then
+  case "\$*" in "pr "*|"repo "*|*"pullRequests("*) exec "$PY" "$S/pulls.py" "$S/pulls.json" "\$@" ;; esac
+fi
 exec "$PY" "$S/gh.py" "\$@"
 GH
 chmod +x "$S/bin/gh"
@@ -411,6 +430,13 @@ db.execute("update run set track_to = 'gated', track_to_reason = ? where id = 3"
 db.commit()
 PYTHON
 export ASSESSED UNTRIAGED
+cat >> "$S/api.sh" <<SH
+queued_run() {
+  api POST tasks/$BLOCKED/runs '{"workflow_id":"sample","approved":{"title":"Blocked sample Task","body":""}}' > /dev/null
+}
+idea_sample() { api POST ideas '{"text":"Sample Idea","project_id":1}' > /dev/null; }
+SH
+. "$S/api.sh"
 
 # A Run of the Repeat file in its second Pass: the Steps of a Pass are made by a Run of an Agent, so
 # the sample writes them into its own database.
@@ -991,7 +1017,7 @@ for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE",
                  ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
                  ("RUNNING", running), ("COMPLETED", completed), ("QUEUED", queued), ("AT_JOIN", joining),
                  ("MERGE_MOVED", moved), ("MERGE_RETESTED", retested),
-                 *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
+                 ("CANCELLED_CHILD", children[0]), *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")
 PYTHON
 
@@ -1197,6 +1223,119 @@ for position, task in enumerate((linked[42], linked[43], finding, by_agent, spec
 db.commit()
 print(f"export GARDEN={project} ISSUE={linked[42]} GHOST={linked[43]} FINDING={finding} BY_AGENT={by_agent} "
       f"SPEC={spec} PART={part} WORDY={wordy}")
+PYTHON
+
+# A Task whose branch can be merged, on a GitHub that the stand-in `gh` makes of a bare repository.
+cat >> "$S/api.sh" <<SH
+merge_sample() {
+  "$PY" "$S/merge.py" "$S" > "$S/merge" && . "$S/merge"
+}
+SH
+cat > "$S/merge.py" <<'PYTHON'
+import json, os, pathlib, sqlite3, subprocess, sys, urllib.request
+
+root = pathlib.Path(sys.argv[1])
+repo, origin, worktree = root / "orchard", root / "orchard.git", root / "orchard-worktree"
+branch = "T-1/prune-in-winter"
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def git(directory, *args):
+    command = ["git", "-C", str(directory), "-c", "user.name=Sample", "-c", "user.email=sample@example.com", *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+repo.mkdir()
+git(repo, "init", "-qb", "main")
+git(repo, "commit", "-qm", "Start", "--allow-empty")
+subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+git(repo, "remote", "add", "origin", str(origin))
+git(repo, "push", "-q", "origin", "main")
+git(repo, "worktree", "add", "-qb", branch, str(worktree))
+(worktree / "pruning.md").write_text("Prune in winter.\n")
+git(worktree, "add", "pruning.md")
+git(worktree, "commit", "-qm", "Prune in winter")
+
+project = post("projects", {"name": "Orchard", "working_dir": str(repo), "github_repo": "sample/orchard"})["id"]
+task = post(f"projects/{project}/tasks", {"title": "Write down when to prune", "column": "next"})["id"]
+(root / "pulls.json").write_text(json.dumps({"repo": "sample/orchard", "origin": str(origin), "pulls": []}))
+db = sqlite3.connect(root / "cdeck.db")
+db.execute("pragma busy_timeout = 10000")
+db.execute("update task set worktree_branch = ?, worktree_path = ? where id = ?", (branch, str(worktree), task))
+db.commit()
+print(f"export MERGE={task} MERGE_ORIGIN={origin} MERGE_HEAD={git(worktree, 'rev-parse', 'HEAD')}")
+PYTHON
+cat > "$S/pulls.py" <<'PYTHON'
+import json, re, subprocess, sys
+from datetime import UTC, datetime
+
+path, *arguments = sys.argv[1:]
+with open(path) as file:
+    state = json.load(file)
+pulls = state["pulls"]
+
+
+def git(*args):
+    command = ["git", "-C", state["origin"], *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def now():
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def save():
+    with open(path, "w") as file:
+        json.dump(state, file)
+
+
+def option(name):
+    return arguments[arguments.index(name) + 1]
+
+
+match arguments[:2]:
+    case ["repo", "view"]:
+        if "--jq" in arguments:
+            print("main")
+        else:
+            print(json.dumps({"mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True}))
+    case ["pr", "list"]:
+        print(json.dumps([
+            {"url": p["url"], "isDraft": False, "baseRefName": "main",
+             "headRefOid": git("rev-parse", f"refs/heads/{p['head']}")}
+            for p in pulls if p["head"] == option("--head") and "merged" not in p
+        ]))
+    case ["pr", "create"]:
+        url = f"https://github.com/{state['repo']}/pull/{len(pulls) + 1}"
+        pulls.append({"url": url, "head": option("--head"), "created": now()})
+        save()
+        print(url)
+    case ["pr", "merge"]:
+        [pull] = [p for p in pulls if p["url"] == arguments[2]]
+        head = git("rev-parse", f"refs/heads/{pull['head']}")
+        if head != option("--match-head-commit"):
+            sys.exit("Head branch was modified.")
+        git("update-ref", "refs/heads/main", head)
+        pull["merged"] = {"at": now(), "commit": head}
+        save()
+    case ["api", "graphql"]:
+        [query] = [a.removeprefix("query=") for a in arguments if a.startswith("query=")]
+        repository = {"hasIssuesEnabled": True, "defaultBranchRef": {"name": "main"}}
+        for alias, branch in re.findall(r'(b\d+): pullRequests\(headRefName: ("[^"]*")', query):
+            repository[alias] = {"nodes": [
+                {"url": p["url"], "createdAt": p["created"], "mergedAt": p["merged"]["at"],
+                 "headRefOid": p["merged"]["commit"], "baseRefName": "main",
+                 "mergeCommit": {"oid": p["merged"]["commit"]},
+                 "headRepository": {"nameWithOwner": state["repo"]}}
+                for p in pulls if p["head"] == json.loads(branch) and "merged" in p
+            ]}
+        print(json.dumps({"data": {"repository": repository}}))
+    case _:
+        sys.exit(f"The stand-in gh does not know: {' '.join(arguments[:2])}")
 PYTHON
 
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'

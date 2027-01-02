@@ -363,6 +363,10 @@ The class `loading-line` on a status line (`role="status"`) draws a small ring a
 
 Working and Running are blue text, Ready is green text, and **Needs input** alone is filled amber with dark text, so that stalled work catches the eye before anything else on a Card.
 
+### Live Sessions rows
+
+The **Sessions** panel (`sessions-panel`) is a popover under the header, 24rem wide, or 8px from each edge in the phone layout, and at most 70vh tall. Its heading row (Title, the count chip, a `close` icon) stays while the rows scroll under it. A row is flat, as a menu's is: a 1px `line` between rows and the violet tint on hover, no raised box. The whole row is one link to the Terminal (`session-link`), led by a muted `terminal` icon level with the title's first line. The title is in Item type, at most two lines, and the Meta line under it wraps, each dot kept with what it follows. The `copy` and **Stop** icons lie over the link's top right corner, never inside it: the title keeps clear of them and the Meta line runs on below. They are 2.75rem square in the phone layout. A message takes a line of its own across the row, in line with the title.
+
 ### Context offer (signature)
 
 In a bar over a Terminal, once Context use reaches the percentage you set, the Context figure is amber (`warning`, past a limit you set) in 600, with **Context is getting full** for assistive technology, and **Continue fresh** appears: a plain `IconButton` with the `note` icon, muted and with no edge, at the size of the bar's other icons (1.875rem square, 2.25 by 2.5rem in the phone layout). The figure is the signal and the icon the way to act on it, so the icon is never amber. Its tooltip names it, with **Context is getting full** as `detail`, or the reason while it can't be pressed; that and the text for assistive technology are what keep colour from being alone. In the wide layout it stands beside the figure: its own padding is the only gap, so it sits closer to that than to the next one, and its focus ring is drawn inside its edge. In the phone layout, where it would break up the row of small figures, it stands at the right end of that row, vertically centred, and the figures are centred in the room left.
@@ -395,7 +399,7 @@ In the phone layout it has a tab to itself instead, beside **Run**, in the look 
 
 ### Motion
 
-Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. The only looping motion is a Desk item's small activity icon and a loading ring, on a Card too while its Task is being taken on. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
+Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. In the Sessions panel the tick of a copy fades in over 140ms, and so does a Session that begins while the panel is open; rows that are there when it opens, move or leave don't. The only looping motion is a Desk item's small activity icon and a loading ring, on a Card too while its Task is being taken on. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
 
 ## Do's and Don'ts
 

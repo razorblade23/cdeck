@@ -8,7 +8,9 @@ The [memory limit of each step](sessions.md#memory-per-step) is optional: withou
 
 Remaking the pictures of the public docs, which only a change to them calls for, needs a [few more programs](website.md#pictures-and-videos), among them ffmpeg and Chromium.
 
-The [setup wizard](../scripts/setup-wizard.sh) installs all the others and checks each; it can be run again at any time.
+Working on cdeck itself also takes Playwright's Chromium, which the [browser tests](testing.md#browser-tests) drive. `make install` downloads it into `~/.cache/ms-playwright`, as does `npx playwright install chromium` in `frontend/`. Its version follows that of `@playwright/test` in `frontend/package-lock.json`, so install again after that changes. If it doesn't start for want of system libraries, `npx playwright install --with-deps chromium` installs those too, with `sudo`.
+
+The [setup wizard](../scripts/setup-wizard.sh) installs what cdeck needs to run and checks it, and can be run again at any time. It gets Playwright's Chromium only as part of the `make install` it runs, and neither checks it nor installs the programs for the pictures.
 
 ### Checking the Sandbox
 

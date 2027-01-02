@@ -360,7 +360,9 @@ ending Run and the follow-on Run to each other. A follow-on Run holds the Issue 
 before it, plus the Notes that Run wrote, and no other Note added since: not yours, a Session's or
 an outside Agent's. Over a chain the Notes add up (ADR-0059), except that a Note which one of the
 chain's own Notes has [superseded](../comments.md#categories-and-superseded-notes) is left out, also
-where the Run before it held it (ADR-0084). It records its Track, the Assessment,
+where the Run before it held it (ADR-0084). A Note that the Run wrote, and that a Retry or an Accept
+then made it hold, is held once, with the text held then, also where you have edited it or added a
+file to it since. It records its Track, the Assessment,
 what set it (`triage` for a Task that was untriaged) and which Run's Approval it carries over. If
 the Task became Blocked during the Run before it, the follow-on Run waits in the Queue for the
 blockers, as a Dispatch does (see [Queued Runs](using.md#queued-runs)). If the Track's Workflow is

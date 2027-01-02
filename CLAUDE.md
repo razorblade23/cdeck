@@ -56,12 +56,12 @@ Project subagents live in `.claude/agents/`. The main session orchestrates: it o
 | `implementer` | Sonnet | Code and tests for one settled slice (a Task number or precise spec), plus running the tests it affects, never the full suite. Leaves changes uncommitted unless told otherwise. |
 | `test-runner` | Haiku | Any test, lint or build run whose full output the orchestrator doesn't need. Give it test IDs, changed files or a suite name; it returns only failures. |
 
-Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` (or `cdeck task` directly for up to three) → `implementer` per Task → `test-runner` for re-runs → the skill `mattpocock-skills:code-review` → full backend suite once, through `test-runner` → one Pull request, decisions included (`docs/agents/big-work.md`).
+Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` (or `cdeck task` directly for up to three) → `implementer` per Task → `test-runner` for re-runs → the skill `mattpocock-skills:code-review` → full backend suite and the browser tests once, through `test-runner` → one Pull request, decisions included (`docs/agents/big-work.md`).
 
 For a bug: `diagnoser` → `implementer`, given the diagnosis and the failing test → the same review and full suite. If the bug can't be reproduced, ask the user before anything is fixed.
 
 - Design questions never go to `implementer` or `issue-writer`. If either reports one back, resolve it with the user, then re-delegate.
-- The full backend suite (`uv run pytest --full`; see `docs/testing.md`) runs once per branch, when all slices are in and before the Pull request, started by the main session. Never ask an `implementer` for it, and never run two test runs at once. A test that fails there is run again alone, not with the whole suite.
+- The full backend suite (`uv run pytest --full`; see `docs/testing.md`) and the browser tests (`npm run test:browser` in `frontend/`) run once per branch, when all slices are in and before the Pull request, started by the main session. Never ask an `implementer` for the backend one; it runs only the browser test files its change touches. Never run two test runs at once. A test that fails there is run again alone, not with the whole suite.
 - A review here is the two-axis `mattpocock-skills:code-review`, not Claude Code's built-in `code-review`, which checks no spec. Its Standards subagent runs on Sonnet and its Spec subagent on Opus.
 - Give each subagent a self-contained prompt: Task number or spec, relevant files, and what "done" means. They don't see this conversation.
 - An Agent step of a Workflow can't use these subagents. A rule that both must follow belongs in `docs/` (such as `docs/testing.md`), linked from here, not only in a subagent's file.
