@@ -1,6 +1,6 @@
 # Triage reads the code, and may suggest closing a Task
 
-Status: accepted, not built yet (T-1287). Amends [ADR-0061](0061-triage-assesses-and-a-projects-tracks-route.md): a Gate can come before the Assessment is saved, and Triage leaves a Note. Amends [ADR-0084](0084-a-note-has-a-category-and-can-be-superseded.md): there is one more Category, `triage`. [ADR-0032](0032-model-steps-get-context-not-tools.md) still holds for a Model step on a local Backend.
+Status: accepted, built (T-1287). Amends [ADR-0061](0061-triage-assesses-and-a-projects-tracks-route.md): a Gate can come before the Assessment is saved, and Triage leaves a Note. Amends [ADR-0084](0084-a-note-has-a-category-and-can-be-superseded.md): there is one more Category, `triage`. [ADR-0032](0032-model-steps-get-context-not-tools.md) still holds for a Model step on a local Backend.
 
 Triage was shaped for a small local model: one prompt, no tools, and a short reason as its only trace. So it could not tell that a Task was already done, that a bug could hardly happen, or that another Task said the same. The next Agent began from nothing.
 

@@ -23,14 +23,19 @@ def from_template(client: TestClient, file_id: str, projects: list[str], **flags
 def test_an_unconfirmed_create_lists_the_grants_and_writes_nothing(
     client: TestClient, workflows: Path
 ):
-    body = refused(from_template(client, "mine", ["web"]), 409, "unconfirmed_widening")
+    body = {"id": "mine", "projects": ["web"], "template": "small"}
 
-    assert body["changes"] == [
-        "Grant 'python' is added: domain 'pypi.org', domain 'files.pythonhosted.org', "
-        "read path '~/.local/bin', read path '~/.local/share/uv/python'.",
-        "Agent step 'triage' now names the Grant 'python'.",
-    ]
+    refusal = refused(client.post("/api/workflow-files", json=body), 409, "unconfirmed_widening")
+
+    assert "Grant 'python' is added" in " ".join(refusal["changes"])
     assert files_in(workflows) == []
+
+
+def test_triage_grants_nothing_so_it_is_created_without_confirming(
+    client: TestClient, workflows: Path
+):
+    assert from_template(client, "mine", ["web"]).status_code == 201
+    assert files_in(workflows) == ["mine.yaml"]
 
 
 def test_a_confirmed_create_writes_the_reference_workflow_for_the_projects_chosen(
@@ -38,7 +43,7 @@ def test_a_confirmed_create_writes_the_reference_workflow_for_the_projects_chose
 ):
     make_project(client, tmp_path, "api: old")
 
-    response = from_template(client, "mine", ["web", "api: old"], confirm_widening=True)
+    response = from_template(client, "mine", ["web", "api: old"])
 
     assert response.status_code == 201, response.text
     assert response.json() == read(client, "mine")
