@@ -45,6 +45,7 @@ from cdeck.board.models import (
 )
 from cdeck.board.parent_choices import parent_choices
 from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, below_for_deletion
+from cdeck.board.priority import Priority, PrioritySource, of_tasks_now
 from cdeck.board.projects import get_project
 from cdeck.board.sessions import SessionStates
 from cdeck.board.task_numbers import numbers_of
@@ -214,6 +215,12 @@ class TaskRead(BaseModel):
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )
+    # The Priority (ADR-0087) and where it comes from; where its unfinished Run is a Child Run,
+    # both are that Run's. The Track of source `track` is `track`.
+    priority: Priority
+    priority_source: PrioritySource
+    priority_parent_number: int | None = None  # the Parent Task's number, for source `parent`
+    own_priority: Priority | None  # the one set on the Task itself
 
     @model_validator(mode="after")
     def _only_what_the_worktree_and_column_allow(self) -> Self:
@@ -399,6 +406,10 @@ class AssessmentSet(BaseModel):
     reason: str | None = None
 
 
+class PrioritySet(BaseModel):
+    priority: Priority | None  # None takes the Task's own Priority off
+
+
 class TaskLink(BaseModel):
     issue_number: int
 
@@ -490,11 +501,14 @@ def read_tasks(
     held = _claims_on(found, states)
     on_track = _tracks_of(found)
     came_from = _sources(found)
+    ranked = _priorities_of(found)
     db = object_session(found[0]) if found else None
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
-            **{name: getattr(task, name) for name in Task.model_fields},
+            **{name: getattr(task, name) for name in Task.model_fields if name != "priority"},
+            own_priority=task.priority,
+            **ranked[task.id],
             take_on=take_ons.state_of(db, task) if isinstance(db, Session) else None,
             labels=own_labels[task.id],
             **in_tree[task.id],
@@ -532,6 +546,20 @@ def _tracks_of(found: Sequence[Task]) -> dict[int, dict[str, Any]]:
         assert routed is not None
         result[task.id] = {"track": routed.track.name, "track_place": routed.place}
     return result
+
+
+def _priorities_of(found: Sequence[Task]) -> dict[int, dict[str, Any]]:
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {}
+    return {
+        task_id: {
+            "priority": given.priority,
+            "priority_source": given.source,
+            "priority_parent_number": given.parent_number,
+        }
+        for task_id, given in of_tasks_now(db, [task.id for task in found]).items()
+    }
 
 
 def _sources(found: Sequence[Task]) -> dict[int, str]:
@@ -961,6 +989,18 @@ def set_assessment(task_id: int, body: AssessmentSet, session: SessionDep, host:
 def clear_assessment(task_id: int, session: SessionDep, host: SessionHostDep):
     """Clear the Assessment, which leaves the Task untriaged."""
     return _read_task(tasks.clear_assessment(session, task_id), host)
+
+
+@router.put(
+    "/tasks/{task_id}/priority",
+    response_model=TaskRead,
+    dependencies=[user_only("set a Priority")],
+)
+def set_priority(task_id: int, body: PrioritySet, session: SessionDep, host: SessionHostDep):
+    """Set the Task's own Priority, or take it off with null. It changes neither the Assessment nor
+    the Track, and it is allowed while the Task has an unfinished Run.
+    """
+    return _read_task(tasks.set_priority(session, task_id, body.priority), host)
 
 
 @router.delete("/tasks/{task_id}", status_code=204, dependencies=[user_only("delete a Task")])

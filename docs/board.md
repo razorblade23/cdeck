@@ -140,6 +140,17 @@ A Card keeps to its title and one row of controls under it, the controls shown a
 
 What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
 
+## Priority
+
+A Task has a [Priority](workflows/tracks.md#priority), which decides where its Queued Run stands in the [Queue](workflows/using.md#queued-runs). You can set one on a single Task, `urgent`, `high`, `normal` or `low`, with `PUT /api/tasks/{id}/priority` (`{"priority": "high"}`), and take it off again with `null`. It wins over the Track's and, on a Child Task, over its Parent Run's. It can be set whatever the Task's Runs are doing, and a Queued Run moves at once. It changes neither the [Assessment](workflows/tracks.md) nor the Track, and is no part of the text approved at Dispatch. An unknown level is refused, and an Agent may not set or take off a Priority (`agent_forbidden`).
+
+A Task is read with `priority`, `own_priority` (the one set on it, or null) and `priority_source`, where the Priority comes from:
+
+- `task`: it is set on the Task;
+- `parent`: the Task's unfinished Run is a [Child Run](workflows/using.md#child-runs), and this is its Parent Run's; `priority_parent_number` is the Parent Task's number;
+- `track`: it is the Priority of the Task's Track, named in `track`;
+- `default`: `normal`, as the Task is untriaged.
+
 ## The Task panel
 
 The panel reads top to bottom, in one column up to 1199 px:

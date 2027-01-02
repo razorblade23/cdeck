@@ -128,6 +128,7 @@ def test_show_prints_what_an_agent_needs_of_a_local_task(
         "Column: later\n"
         "Labels: bug\n"
         "Assessment: none (untriaged)\n"
+        "Priority: Normal, the default for an untriaged Task\n"
         "Parent: none\n"
         "Child Tasks: none\n"
         "Blocked by: none\n"
@@ -152,12 +153,31 @@ def test_show_prints_the_assessment_and_the_track_the_projects_rules_give_it(
     as_json = cdeck_cli("show", f"T-{task['id']}", "--json", cwd=project["working_dir"])
 
     assert "Assessment: Kind technical, Effort small, Areas ui, auth\nTrack: default\n" in shown.out
+    assert "Priority: Normal, from Track default\n" in shown.out
     found = json.loads(as_json.out)
     assert (found["kind"], found["effort"], found["areas"], found["track"]) == (
         "technical",
         "small",
         ["ui", "auth"],
         "default",
+    )
+
+
+def test_show_prints_a_priority_set_on_the_task_and_json_has_the_three_fields(
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
+) -> None:
+    task = make_task(client, project["id"], "Fix the thing")
+    body = {"priority": "urgent"}
+    assert client.put(f"/api/tasks/{task['id']}/priority", json=body).is_success
+
+    shown = cdeck_cli("show", f"T-{task['id']}", cwd=project["working_dir"])
+    found = cdeck_cli("show", f"T-{task['id']}", "--json", cwd=project["working_dir"]).json()
+
+    assert "Priority: Urgent, set on this Task\n" in shown.out
+    assert (found["priority"], found["priority_source"], found["own_priority"]) == (
+        "urgent",
+        "task",
+        "urgent",
     )
 
 
