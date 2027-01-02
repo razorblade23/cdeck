@@ -54,29 +54,37 @@ function parent(has_unfinished_run: boolean) {
   }
 }
 
-/** The words of the markup, without its tags. */
-function words(component: ComponentType<never>, props: object) {
-  const markup = renderToStaticMarkup(
+function draw(component: ComponentType<never>, props: object) {
+  return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
       createElement(component as ComponentType<object>, props),
     ),
   )
-  return markup.replace(/<[^>]*>/g, '').replace(/\u00a0/g, ' ')
 }
 
+/** The words of the markup, without its tags. */
+const words = (markup: string) => markup.replace(/<[^>]*>/g, '').replace(/\u00a0/g, ' ')
+
+const card = (has_unfinished_run: boolean) =>
+  draw(StateMarkers, { task: parent(has_unfinished_run) })
+
+/** The section down to its first row. */
 const heading = (has_unfinished_run: boolean) =>
-  words(ChildTasksSection, { task: parent(has_unfinished_run), onOpen() {} }).split('Part 2')[0]
+  draw(ChildTasksSection, { task: parent(has_unfinished_run), onOpen() {} }).split('Part 2')[0]
 
 test('the Card and the Child Tasks heading count the open Child Tasks whose Run Completed', () => {
-  assert.match(words(StateMarkers, { task: parent(false) }), /0\/3 done · 2 completed/)
-  assert.match(heading(false), /0\/3 done · 2 completed/)
+  for (const markup of [card(false), heading(false)]) {
+    assert.match(words(markup), /0\/3 done · 2 completed/)
+    assert.match(markup, /class="state-bar"/)
+  }
 })
 
 test('while the Parent Task has an unfinished Run, both count by Run state in place of done', () => {
-  for (const said of [words(StateMarkers, { task: parent(true) }), heading(true)]) {
-    assert.match(said, /1 Running · 2 Completed/)
-    assert.doesNotMatch(said, /done/)
+  for (const markup of [card(true), heading(true)]) {
+    assert.match(words(markup), /1 Running · 2 Completed/)
+    assert.doesNotMatch(words(markup), /done/)
+    assert.doesNotMatch(markup, /state-bar/)
   }
 })
