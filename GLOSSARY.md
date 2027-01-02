@@ -395,7 +395,7 @@ A program that gives an Agent step tools of its own, named in a Workflow file an
 _Avoid_: Plugin, connector, tool server
 
 **Gate**:
-The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer. A Combine step that has a Resolution also brings one of its own, which no Workflow lists and none can leave out.
+The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer. cdeck also adds Gates of its own, which no Workflow lists and none can leave out: for a Combine step's Resolution, for an Escalate that moves a Task to another Track, and for a suggestion of Triage's (a Close suggestion or a Blocker suggestion).
 _Avoid_: Human Gate, approval, pause
 
 **Asking**:

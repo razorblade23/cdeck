@@ -83,6 +83,20 @@ export const ASSESS_FIELDS = ['kind', 'effort', 'areas', 'reason', 'note', 'over
 
 export type AssessField = (typeof ASSESS_FIELDS)[number]
 
+/**
+ * The output fields the picker of an `assess:` key offers. Where the Step is `refused` the key, as
+ * a Model step with a Backend is the Note and the suggestion fields, only the one the file has, to
+ * be taken out; null where it has none, and there is nothing to show.
+ */
+export function assessChoices(
+  fields: string[],
+  chosen: string | null,
+  refused: boolean,
+): string[] | null {
+  if (refused && chosen === null) return null
+  return [...new Set([...(refused ? [] : fields), ...(chosen ? [chosen] : [])])]
+}
+
 /** What is at the keys, one inside the other. */
 const get = (value: unknown, keys: Path): unknown =>
   keys.reduce<unknown>((node, key) => (node as Mapping | null | undefined)?.[String(key)], value)

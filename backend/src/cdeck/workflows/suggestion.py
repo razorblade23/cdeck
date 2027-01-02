@@ -38,15 +38,85 @@ SUGGESTIONS = {
     BLOCKED: "is blocked by another Task",
 }
 
+
 # The highest number a Task could have: SQLite refuses a query that holds a greater one.
 _MAX_NUMBER = 2**63 - 1
 
 
 @dataclass(frozen=True)
-class Suggestion:
-    value: str
+class _Suggested:
+    value: str  # one of SUGGESTIONS
     reason: str
+
+    @property
+    def blocks(self) -> bool:
+        """Whether it suggests a blocker. Otherwise it is a Close suggestion."""
+        return self.value == BLOCKED
+
+    @property
+    def duplicates(self) -> bool:
+        return self.value == DUPLICATE
+
+
+@dataclass(frozen=True)
+class Suggestion(_Suggested):
     related: list[int]  # Task numbers of the Run's Project, as the output gave them
+
+
+@dataclass(frozen=True)
+class Assessed:
+    """A first Assessment as Triage gave it, with what saving it takes."""
+
+    kind: str
+    effort: str
+    areas: list[str]  # in Triage's order
+    reason: str
+    local: bool  # a Step had an Attempt on a local Backend, so no Approval passes on
+
+    @property
+    def assessment(self) -> routing.Assessment:
+        return routing.Assessment(self.kind, self.effort, frozenset(self.areas))
+
+    def given(self) -> dict[str, Any]:
+        """The Assessment alone, as the Gate's record stores it."""
+        return {"kind": self.kind, "effort": self.effort, "areas": self.areas}
+
+
+@dataclass(frozen=True)
+class Record(_Suggested):
+    """What the Step of the suggestion's Gate holds, so that an Answer needs nothing from Triage's
+    Step again.
+    """
+
+    related: list[dict[str, Any]]  # as `record_of` gives each Task
+    assessed: Assessed
+
+    @classmethod
+    def of(cls, definition: dict[str, Any]) -> "Record":
+        stored = definition["suggestion"]
+        assessment = stored["assessment"]
+        return cls(
+            value=stored["value"],
+            reason=stored["reason"],
+            related=stored["related"],
+            assessed=Assessed(
+                assessment["kind"],
+                assessment["effort"],
+                list(assessment["areas"]),
+                stored["assessment_reason"],
+                stored["local"],
+            ),
+        )
+
+    def stored(self) -> dict[str, Any]:
+        return {
+            "value": self.value,
+            "reason": self.reason,
+            "related": self.related,
+            "assessment": self.assessed.given(),
+            "assessment_reason": self.assessed.reason,
+            "local": self.assessed.local,
+        }
 
 
 def read(assess: dict[str, Any], output: dict[str, Any]) -> Suggestion | None:
@@ -74,20 +144,17 @@ def hold(
     task: Task,
     project: Project,
     suggested: Suggestion,
-    assessment: routing.Assessment,
-    areas: list[str],
-    assessment_reason: str,
-    local: bool,
+    assessed: Assessed,
 ) -> bool:
     """Where the suggestion counts, hold the Run At a Gate and return True. Otherwise the Task goes
     on; a duplicate of nothing but Tasks in Intake gets each of those a Note first.
     """
     related = _named(db, task, suggested.related)
-    if suggested.value == BLOCKED:
+    if suggested.blocks:
         related = _may_block(db, task, related)
         if not related:
             return False
-    if suggested.value == DUPLICATE:
+    if suggested.duplicates:
         tree = TaskTree.load(db, [task.project_id])
         related = not_below(tree, task, related)
         waiting = [t for t in related if _in_intake(tree, t)]
@@ -96,20 +163,13 @@ def hold(
             for other in waiting:
                 _note_the_one_in_intake(db, run, task, other, suggested.reason)
             return False
-    _open_gate(
-        ctx,
-        db,
-        run,
-        project,
-        {
-            "value": suggested.value,
-            "reason": suggested.reason,
-            "related": [record_of(t) for t in related],
-            "assessment": {"kind": assessment.kind, "effort": assessment.effort, "areas": areas},
-            "assessment_reason": assessment_reason,
-            "local": local,
-        },
+    record = Record(
+        value=suggested.value,
+        reason=suggested.reason,
+        related=[record_of(t) for t in related],
+        assessed=assessed,
     )
+    _open_gate(ctx, db, run, project, record)
     return True
 
 
@@ -195,12 +255,10 @@ def write_note(db: Session, run: Run, task: Task, text: str, step_key: str | Non
     )
 
 
-def _open_gate(
-    ctx: RunContext, db: Session, run: Run, project: Project, record: dict[str, Any]
-) -> None:
+def _open_gate(ctx: RunContext, db: Session, run: Run, project: Project, record: Record) -> None:
     assert run.id is not None
-    if record["value"] == BLOCKED:
-        them = "it" if len(record["related"]) == 1 else "them"
+    if record.blocks:
+        them = "it" if len(record.related) == 1 else "them"
         choices = (
             f"Accept to add {_blockers_named(record)}, or refuse to go on without {them}. "
             "The Task goes to its Track either way."
@@ -208,16 +266,14 @@ def _open_gate(
     else:
         choices = "Accept to finish it as wontfix, or refuse to go on with it."
     lines = [
-        f"Triage suggests that this Task {SUGGESTIONS[record['value']]}. {choices}",
-        f"Reason given: {record['reason']}",
+        f"Triage suggests that this Task {SUGGESTIONS[record.value]}. {choices}",
+        f"Reason given: {record.reason}",
     ]
-    if record["related"]:
-        named = ", ".join(
-            f"{task_numbers.name(t['number'])} {t['title']}" for t in record["related"]
-        )
+    if record.related:
+        named = ", ".join(f"{task_numbers.name(t['number'])} {t['title']}" for t in record.related)
         lines.append(f"Related Tasks: {named}")
-    lines.append(f"Assessment given: {carry_over_note.describe(record['assessment'])}")
-    lines.append(f"The Track it would have: {_track_of(record['assessment'], project)}.")
+    lines.append(f"Assessment given: {carry_over_note.describe(record.assessed.given())}")
+    lines.append(f"The Track it would have: {_track_of(record.assessed, project)}.")
     step = Step(
         run_id=run.id,
         key=SUGGESTION_GATE_KEY,
@@ -228,7 +284,7 @@ def _open_gate(
             "type": "gate",
             "message": "\n".join(lines),
             "answers": [SUGGESTION_ACCEPT, SUGGESTION_REFUSE],
-            "suggestion": record,
+            "suggestion": record.stored(),
         },
     )
     db.add(step)
@@ -251,14 +307,14 @@ def question(value: str, numbers: list[int]) -> str:
 
 def question_of(definition: dict[str, Any]) -> str:
     """The question of the Gate that `definition` describes."""
-    record = definition["suggestion"]
-    return question(record["value"], [t["number"] for t in record["related"]])
+    record = Record.of(definition)
+    return question(record.value, [t["number"] for t in record.related])
 
 
 def answer_effects(definition: dict[str, Any]) -> dict[str, str]:
     """What each Answer of the Gate that `definition` describes will do."""
-    record = definition["suggestion"]
-    if record["value"] != BLOCKED:
+    record = Record.of(definition)
+    if not record.blocks:
         return {
             SUGGESTION_ACCEPT: "Ends the Run, and finishes the Task as wontfix.",
             SUGGESTION_REFUSE: "Saves the Assessment, and the Task goes on to its Track.",
@@ -270,16 +326,12 @@ def answer_effects(definition: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def _blockers_named(record: dict[str, Any]) -> str:
-    return "the blocker" if len(record["related"]) == 1 else "the blockers"
+def _blockers_named(record: Record) -> str:
+    return "the blocker" if len(record.related) == 1 else "the blockers"
 
 
-def assessment_of(stored: dict[str, Any]) -> routing.Assessment:
-    return routing.Assessment(stored["kind"], stored["effort"], frozenset(stored["areas"]))
-
-
-def _track_of(stored: dict[str, Any], project: Project) -> str:
-    return routing.route(assessment_of(stored), project.track_rules).track.name
+def _track_of(assessed: Assessed, project: Project) -> str:
+    return routing.route(assessed.assessment, project.track_rules).track.name
 
 
 # --- As data -------------------------------------------------------------------------------
@@ -349,7 +401,7 @@ def _on_the_card(task: Task, run: Run, step: Step) -> bool:
         return step.state == "waiting"
     if task.column != "done" or (step.output or {}).get("answer") != SUGGESTION_ACCEPT:
         return False
-    if (step.definition or {})["suggestion"]["value"] == BLOCKED:
+    if Record.of(step.definition or {}).blocks:
         return False  # accepting it added a blocker, and did not finish the Task
     # Taken out of Done since, it is not what finished it this time.
     left = task.left_done_at
@@ -357,19 +409,19 @@ def _on_the_card(task: Task, run: Run, step: Step) -> bool:
 
 
 def _reads(db: Session, found: list[tuple[int, Task, Step]]) -> dict[int, SuggestionRead]:
-    records = {task.id: step.definition["suggestion"] for _, task, step in found if step.definition}
-    ids = {t["task_id"] for record in records.values() for t in record["related"]}
+    records = {task.id: Record.of(step.definition) for _, task, step in found if step.definition}
+    ids = {t["task_id"] for record in records.values() for t in record.related}
     tasks = {t.id: t for t in db.exec(select(Task).where(col(Task.id).in_(ids)))} if ids else {}
     reads = {}
     for run_id, task, step in found:
         assert task.id is not None
         record = records[task.id]
-        related = [tasks[t["task_id"]] for t in record["related"] if t["task_id"] in tasks]
+        related = [tasks[t["task_id"]] for t in record.related if t["task_id"] in tasks]
         reads[task.id] = SuggestionRead(
             run_id=run_id,
-            value=record["value"],
-            question=question(record["value"], [t.number for t in related]),
-            reason=record["reason"],
+            value=record.value,
+            question=question(record.value, [t.number for t in related]),
+            reason=record.reason,
             related=[
                 RelatedTaskRead(
                     task_id=t.id,
@@ -380,8 +432,8 @@ def _reads(db: Session, found: list[tuple[int, Task, Step]]) -> dict[int, Sugges
                 )
                 for t in related
             ],
-            assessment=SuggestedAssessmentRead(**record["assessment"]),
-            track=_track_of(record["assessment"], get_project(db, task.project_id)),
+            assessment=SuggestedAssessmentRead(**record.assessed.given()),
+            track=_track_of(record.assessed, get_project(db, task.project_id)),
             answer=(step.output or {}).get("answer"),
         )
     return reads

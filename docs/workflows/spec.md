@@ -1228,7 +1228,7 @@ It describes the Task, and the Project's Tracks decide where it goes.
   `when` and `reason` are required, and at least one of `kind`, `effort` and `areas`.
   An optional `note: <field>` names a text field (`type: string`) of the `output` ([below](#the-note-of-an-assessment-adr-0089)).
   A Model step with a `backend` may not have it.
-  An optional `suggest: { value: verdict, reason: proof, related: tasks }` may hold the Run at a Gate ([below](#a-suggestion-adr-0089)).
+  An optional `suggest: { value: suggestion, reason: proof, related: tasks }` may hold the Run at a Gate ([below](#a-suggestion-adr-0089)).
   An optional `overlaps: <field>` names a required field of the `output` with `type: array` and `items: {type: integer}`.
   `when` has the shape of `fails_on`, and each value in it must be one of the `enum` of a required field of the `output`.
   `kind` names a text field (`type: string`) of the `output`, or one with an `enum` whose values are Kinds of the Projects the file names.
@@ -1244,12 +1244,15 @@ It describes the Task, and the Project's Tracks decide where it goes.
   An empty field writes none and marks nothing, and nothing is written where nothing is assessed (the output doesn't match `when`, or `ask` or a failed check holds the Step).
   A text longer than a Note may be (200,000 characters) is cut off.
 - <a id="a-suggestion-adr-0089"></a>**A suggestion** ([ADR-0089](../adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)).
-  `suggest` needs all three keys. `value` names a required field with an `enum`; `duplicate`, `already_done` and `not_worth_doing` suggest closing the Task, `blocked` suggests a blocker, and any other value suggests nothing. `reason` names a text field (`type: string`), and `related` an array of Task numbers (`items: {type: integer}`).
+  `suggest` needs all three keys.
+  `value` names a required field with an `enum`; `duplicate`, `already_done` and `not_worth_doing` suggest closing the Task, `blocked` suggests a blocker, and any other value suggests nothing.
+  `reason` names a text field (`type: string`), and `related` an array of Task numbers (`items: {type: integer}`).
   A Task below this one in the tree never counts as what it duplicates, whether or not it is in Intake: it is dropped from `related`, and with none left the Task goes on.
   A duplicate of its own Parent Task, or another above it, still counts.
   `accept` checks this again, so one moved below this Task meanwhile counts as gone.
   A Model step with a `backend` may not have it.
-  It counts only for a first Assessment. [Tracks](tracks.md#a-close-suggestion-adr-0089) says when the Run waits at the Gate `cdeck:suggestion`, and what `accept` and `refuse` do; for `blocked`, see [a blocker suggestion](tracks.md#a-blocker-suggestion-adr-0089).
+  It counts only for a first Assessment.
+  [Tracks](tracks.md#a-close-suggestion-adr-0089) says when the Run waits at the Gate `cdeck:suggestion`, and what `accept` and `refuse` do; for `blocked`, see [a blocker suggestion](tracks.md#a-blocker-suggestion-adr-0089).
 - **`track:` is invalid**, and its message says to use `assess:`.
   There is no automatic rewrite of your own Workflow files.
 - **What cdeck offers.**

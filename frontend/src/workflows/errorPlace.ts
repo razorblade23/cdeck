@@ -4,7 +4,7 @@
  */
 import type { components } from '../api/schema'
 // The `.ts` extension lets node's test runner load this file.
-import { AGENT_LIMITS, LIMITS } from './agentStep.ts'
+import { AGENT_LIMITS, ASSESS_FIELDS, LIMITS, SUGGEST_FIELDS } from './agentStep.ts'
 import { type Branch, branchesOf, type Path, type StepKind, type StepList, type TreeStep } from './stepTree.ts'
 
 export type ErrorLocation = components['schemas']['ErrorLocationRead']
@@ -139,7 +139,8 @@ function slotLength([key, second, third]: (string | number)[]): number {
       if (second === 'questions') return 2
       return second === 'when' && third !== undefined ? 3 : 1
     case 'assess':
-      if (['kind', 'effort', 'areas', 'reason', 'note', 'overlaps'].includes(String(second))) return 2
+      if (ASSESS_FIELDS.some((key) => key === second)) return 2
+      if (second === 'suggest') return SUGGEST_FIELDS.some((key) => key === third) ? 3 : 1
       return second === 'when' && third !== undefined ? 3 : 1
     default:
       return 1

@@ -13,9 +13,9 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, or_, select
 
-from cdeck.board import blockers, task_numbers, task_source
+from cdeck.board import blockers, note_marks, task_numbers, task_source
 from cdeck.board.label_table import WONTFIX, TaskLabel
-from cdeck.board.models import Note, Task, utcnow
+from cdeck.board.models import Task, utcnow
 from cdeck.board.task_tree import TaskTree
 from cdeck.workflows import rendering
 from cdeck.workflows.files import REFERENCE
@@ -98,17 +98,8 @@ def folder_files(db: Session, task: Task) -> dict[str, str]:
 
 def _current_notes(db: Session, task_ids: list[int | None]) -> dict[int, list[dict[str, Any]]]:
     """The Notes of the Tasks that are not Superseded, oldest first, as `task_text` takes them."""
-    query = (
-        select(Note)
-        .where(
-            col(Note.task_id).in_(task_ids),
-            col(Note.superseded_by_note_id).is_(None),
-            col(Note.superseded_by_task_id).is_(None),
-        )
-        .order_by(col(Note.created_at), col(Note.id))
-    )
     notes: dict[int, list[dict[str, Any]]] = {}
-    for note in db.exec(query):
+    for note in note_marks.current_notes_of(db, task_ids):
         notes.setdefault(note.task_id, []).append(note.model_dump())
     return notes
 

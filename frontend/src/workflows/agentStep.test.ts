@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
+  assessChoices,
   addOutputField,
   addAssess,
   chooseGrant,
@@ -629,4 +630,12 @@ test('an edit of any other field leaves fallback as it was written', () => {
     assert.ok(edited(FALLING_BACK, edit).includes(FALLBACK), JSON.stringify(edit))
   }
   assert.deepEqual(readAgent(FALLING_BACK, BUILD_STEP).limits, { minutes: '5', usd: null, turns: null })
+})
+
+test('a Model step with a Backend is offered no Note or suggestion field, only what it has', () => {
+  const fields = ['why', 'found']
+  assert.deepEqual(assessChoices(fields, null, false), ['why', 'found'])
+  assert.deepEqual(assessChoices(fields, 'gone', false), ['why', 'found', 'gone'])
+  assert.equal(assessChoices(fields, null, true), null)
+  assert.deepEqual(assessChoices(fields, 'found', true), ['found'])
 })

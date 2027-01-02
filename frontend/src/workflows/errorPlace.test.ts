@@ -158,6 +158,11 @@ test('an error is shown at the deepest field the panel has for it, and only ther
   assert.deepEqual(shown('assess', 'kind'), [['assess', 'kind'], null])
   assert.deepEqual(shown('assess', 'reason'), [['assess', 'reason'], null])
   assert.deepEqual(shown('assess', 'overlaps'), [['assess', 'overlaps'], null])
+  assert.deepEqual(shown('assess', 'note'), [['assess', 'note'], null])
+  assert.deepEqual(shown('assess', 'suggest'), [['assess'], 'suggest'])
+  for (const key of ['value', 'reason', 'related']) {
+    assert.deepEqual(shown('assess', 'suggest', key), [['assess', 'suggest', key], null])
+  }
 })
 
 test('an error about no field of the panel is for the panel as a whole', () => {
