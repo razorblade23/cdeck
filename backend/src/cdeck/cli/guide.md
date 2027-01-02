@@ -28,6 +28,7 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
 - editing or deleting a Note, and marking or recategorising some of them (see **Notes**)
 - Dispatching or steering a Run
 - editing a Linked Task's title or text (they come from its Issue)
+- setting or taking off a Task's Priority: say which Task should go first, and why, and the user sets it
 - finishing a Task that still has open Child Tasks (`children_open`): the user says whether they are finished as `wontfix`
 - finishing a Task another Session has Claimed (`task_claimed`)
 - finishing a Task that has an unfinished Run: finishing would cancel it, and that is the user's to decide
@@ -148,7 +149,7 @@ The app follows the system theme.
 EOF
 ```
 
-- **Read an issue**: prints the title, Column, Labels, Assessment, Parent, Child Tasks, blockers and the text, for a Linked Task the Issue's Comments, and the Notes. Each Note has its number, Category (none for a plain one), author and time; current ones are printed in full, a Superseded one as one line. `--notes` prints only the Categories listed in full (`plain` for those without one) and the other current Notes as one line each. `--note` prints one Note alone, also if Superseded. A Session starts with a list of its Task's Notes, not their text: read those you need.
+- **Read an issue**: prints the title, Column, Labels, Assessment, Priority and where it comes from (what decides which Queued Run goes first), Parent, Child Tasks, blockers and the text, for a Linked Task the Issue's Comments, and the Notes. Each Note has its number, Category (none for a plain one), author and time; current ones are printed in full, a Superseded one as one line. `--notes` prints only the Categories listed in full (`plain` for those without one) and the other current Notes as one line each. `--note` prints one Note alone, also if Superseded. A Session starts with a list of its Task's Notes, not their text: read those you need.
 
 ```sh
 cdeck task show T-42

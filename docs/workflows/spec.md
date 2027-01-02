@@ -425,6 +425,8 @@ The Run that has the Delegate step is their **Parent Run**.
   A Child Run on it builds on all of them: see Stacking.
 - **Order.**
   Child Runs begin in the order of the list, each as any Run does: with no special case: independent ones run side by side as far as the Agent step limit (1 by default, so one after another), the ceiling and the Plan threshold allow, and are Queued meanwhile; ones with a `blocked_by` wait.
+- **Priority.**
+  A Child Run has its Parent Run's [Priority](tracks.md#priority), not its Child Task's Track's; a Priority [set on the Child Task](../board.md#priority) wins.
 - The step succeeds once every Child Run has begun.
   Its result lists them as `runs`, each with its `index`, `task_id`, `task_number` and `run_id`.
   Without a [Join step](#joining-adr-0024) the Parent Run goes straight on, and with nothing after the step it Completes while its children are still Queued.

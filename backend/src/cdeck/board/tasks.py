@@ -34,6 +34,7 @@ from cdeck.board.models import (
     utcnow,
 )
 from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, ParentFinish
+from cdeck.board.priority import Priority
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
     end_session,
@@ -856,6 +857,19 @@ def clear_assessment(session: Session, task_id: int) -> Task:
     task.areas = []
     task.assessment_source = task.assessment_run_id = task.assessment_reason = None
     task.track_awaits_dispatch = False
+    task.updated_at = utcnow()
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def set_priority(session: Session, task_id: int, priority: Priority | None) -> Task:
+    """Set the Task's own Priority as the user's act (ADR-0087), or take it off with None. It is
+    allowed whatever the Task's Runs are doing, and the next look at the Queue goes by it.
+    """
+    task = get_task(session, task_id)
+    task.priority = priority
     task.updated_at = utcnow()
     session.add(task)
     session.commit()

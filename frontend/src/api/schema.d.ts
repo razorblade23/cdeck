@@ -538,6 +538,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/priority": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Priority
+         * @description Set the Task's own Priority, or take it off with null. It changes neither the Assessment nor
+         *     the Track, and it is allowed while the Task has an unfinished Run.
+         */
+        put: operations["set_priority_api_tasks__task_id__priority_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/worktree": {
         parameters: {
             query?: never;
@@ -4333,6 +4354,11 @@ export interface components {
              * @default false
              */
             has_unfinished_run: boolean;
+            priority: components["schemas"]["Priority"];
+            priority_source: components["schemas"]["PrioritySource"];
+            /** Priority Parent Number */
+            priority_parent_number?: number | null;
+            own_priority: components["schemas"]["Priority"] | null;
             /** Project Name */
             project_name: string;
         };
@@ -4485,6 +4511,16 @@ export interface components {
          * @enum {string}
          */
         Priority: "urgent" | "high" | "normal" | "low";
+        /** PrioritySet */
+        PrioritySet: {
+            priority: components["schemas"]["Priority"] | null;
+        };
+        /**
+         * PrioritySource
+         * @description Where a Priority comes from.
+         * @enum {string}
+         */
+        PrioritySource: "task" | "parent" | "track" | "default";
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -5909,6 +5945,11 @@ export interface components {
              * @default false
              */
             has_unfinished_run: boolean;
+            priority: components["schemas"]["Priority"];
+            priority_source: components["schemas"]["PrioritySource"];
+            /** Priority Parent Number */
+            priority_parent_number?: number | null;
+            own_priority: components["schemas"]["Priority"] | null;
         };
         /**
          * TaskStart
@@ -7594,6 +7635,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_priority_api_tasks__task_id__priority_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrioritySet"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
