@@ -14,8 +14,11 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import GOOD_OUTPUT, dispatched, finished, get_run, retry_run
+from stand_in_ollama import StandInOllama
 from test_asking import ASKS, answered
 from test_file_changing_steps import BUILD, LOOK, script, wait_until_called
+from test_local_attempts import STEP as LABEL
+from test_local_attempts import set_up as local_task
 from test_project_runs import project_runs
 from test_projects import make_project
 from test_start import started
@@ -362,6 +365,97 @@ def test_an_older_run_waiting_for_its_worktree_to_be_made_is_not_passed(
     newer = dispatched(client, make_task(client, project["id"], "b")["id"], "build")
 
     assert_waits_behind(client, newer, older)
+
+
+# A Run leaves as many free places as there are Runs ahead that compete for them.
+
+
+@pytest.mark.parametrize(("places", "state"), [(2, "queued"), (3, "running")])
+@pytest.mark.parametrize("shared", ["limit", "ceiling"])
+def test_a_run_leaves_a_free_place_for_each_older_one_that_could_use_it(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    shared: str,
+    places: int,
+    state: str,
+) -> None:
+    mine, other = two_projects(client, tmp_path, workflows)
+    of = mine if shared == "limit" else other
+    script(claude, tmp_path, held=True)
+    older = [queued_behind_no_place(client, make_task(client, of["id"], t)["id"]) for t in "ab"]
+    limit(client, places if shared == "limit" else 5)
+    ceiling(client, places if shared == "ceiling" else None)
+
+    newer = dispatched(client, make_task(client, mine["id"], "c")["id"], "look")
+
+    assert newer["state"] == state
+    client.app.state.runs.look()
+    assert [get_run(client, run["id"])["state"] for run in older] == ["running", "running"]
+    assert get_run(client, newer["id"])["state"] == state
+
+
+@pytest.mark.parametrize(("places", "state"), [(2, "queued"), (3, "running")])
+def test_a_local_step_leaves_a_free_place_for_each_older_one_that_could_use_it(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    ollama: StandInOllama,
+    places: int,
+    state: str,
+) -> None:
+    first = local_task(client, tmp_path, workflows, ollama)
+    assert "backend: local" in LABEL  # what makes these compete for the local limit
+    tasks = [first, make_task(client, first["project_id"], "b")]
+    ollama.hang = True
+    # One holds the only place while the older two are Dispatched.
+    holding = dispatched(client, make_task(client, first["project_id"], "a")["id"], "label")
+    older = [dispatched(client, task["id"], "label") for task in tasks]
+    assert [run["state"] for run in older] == ["queued", "queued"]
+    cap = client.put("/api/backends/local-cap", json={"cap": places + 1})
+    assert cap.status_code == 204
+
+    newer = dispatched(client, make_task(client, first["project_id"], "c")["id"], "label")
+
+    assert newer["state"] == state
+    ollama.hang = False
+    ollama.release()
+    for run in (holding, *older, newer):
+        assert finished(client, run["id"])["state"] == "completed"
+
+
+def test_of_two_places_an_older_run_that_cannot_start_takes_none(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "look", LOOK, projects="mine")
+    script(claude, tmp_path, held=True)
+    held_by_a_session(client, make_task(client, project["id"], "a"))
+    queued_behind_no_place(client, make_task(client, project["id"], "b")["id"])
+    limit(client, 2)
+
+    newer = dispatched(client, make_task(client, project["id"], "c")["id"], "look")
+
+    assert newer["state"] == "running"
+
+
+def test_older_runs_take_no_more_places_than_their_own_projects_limit_has(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    mine, other = two_projects(client, tmp_path, workflows)
+    script(claude, tmp_path, held=True)
+    for title in "ab":
+        queued_behind_no_place(client, make_task(client, other["id"], title)["id"])
+    ceiling(client, 2)  # the other Project, under a limit of one, can use only one of them
+
+    newer = dispatched(client, make_task(client, mine["id"])["id"], "look")
+
+    assert newer["state"] == "running"
 
 
 # The Agent step limit counts each Project alone; the optional ceiling counts them all.

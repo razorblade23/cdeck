@@ -74,6 +74,7 @@ from cdeck.workflows import (
     occupancy,
     overruling,
     plan_limit_fallback,
+    queue_order,
     queue_wait,
     records,
     rendering,
@@ -110,7 +111,6 @@ from cdeck.workflows.models import (
     Run,
     Step,
     StoppingAgent,
-    in_start_order,
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
@@ -1401,13 +1401,11 @@ class Runs:
         except Exception:
             logger.exception("Looking at the cancelled steps")
         with Session(self._engine) as db:
-            run_ids = list(
-                db.exec(
-                    in_start_order(
-                        select(Run.id).where(col(Run.state).in_(("queued", "running", "at_join")))
-                    )
-                )
+            open_runs = db.exec(
+                select(Run).where(col(Run.state).in_(("queued", "running", "at_join")))
             )
+            ordered = queue_order.in_start_order(db, open_runs)
+            run_ids = [run.id for run in ordered if run.id is not None]
         for run_id in run_ids:
             try:
                 changed |= self._look_at(run_id)
