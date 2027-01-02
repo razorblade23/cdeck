@@ -2856,6 +2856,12 @@ form.fits-phone,
   gap: 4px;
 }
 
+/* The other way to merge: after its button for Tab, and below the row to the eye. */
+.merge-skip {
+  order: 1;
+  flex-basis: 100%;
+}
+
 /* A button joined to the one that opens other ways to do the same. */
 .merge-split {
   display: inline-flex;

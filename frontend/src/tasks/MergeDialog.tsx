@@ -453,6 +453,14 @@ function Assessed({
             </button>
           )}
         </span>
+        {skippable && skipOpen && (
+          <SkipChecks
+            disabled={unavailable}
+            onPress={() => onMerge(mergeRequest(assessment, title, body, chosen, true))}
+            onKeyDown={closeSkip}
+            onFocusLost={onFocusLost}
+          />
+        )}
         {!local && !assessment.pull_request_url && !assessment.merged_url && (
           <button
             type="button"
@@ -476,20 +484,13 @@ function Assessed({
           Cancel
         </button>
       </div>
-      {skippable && skipOpen && (
-        <SkipChecks
-          disabled={unavailable}
-          onPress={() => onMerge(mergeRequest(assessment, title, body, chosen, true))}
-          onKeyDown={closeSkip}
-          onFocusLost={onFocusLost}
-        />
-      )}
     </>
   )
 }
 
 /**
- * The other way to merge, opened under the dialog's buttons, and given the focus as it opens.
+ * The other way to merge, on a line of its own under the dialog's buttons. It follows the button
+ * that opens it in the order of Tab, and is not given the focus: a second Enter would merge.
  * `onFocusLost` is called where it has the focus as it goes.
  */
 function SkipChecks({
@@ -504,7 +505,6 @@ function SkipChecks({
   onFocusLost: () => void
 }) {
   const button = useRef<HTMLButtonElement>(null)
-  useEffect(() => button.current?.focus(), [])
   useLayoutEffect(() => {
     const own = button.current
     // Runs while the button is still in the page, and so still has the focus.
@@ -513,7 +513,7 @@ function SkipChecks({
     }
   }, [onFocusLost])
   return (
-    <div className="merge-row">
+    <div className="merge-skip">
       <button
         ref={button}
         type="button"

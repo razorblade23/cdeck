@@ -831,7 +831,13 @@ test('the menu of Merge merges without waiting for checks', async (t) => {
 
   await press(toggle()!)
   const option = shown.find('BUTTON', skip)!
-  assert.ok(page.activeElement === option, 'the focus is on what opened')
+  assert.ok(page.activeElement === toggle(), 'a second Enter merges nothing')
+  const buttons: string[] = []
+  shown.dialog()!.find((n) => {
+    if (n.nodeName === 'BUTTON') buttons.push(n.attributes['aria-label'] ?? n.textContent)
+    return false
+  })
+  assert.equal(buttons[buttons.indexOf(more) + 1], skip, 'the next for Tab')
   await press(option)
 
   assert.equal(shown.presses[0].skip_checks, true)
