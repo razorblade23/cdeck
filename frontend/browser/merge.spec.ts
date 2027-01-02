@@ -8,6 +8,8 @@ test('Merge brings the Task’s branch into main on GitHub and finishes the Task
   cdeck,
   isMobile,
 }) => {
+  // The press below waits for checks, which takes a minute (ADR-0086).
+  test.setTimeout(120_000)
   await cdeck.sh('merge_sample')
   await openBoard(page, 'Orchard')
   await showColumn(page, isMobile, 'Next')
@@ -23,6 +25,12 @@ test('Merge brings the Task’s branch into main on GitHub and finishes the Task
     'href',
     'https://github.com/sample/orchard/pull/1',
   )
+  const task = await cdeck.sh('echo "$MERGE"')
+  await expect
+    .poll(async () => (await (await page.request.get(`/api/tasks/${task}`)).json()).column, {
+      timeout: 90_000,
+    })
+    .toBe('done')
   // Read afresh, so that only what the backend holds can be on the page.
   await openBoard(page, 'Orchard')
   await showColumn(page, isMobile, 'Done')
