@@ -41,7 +41,7 @@
 #   run_states   adds a Run in each state its page shows something else for, and sets the numbers of
 #            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
-#            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
+#            $PARENT_CANCELLED (many Child Runs, one of them $CANCELLED_CHILD) $CANCELLED $RUNNING (can be steered) $COMPLETED
 #            $QUEUED (waits for a free place) $AT_JOIN
 #            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED, and of a branch that moved since the tests:
@@ -63,6 +63,9 @@
 #   merge_sample   adds the Project Orchard, with a GitHub repo of the stand-in `gh`, a bare
 #            `origin` and a Task ($MERGE) whose Worktree branch ($MERGE_HEAD) can be merged. The
 #            stand-in opens and merges its Pull request, by moving `main` of $MERGE_ORIGIN
+#   queued_run     Dispatches the blocked Task $BLOCKED, so that its Run is Queued until the blocker
+#            is gone
+#   idea_sample    adds an Idea of the Sample Project to the Inbox
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -421,6 +424,13 @@ db.execute("update run set track_to = 'gated', track_to_reason = ? where id = 3"
 db.commit()
 PYTHON
 export ASSESSED UNTRIAGED
+cat >> "$S/api.sh" <<SH
+queued_run() {
+  api POST tasks/$BLOCKED/runs '{"workflow_id":"sample","approved":{"title":"Blocked sample Task","body":""}}' > /dev/null
+}
+idea_sample() { api POST ideas '{"text":"Sample Idea","project_id":1}' > /dev/null; }
+SH
+. "$S/api.sh"
 
 # A Run of the Repeat file in its second Pass: the Steps of a Pass are made by a Run of an Agent, so
 # the sample writes them into its own database.
@@ -1001,7 +1011,7 @@ for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE",
                  ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
                  ("RUNNING", running), ("COMPLETED", completed), ("QUEUED", queued), ("AT_JOIN", joining),
                  ("MERGE_MOVED", moved), ("MERGE_RETESTED", retested),
-                 *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
+                 ("CANCELLED_CHILD", children[0]), *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")
 PYTHON
 

@@ -1,7 +1,7 @@
 // Each page rule is shown to fail on a page that breaks it (docs/testing.md#page-rules). These pages
 // are written here, so no cdeck is started.
 import { expect, test } from '@playwright/test'
-import { againstKnown, type KnownFailure } from './knownFailures.ts'
+import { againstKnown, unmatched, type KnownFailure } from './knownFailures.ts'
 import { lostFocus, smallControls, tabWalk, type Fault } from './rules.ts'
 
 const controls = (faults: Fault[]) => faults.map((fault) => `${fault.rule}: ${fault.control}`)
@@ -30,6 +30,58 @@ test('focus on the body after a press is found, naming the press', async ({ page
   expect(await lostFocus(page, 'closing by Close')).toEqual([])
 })
 
+test('focus that comes back late is not lost', async ({ page }) => {
+  await page.setContent(`<button onclick="this.blur(); setTimeout(() => other.focus(), 1000)">Close</button>
+    <button id="other">Other</button>`)
+  await page.getByRole('button', { name: 'Close' }).press('Enter')
+  expect(await lostFocus(page, 'closing by Close')).toEqual([])
+})
+
+test('focus dropped a moment after the press is found', async ({ page }) => {
+  await page.setContent(`<button onclick="setTimeout(() => this.remove(), 200)">Close</button>`)
+  await page.getByRole('button', { name: 'Close' }).press('Enter')
+  expect(controls(await lostFocus(page, 'closing by Close'))).toEqual(['focus: closing by Close'])
+})
+
+test('small controls of one name are counted', async ({ page }) => {
+  await page.setContent(`<button style="height: 20px">T-1</button><button style="height: 20px">T-2</button>`)
+  expect(await smallControls(page)).toMatchObject([{ control: 'button "T-N"', count: 2 }])
+})
+
+test('a scope that matches nothing, or holds no control, is not a page without faults', async ({
+  page,
+}) => {
+  await page.setContent(`<div class="empty">Words</div><button>Outside</button>`)
+  await expect(tabWalk(page, '.gone')).rejects.toThrow('Nothing matches ".gone"')
+  await expect(smallControls(page, '.gone')).rejects.toThrow('Nothing matches ".gone"')
+  await expect(tabWalk(page, '.empty')).rejects.toThrow('No control in ".empty"')
+})
+
+// Tab and Shift+Tab go round the two buttons of the panel.
+const TRAP = `
+  <button>Before</button>
+  <aside aria-label="Side" onkeydown="if (event.key === 'Tab') {
+      event.preventDefault();
+      (document.activeElement === one ? two : one).focus() }">
+    <button id="one" autofocus>One</button><button id="two">Two</button>
+  </aside>
+  <button>After</button>`
+
+test('a panel that is not modal and holds on to Tab is found, and a modal one is not', async ({
+  page,
+}) => {
+  await page.setContent(TRAP)
+  expect(controls(await tabWalk(page, 'aside', { modal: false }))).toEqual([
+    'tab: Tab does not move out of aside "Side"',
+    'tab: Shift+Tab does not move out of aside "Side"',
+  ])
+  await page.setContent(TRAP)
+  expect(await tabWalk(page, 'aside', { modal: true })).toEqual([])
+
+  await page.setContent(`<button>Before</button><aside><button autofocus>One</button></aside>`)
+  expect(await tabWalk(page, 'aside', { modal: false })).toEqual([])
+})
+
 test('a control that keeps Tab to itself is found, both ways', async ({ page }) => {
   await page.setContent(`
     <button>First</button>
@@ -48,14 +100,14 @@ test('a control that keeps Tab by design is not a fault, and what comes before i
     <button>Bar</button>
     <textarea class="taker" aria-label="Terminal" autofocus
       onkeydown="if (event.key === 'Tab') event.preventDefault()"></textarea>`)
-  expect(await tabWalk(page, 'body', '.taker')).toEqual([])
+  expect(await tabWalk(page, 'body', { keepsTab: '.taker' })).toEqual([])
 
   await page.setContent(`
     <button tabindex="-1" id="skipped">Skipped</button>
     <button onkeydown="if (event.key === 'Tab') { event.preventDefault(); taker.focus() }">First</button>
     <button>Never</button>
     <textarea id="taker" class="taker" onkeydown="if (event.key === 'Tab') event.preventDefault()"></textarea>`)
-  expect(controls(await tabWalk(page, 'body', '.taker'))).toEqual(['tab: Tab never reaches button "Never"'])
+  expect(controls(await tabWalk(page, 'body', { keepsTab: '.taker' }))).toEqual(['tab: Tab never reaches button "Never"'])
 })
 
 test('an area Tab never gets into is found', async ({ page }) => {
@@ -109,8 +161,38 @@ test('only a new fault fails, and so does a known failure that passes', async ()
 
 test('a known failure of size is expected at the phone width alone', async () => {
   const known: KnownFailure[] = [
-    { task: 'T-1', page: 'Board', rule: 'size', controls: ['button "Labels"'] },
+    { task: 'T-1', page: 'Board', rule: 'size', controls: { 'button "Labels"': 1 } },
   ]
   expect(againstKnown({ Board: [] }, 'desktop', known)).toEqual([])
   expect(againstKnown({ Board: [] }, 'phone', known)).toHaveLength(1)
+})
+
+test('one more or one fewer small control than is listed fails', async () => {
+  const known: KnownFailure[] = [
+    { task: 'T-1', page: 'Board', rule: 'size', controls: { 'button "T-N"': 2 } },
+  ]
+  const found = (count: number) => ({
+    Board: [{ rule: 'size' as const, control: 'button "T-N"', count }],
+  })
+  expect(againstKnown(found(2), 'phone', known)).toEqual([])
+  expect(againstKnown(found(3), 'phone', known)).toEqual([
+    'New fault: page "Board", rule size, control: button "T-N" (phone): 3 of them, 2 listed (T-1)',
+  ])
+  expect(againstKnown(found(1), 'phone', known)).toEqual([
+    'Passes now: page "Board", rule size, control: button "T-N" (phone): 1 of them, 2 listed. Correct the known failures (T-1).',
+  ])
+})
+
+test('a known failure of a page that is not checked fails', async () => {
+  const groups = [{ surfaces: [{ name: 'Board' }, { name: 'Menu', width: 'phone' as const }] }]
+  const entry = (page: string, more: object = {}) =>
+    ({ task: 'T-1', page, rule: 'tab', controls: ['x'], ...more }) as KnownFailure
+  expect(unmatched([entry('Board'), entry('Menu', { width: 'phone' })], groups)).toEqual([])
+  expect(
+    unmatched([entry('Bord'), entry('Menu', { width: 'desktop' }), entry('Menu', { rule: 'size', width: 'desktop', controls: {} })], groups),
+  ).toEqual([
+    'No page "Bord" is checked: correct the known failure of T-1.',
+    'No page "Menu" is checked at the desktop width: correct the known failure of T-1.',
+    'A known failure of size is checked at the phone width alone: correct page "Menu" (T-1).',
+  ])
 })
