@@ -389,7 +389,8 @@ function MergeWithoutYouSwitch(props: {
 }
 
 /**
- * Wait for checks: whether a Merge step waits for the checks of the commit it merges. On by default.
+ * Wait for checks: whether a Merge step, and your Merge, wait for the checks of the commit they
+ * merge. On by default.
  * Off, it reads no checks and GitHub alone may refuse the merge.
  */
 function WaitForChecksSwitch(props: {
