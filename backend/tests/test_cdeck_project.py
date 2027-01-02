@@ -109,6 +109,31 @@ def test_what_an_agent_copies_has_the_switch_and_a_draft_that_drops_it_says_so(
     assert "turns on Start when taken on for: default." in result.out
 
 
+def test_an_agent_sees_which_tracks_may_merge_and_which_a_draft_would_change(
+    cdeck_cli: CdeckCli, client: TestClient, almanac: dict, env: dict
+) -> None:
+    tracks = [t | {"merge_without_you": t["name"] == "research"} for t in almanac["tracks"]]
+    tracks[-1]["workflow"] = "dig"
+    assert client.patch(f"/api/projects/{almanac['id']}", json={"tracks": tracks}).is_success
+
+    words = cdeck_cli.group("project", "show", "--project", "almanac").out
+    lists = shown(cdeck_cli, almanac, env)
+
+    assert "research: Kind is research -> dig, may merge without you\n" in words
+    assert words.count("may merge without you") == 1
+    assert [t["merge_without_you"] for t in lists["tracks"]] == [False, True, False, False]
+
+    lists["tracks"] = [
+        {k: v for k, v in t.items() if k != "merge_without_you"} for t in lists["tracks"]
+    ]
+    lists["tracks"][-1] |= {"merge_without_you": True}
+    result = draft(cdeck_cli, almanac, env, lists)
+
+    assert (result.code, result.err) == (0, "")
+    assert "turns off May merge without you for: research." in result.out
+    assert "turns on May merge without you for: default." in result.out
+
+
 @pytest.mark.parametrize(
     ("lists", "words"),
     [

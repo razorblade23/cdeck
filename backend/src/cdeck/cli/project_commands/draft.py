@@ -47,9 +47,10 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         f"Submitted a Draft of the Kinds, Areas and Tracks of {project['name']}. Nothing changes "
         "until the person saves it: they will find it in Edit project."
     ]
-    for way, names in (("on", summary["starts_on"]), ("off", summary["starts_off"])):
-        if names:
-            lines += ["", f"Saving it turns {way} Start when taken on for: {', '.join(names)}."]
+    for what, key in (("Start when taken on", "starts"), ("May merge without you", "merges")):
+        for way in ("on", "off"):
+            if names := summary[f"{key}_{way}"]:
+                lines += ["", f"Saving it turns {way} {what} for: {', '.join(names)}."]
     if summary["blocks_save"]:
         lines += ["", "It can't be saved as things are:"]
         lines += [f"  {reason}" for reason in summary["blocks_save"]]
