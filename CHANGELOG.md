@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Polish "Live Sessions" drawer (opened with Sessions button in header) ([#749](https://github.com/razorblade23/cdeck/pull/749))
 - Public docs need an update ([#748](https://github.com/razorblade23/cdeck/pull/748))
 - A Follow-on Run may be given the same Note twice after a Retry or an Accept ([#747](https://github.com/razorblade23/cdeck/pull/747))
 - Browser tests that catch breakage in cdeck's pages and daily flows ([#746](https://github.com/razorblade23/cdeck/pull/746))
