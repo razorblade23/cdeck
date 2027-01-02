@@ -2322,7 +2322,7 @@ a.panel-primary {
 }
 
 .start-menu {
-  width: 19rem;
+  width: 21rem;
   border-radius: 10px;
 }
 
@@ -2485,6 +2485,11 @@ a.panel-primary {
   border-radius: var(--control-radius);
 }
 
+/* In line with the field's text and the menu's headings. */
+.card-menu .choice-problem {
+  padding-inline: calc(0.625rem + 1px);
+}
+
 /* In a menu only the menu scrolls. */
 .card-menu .choice-list {
   max-height: none;
@@ -2558,7 +2563,16 @@ a.panel-primary {
 }
 
 .start-offer > .choice-picker {
-  flex: 0 1 16rem;
+  flex: 1 1 10rem;
+  max-width: 20rem;
+}
+
+/* The phone layout: as tall as other controls to tap, as the picker beside it is. */
+@media (max-width: 600px) {
+  .start-offer > button {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
 }
 
 /* The Dispatch sheet's. */
@@ -2744,12 +2758,14 @@ section[aria-label='Priority'] .fold-summary {
 }
 
 /* The Track's chip: its text and edge wear the colour of a state, never its ground. A long name is
-   cut, whole in the tooltip, and leaves room for what stands at the row's right end. */
+   cut, whole in the tooltip. In a narrow row the chip gives way before a control wraps: it counts
+   as 4.25rem there, then grows to its name in the room that is left. */
 .chip-button[data-tone] {
   --chip-tone: var(--muted);
   --chip-edge: var(--raised-hover-border);
+  flex: 1000 1 4.25rem;
   min-width: 0;
-  max-width: min(13rem, calc(100% - 4.75rem));
+  max-width: max-content;
   color: var(--chip-tone);
   border-color: var(--chip-edge);
   opacity: 1;
@@ -2774,8 +2790,57 @@ section[aria-label='Priority'] .fold-summary {
   border-style: dashed;
 }
 
+@media (hover: hover) {
+  .chip-button[data-tone]:hover:not([aria-disabled='true']) {
+    color: var(--chip-tone);
+    border-color: var(--chip-edge);
+  }
+}
+
+/* In the wide layout the menu alone stands at the row's right end, and never on a line by itself.
+   The control before it keeps its room and the gap, as a margin, and the menu counts as no width, so
+   that the two wrap together. */
+@media (min-width: 601px) {
+  .card-actions-end {
+    flex: 1 0 0;
+    justify-content: flex-end;
+    min-width: 0;
+    margin-left: -0.25rem;
+  }
+
+  .card-actions:has(> .card-actions-end) > .chip-button:not(:has(~ .icon-button)),
+  .card-actions:has(> .card-actions-end) > .chip-button ~ .icon-button {
+    margin-right: 2.25rem;
+  }
+}
+
+/* The narrowest wide layout: a little tighter, so that `untriaged` fits whole beside three icons. */
+@media (min-width: 601px) and (max-width: 860px) {
+  .card-actions {
+    gap: 0.125rem;
+  }
+
+  .card-actions-end {
+    margin-left: -0.125rem;
+  }
+
+  .card-actions .icon-button:not(.chip-button) {
+    padding-inline: 0.3rem;
+  }
+
+  .card-actions > .chip-button[data-tone] {
+    padding-inline: 0.4rem;
+  }
+
+  .card-actions:has(> .card-actions-end) > .chip-button:not(:has(~ .icon-button)),
+  .card-actions:has(> .card-actions-end) > .chip-button ~ .icon-button {
+    margin-right: 2rem;
+  }
+}
+
 .chip-name {
   min-width: 0;
+  max-width: 11.75rem;
   overflow: hidden;
   line-height: 1.4;
   text-overflow: ellipsis;
@@ -2873,8 +2938,8 @@ section[aria-label='Priority'] .fold-summary {
   }
 
   /* So that it stays on the one line with the icons of a Card that has a Pull request too. */
-  .phone-column .chip-button[data-tone] {
-    max-width: 8rem;
+  .phone-column .chip-name {
+    max-width: 6.875rem;
   }
 
   /* The same as in the wide layout, in full. */
