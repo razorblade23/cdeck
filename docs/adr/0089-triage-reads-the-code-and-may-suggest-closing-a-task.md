@@ -12,6 +12,7 @@ Triage was shaped for a small local model: one prompt, no tools, and a short rea
 
 **It may suggest closing a Task, and only you close it.** A **Close suggestion** says that the Task is a duplicate of another, already done, or not worth doing (a bug both rare and nearly harmless; never a feature, which you took on because you want it). The Run waits at a Gate that cdeck adds, and the Card says what is suggested.
 
+- **A Task below this one** in the tree is never what it duplicates, as it is a part of it; one above it can be.
 - **Accept** moves the Task to Done with `wontfix`, and writes nothing to GitHub. An open Task it duplicates gets a Note with the closed one's text.
 - **Refuse** saves the Assessment that Triage gave, and the Task goes on as if nothing had been suggested.
 - **A duplicate that waits in Intake** makes no Close suggestion: you chose this Task and haven't read that one. This Task goes on, and the one in Intake gets a Note.

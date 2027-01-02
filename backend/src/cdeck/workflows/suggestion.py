@@ -38,6 +38,9 @@ SUGGESTIONS = {
     BLOCKED: "is blocked by another Task",
 }
 
+# The highest number a Task could have: SQLite refuses a query that holds a greater one.
+_MAX_NUMBER = 2**63 - 1
+
 
 @dataclass(frozen=True)
 class Suggestion:
@@ -86,6 +89,7 @@ def hold(
             return False
     if suggested.value == DUPLICATE:
         tree = TaskTree.load(db, [task.project_id])
+        related = not_below(tree, task, related)
         waiting = [t for t in related if _in_intake(tree, t)]
         related = [t for t in related if t not in waiting]
         if not related:
@@ -117,11 +121,21 @@ def _named(db: Session, task: Task, numbers: list[int]) -> list[Task]:
     """The Tasks of the Task's Project with these numbers, in their order: not the Task itself, no
     number twice, and none that no Task has.
     """
+    numbers = [n for n in numbers if 0 < n <= _MAX_NUMBER]
     query = select(Task).where(
         Task.project_id == task.project_id, Task.id != task.id, col(Task.number).in_(numbers)
     )
     found = {t.number: t for t in db.exec(query)}
     return [found[n] for n in dict.fromkeys(numbers) if n in found]
+
+
+def not_below(tree: TaskTree, task: Task, others: list[Task]) -> list[Task]:
+    """Those of the Tasks that are not below `task`: one below it is a part of it, so the Task is
+    not a duplicate of that.
+    """
+    assert task.id is not None
+    below = set(tree.descendants(task.id))
+    return [t for t in others if t.id not in below]
 
 
 def _may_block(db: Session, task: Task, named: list[Task]) -> list[Task]:
@@ -156,6 +170,8 @@ def _note_the_one_in_intake(db: Session, run: Run, task: Task, other: Task, reas
         Note.run_id == run.id,
         Note.author == note_marks.CDECK,
         col(Note.category).is_(None),
+        # A deleted Run's id can be reused: only a Note written since this Run began.
+        Note.created_at >= run.created_at,
     )
     if db.exec(query).first() is not None:
         return

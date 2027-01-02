@@ -79,17 +79,20 @@ def _close(
 ) -> None:
     task = get_task(db, run.task_id)
     related = _still_there(db, task, record)
+    tree = TaskTree.load(db, [task.project_id])
+    if record["value"] == suggestion.DUPLICATE:
+        # One moved below this Task meanwhile counts as gone.
+        related = suggestion.not_below(tree, task, related)
     if record["value"] == suggestion.DUPLICATE and not related:
         raise RuleViolation(
             "suggestion_related_gone",
-            "The Tasks this one was said to duplicate are gone, so it was not finished. Refuse "
-            "the suggestion, or Cancel the Run.",
+            "The Tasks this one was said to duplicate are gone or now below it, so it was not "
+            "finished. Refuse the suggestion, or Cancel the Run.",
         )
     _settle(step, output)
     _keep_related(step, record, related)
     track_changes.end_run_at_step(ctx, db, run, by_answer=True)
     if record["value"] == suggestion.DUPLICATE:
-        tree = TaskTree.load(db, [task.project_id])
         said = f"{task_numbers.name(task.number)} was closed as a duplicate of this Task."
         text = "\n\n".join(p for p in (said, task.title, task.body) if p)
         for other in related:

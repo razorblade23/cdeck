@@ -171,7 +171,7 @@ def change_assessment(
         return False
     # The Assessment is accepted. The Note is written before it is saved or a Gate waits for it.
     assert task.id is not None
-    assessment_note.write(db, run.id, task.id, step.key, change.note)
+    assessment_note.write(db, run, task.id, step.key, change.note)
     after = routing.Assessment(kind, effort, frozenset(areas))
     if before is None:
         if change.suggestion is None or not suggestion.hold(

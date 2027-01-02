@@ -390,6 +390,10 @@ as numbers of the Run's Project; the Task itself, numbers no Task has and repeat
 | `duplicate` | none left | no Gate: the Task goes on |
 | `already_done`, `not_worth_doing` | any | Gate |
 
+A Task below this one in the tree is never what a `duplicate` duplicates, in Intake or not: it is
+dropped from the related Tasks before the table applies, and one moved below it while the Gate waits
+counts as deleted on `accept`. A duplicate of a Task above this one counts.
+
 With both an open Task and one in Intake, only the open one counts, and the one in Intake gets no
 Note. "Goes on" is what happens without a suggestion.
 
