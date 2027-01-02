@@ -315,7 +315,7 @@ function ParallelSessionsSwitch(props: {
 
 /**
  * The Merging heading of Edit project: the Merge method, whether Runs may merge without you and
- * whether a Merge step waits for checks.
+ * whether a Merge step and your Merge wait for checks.
  */
 function MergingPanel(props: {
   project: Project
