@@ -40,6 +40,7 @@ class Progress:
     state: str  # working, failed or merged
     created_at: datetime  # of the Task, whose id another Task may be given once it is deleted
     left_done_at: datetime | None  # of the Task, which changes once it is taken up again
+    in_done: bool  # the Task was in Done at the press and, as far as a wait saw, never left it
     began: float  # `time.monotonic` as it began
     finishes: frozenset[int] = frozenset()  # the Child Tasks it may finish too
     mode: str | None = None  # finish, merge-local, merge-open or merge-new; None until assessed
@@ -95,6 +96,7 @@ class Merges:
                 "working",
                 task.created_at,
                 task.left_done_at,
+                task.column == "done",
                 time.monotonic(),
                 finishes=frozenset(finishes),
             )

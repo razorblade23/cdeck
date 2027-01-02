@@ -497,6 +497,50 @@ def test_a_task_moved_to_done_is_not_merged(
         assert "moved to Done" in progress(client, task["id"])["message"]
 
 
+@pytest.mark.parametrize(
+    ("moves", "merged"),
+    [([], True), (["next"], True), (["next", "done"], False), (["next", None, "done"], False)],
+    ids=["stays", "taken out", "out and back", "out and back after a look"],
+)
+def test_a_task_already_in_done_is_merged_unless_it_is_moved_there_again(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    task: dict,
+    head: str,
+    merge_pacing: SkippingPacing,
+    moves: list[str | None],
+    merged: bool,
+) -> None:
+    def move(column: str) -> None:
+        api = f"/api/tasks/{task['id']}/move"
+        response = client.post(api, json={"column": column, "position": 0})
+        assert response.status_code == 200, response.text
+
+    (Path(task["worktree_path"]) / "notes.txt").write_text("unfinished")  # keeps the Worktree
+    move("done")
+    assert task_of(client, task)["worktree_path"] == task["worktree_path"]
+    checks(github, head, RUNNING)
+    looks: list[list[str]] = [[]]
+    for column in moves:
+        if column is None:  # cdeck looks in between
+            looks.append([])
+        else:
+            looks[-1].append(column)
+    for number, columns in enumerate(looks, start=1):
+        at(merge_pacing, 15 * number, lambda columns=columns: [move(c) for c in columns])
+    at(merge_pacing, 120, lambda: checks(github, head, PASSED))
+
+    found = pressed(client, task)
+
+    assert merges(github) == (1 if merged else 0), found
+    if merged:
+        assert (found["state"], merge_pacing.elapsed) == ("merged", timedelta(seconds=120)), found
+        assert task_of(client, task)["column"] == "done"
+    else:
+        assert found["reason"] == "merge_stopped" and "moved to Done" in found["message"]
+
+
 def test_deleting_the_task_ends_the_wait_at_once_and_a_new_task_does_not_inherit_it(
     client: TestClient,
     github: FakeGitHub,

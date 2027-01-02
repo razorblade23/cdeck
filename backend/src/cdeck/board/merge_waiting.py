@@ -109,8 +109,9 @@ def _still_wanted(
     stopping: threading.Event,
     done_too: bool = True,
 ) -> None:
-    """Raise if the merge was given up. With `done_too=False` a Task in Done is still wanted, as a
-    Sync puts it there once the Pull request is merged on GitHub.
+    """Raise if the merge was given up. Only a move to Done since the press gives it up, not that
+    the Task was in Done already. With `done_too=False` such a move doesn't either, as a Sync makes
+    it once the Pull request is merged on GitHub.
     """
     if stopping.is_set():
         raise RuleViolation(
@@ -121,9 +122,14 @@ def _still_wanted(
     claim = merges.claimed(task_id)
     task = db.exec(select(Task).where(Task.id == task_id)).first()
     gone = task is None or task.created_at != claim.created_at
-    finished = task is not None and (
-        task.column == "done" or task.left_done_at != claim.left_done_at
-    )
+    finished = False
+    if task is not None and not gone:
+        if claim.in_done and task.column != "done":  # taken out of Done: a move back counts
+            merges.update(task_id, in_done=False, left_done_at=task.left_done_at)
+        else:
+            finished = (
+                task.column == "done" and not claim.in_done
+            ) or task.left_done_at != claim.left_done_at
     db.commit()
     if claim.stop_asked:
         raise _stopped(task_id)

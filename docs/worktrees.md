@@ -90,7 +90,7 @@ With the Project's **Wait for checks** on (the default), a press for a Project w
 
 Once the checks allow it the branch is assessed afresh, just before merging. Nothing is merged if the branch moved here or on GitHub, it now conflicts, the Pull request was closed or merges elsewhere, or a Run or a stopping step is in the way. A Pull request you merged on GitHub meanwhile finishes the Task without merging again.
 
-While it waits, the line under the button says **Waiting for checks…** with how long it has, beside **Stop waiting**. **Stop waiting** merges nothing and leaves the Pull request open; once the merge itself has begun it is refused (`merge_not_waiting`). Moving the Task to Done, deleting it and stopping cdeck end the wait too. After a restart nothing resumes: press **Merge** again.
+While it waits, the line under the button says **Waiting for checks…** with how long it has, beside **Stop waiting**. **Stop waiting** merges nothing and leaves the Pull request open; once the merge itself has begun it is refused (`merge_not_waiting`). Moving the Task to Done, deleting it and stopping cdeck end the wait too. A Task that is in Done already when you press waits and merges like any other. After a restart nothing resumes: press **Merge** again.
 
 **Merge without waiting for checks** merges at once, with the same refusals. It is in a menu on the dialog's **Merge** button, which is there only where a press would wait. Over the API the press takes `skip_checks` (omitted, it waits), and `POST /api/tasks/{id}/merge/stop` stops a wait; both are only yours (`agent_forbidden`). `GET /api/tasks/{id}/merge` says `waits_for_checks`, and the progress `waiting_seconds`.
 
