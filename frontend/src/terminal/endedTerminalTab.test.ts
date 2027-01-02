@@ -341,6 +341,17 @@ test('once the Session has ended, tabbing backward gets past the Terminal', asyn
   assert.equal(focused(), 'before')
 })
 
+// Nothing would show the focus there: the input is out of sight, with no ring, and so is the cursor.
+test('once the Session has ended, the Terminal is not a Tab stop', async (t) => {
+  const { before, endSession, focused } = await showLive(t)
+  await endSession()
+  before.focus()
+  pressTab()
+  assert.equal(focused(), 'after')
+  pressTab(true)
+  assert.equal(focused(), 'before')
+})
+
 // As after a click on it, or once a menu or dialog of the bar gives the focus back.
 test('once the Session has ended, Tab leaves a Terminal that was given the focus', async (t) => {
   const { input, endSession, focused } = await showLive(t)
