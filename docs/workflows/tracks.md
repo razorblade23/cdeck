@@ -507,9 +507,10 @@ you, and is shown as text only.
 The reference files in this folder, described in [Example Workflows](README.md), are the ones to
 pick for a Project's Tracks:
 
-- `triage.yaml`: `/triage` only. It describes the Task with `kind`, `effort` and `areas` on its
-  `routed` outcome, and handles `needs_info`, `wontfix` and `blocked`. Its prompt lists the
-  values with `{{ kinds }}` and `{{ areas }}`.
+- `triage.yaml`: one read-only Agent step that reads the code and the other Tasks. It describes the
+  Task with `kind`, `effort` and `areas`, writes a `triage` Note, may
+  [suggest](#a-close-suggestion-adr-0089) closing the Task or adding a blocker, and asks on
+  `needs_info`. Its prompt lists the values with `{{ kinds }}` and `{{ areas }}`.
 - `trivial.yaml`: `/implement` at once, with no Gate before the work, then the [review Repeat](README.md#the-review-repeat), the suite and the Merge step. It asks you only where something still blocks, a page couldn't be seen or an Agent has a question (version 2).
 - `small.yaml`: a brief, a Gate on it, then `/implement`, the [review Repeat](README.md#the-review-repeat), the suite and the Merge step (version 2).
 - `breakdown.yaml`, for large work: the grilling, the spec, the plan Gate, Child Tasks, Child Runs,

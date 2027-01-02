@@ -107,20 +107,22 @@ The skills in [`skills/`](skills/) are also in the package, at `backend/src/cdec
 
 The examples are not self-contained. Before a first Run:
 
-1. **Install the skills they call.** Their Agent steps run `mattpocock-skills:triage` and
-   `mattpocock-skills:implement`, from the `mattpocock-skills` Claude Code plugin in the official
-   marketplace. Install it in Claude Code with `/plugin install mattpocock-skills@claude-plugins-official`.
-   Without it, those steps fail.
+1. **Install the skills they call.** The steps that implement run `mattpocock-skills:implement`, and
+   the brief of `small.yaml` runs `mattpocock-skills:triage`, from the `mattpocock-skills` Claude Code
+   plugin in the official marketplace. Install it in Claude Code with
+   `/plugin install mattpocock-skills@claude-plugins-official`. Without it, those steps fail.
+   `triage.yaml` and `triage-local.yaml` need no skill.
    For `breakdown.yaml`, also copy the three skills in [`skills/`](skills/) (`breakdown-grill`,
    `breakdown-spec` and `breakdown-tickets`) to `~/.claude/skills/`, each as its own folder, and install
    `mattpocock-skills:code-review`, which its review uses, and `mattpocock-skills:pr`, which other steps use. The reviews of
    `trivial.yaml` and `small.yaml` use no skill.
-2. **Set the skills up for your repository.** `/triage` reads how your repository's issue tracker
-   and labels are set up. Run `/setup-matt-pocock-skills` once in a Claude Code session in the
+2. **Set the skills up for your repository.** `/triage`, which the brief of `small.yaml` runs, reads
+   how your repository's issue tracker and labels are set up. Run `/setup-matt-pocock-skills` once in a Claude Code session in the
    Project's checkout.
 3. **Labels need no setup.** `bug`, `enhancement`, `needs-triage`, `needs-info` and
    `ready-for-agent` are cdeck's own Labels on the Task: Task steps add and remove them in cdeck,
    so nothing is created in the repository and nothing is written to the Issue's labels.
+   `triage.yaml` sets only `needs-info` of these; `bug` and `enhancement` are set by `small.yaml`.
 4. **Fill in your checks and toolchain.** In `trivial.yaml`, `small.yaml`, `breakdown.yaml` and `implement.yaml`,
    replace the placeholders of each commented `verify:` block with your Project's lint and format checks and the folders
    they run in, and uncomment it. Without it cdeck itself runs no check after the Agent. Their `python` and `node`
@@ -170,6 +172,8 @@ examples choose where it matters:
   `implement.yaml`) run on Sonnet at [Thinking level](spec.md#steps) `high`, which writes code from a settled Task or brief well enough. See [The author's own check](#the-authors-own-check).
 - The `review` step of `trivial.yaml` and `small.yaml`, the `plain` step of `breakdown.yaml` and the `page-check`
   step of all three run on Sonnet at `high`, and so does the implementer: the models were chosen by experiment.
+- `triage.yaml` runs on Sonnet at `medium`. In a replay Haiku judged the Track as well, but it missed
+  half the duplicates ([ADR-0089](../adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)).
 - `tidy` runs on Sonnet: it fixes what a review listed as small.
 - The `suite` steps run on Haiku: they only run the tests and report.
 - The `describe` steps run on Haiku too: they only write a text from the diff and the history.
@@ -204,41 +208,56 @@ The steps of `small`, `trivial`, `breakdown` and `implement` that implement, rev
 
 ## triage.yaml
 
-The Workflow for Triage. A read-only `/triage` Agent step returns `outcome`, `category`,
-`comment`, `kind`, `effort`, `areas` and `reason` as structured output. It changes nothing: it
-proposes. It declares `assess:` on the `routed` outcome, so a routed Task is assessed, its Run ends as
-Completed, and the Workflow of the Track the Project's rules give the Assessment begins as a new Run,
-approved by your original Dispatch or label (see [Tracks](tracks.md#what-approves-the-next-run)). A
-Track whose Workflow is `human` begins no Run, sets `ready-for-human` and notifies you. Its prompt
-lists the Project's Kinds and Areas with `{{ kinds }}` and `{{ areas }}`; it only describes the
-Task, and the Project's Tracks decide where it goes.
+The Workflow for Triage ([ADR-0089](../adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)):
+one read-only Agent step on Sonnet at [Thinking level](spec.md#steps) `medium` (10 minutes, 2 USD),
+with no skill and no Grants. It reads the code the Task is about, searches the Project's other Tasks
+([`{{ tasks_folder }}`](spec.md#the-other-tasks-adr-0089)) and is told what already blocks the Task
+(`{{ blocked_by }}`). It describes the Task and changes nothing: it neither looks for the cause of a
+bug nor designs the change, and runs no tests. It needs no code and no Kind for bugs, so it suits any
+Project.
 
-Its other outcomes:
+It returns `kind`, `effort`, `areas`, `claim` (whether the code bears out what the Task says),
+`likelihood`, `harm` and `risk_reason` (for a bug), `suggestion`, `suggestion_reason`, `related`,
+`overlaps`, `note` and `reason`. Its `assess:` fires on every `suggestion` but `needs_info`:
 
-- `needs_info`: the Run is [Asking](using.md#asking): you are asked the questions in `comment` in
-  cdeck, each with a recommended answer. Your Answer runs the step again, and the rest of the
-  Workflow acts on what it returns then. Carry on without answering and a Condition on `category`
-  adds the Label `bug` or `enhancement` to the Task, a Task step removes `needs-triage` and adds
-  `needs-info`, another adds the questions to the Task as a Note, a Notify step tells you, and the Run is
-  Completed.
-- `wontfix`, `blocked`: a Notification only.
+- The Assessment is saved, and `note` is written on the Task as a
+  [Note of the Category `triage`](spec.md#the-note-of-an-assessment-adr-0089), which the next Workflow
+  gets as a first look to check. The Run ends as Completed, and the Workflow of the Track the
+  Project's rules give the Assessment begins as a new Run, approved by your original Dispatch or label
+  (see [Tracks](tracks.md#what-approves-the-next-run)). A Track whose Workflow is `human` begins no
+  Run, sets `ready-for-human` and notifies you.
+- `duplicate`, `already_done` or `not_worth_doing` may make a
+  [Close suggestion](tracks.md#a-close-suggestion-adr-0089), and `blocked` a
+  [blocker suggestion](tracks.md#a-blocker-suggestion-adr-0089): the Run waits at a Gate that cdeck
+  adds, before the Assessment is saved.
+- `needs_info`: the Run is [Asking](using.md#asking): you are asked the questions in
+  `suggestion_reason` in cdeck, each with a recommended answer. Your Answer runs the step again, and
+  the rest of the Workflow acts on what it returns then. Carry on without answering and the Task is
+  not assessed: a Task step removes `needs-triage` and adds `needs-info`, another adds the questions
+  to the Task as a Note, a Notify step tells you, and the Run is Completed.
 
 To answer the questions later, add a Note to the Task (or edit its text) and Dispatch the Workflow
 again: the new Run holds the questions and your answer. A Run that has Completed leaves the Task
 free for it.
 
+A Project's own rules, such as what makes an Effort `large` there, go into your copy's prompt in
+place of the line "(Your Project's own rules go here.)".
+
 ## triage-local.yaml
 
-[`triage-local.yaml`](triage-local.yaml) is `triage.yaml` with the Agent step replaced by one
-[Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no
-`/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the reason as `Overlaps open #12, #34.` (the `overlaps` key of `assess:`); it is advisory and never picks a Kind, an Effort or an outcome. Its prompt comes from
-[Local models for triage](../research/local-triage.md), reworded to fit any Project, and its output schema, `ask:` and
-`assess:` rules and branches are the same as `triage.yaml`'s: its prompt uses `{{ kinds }}` and
-`{{ areas }}` and its `kind` field has no `enum`, so it is offered every Kind of the Project. Set up a Backend named `local` first
+[`triage-local.yaml`](triage-local.yaml) is a Triage as one [Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the reason as `Overlaps open #12, #34.` (the `overlaps` key of `assess:`); it is advisory and never picks a Kind, an Effort or an outcome. Its prompt comes from
+[Local models for triage](../research/local-triage.md), reworded to fit any Project, and its `kind` field has no `enum`, so it is offered every Kind of the Project. Set up a Backend named `local` first
 ([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and
 the Workflows page says so.
 
-What differs from `triage.yaml` in use:
+It returns `outcome` (`routed`, `needs_info`, `wontfix` or `blocked`), `category`, `comment`, `kind`,
+`effort`, `areas`, `reason` and `overlaps`. It assesses a `routed` Task. `needs_info` is asked of you
+as in `triage.yaml`; carry on without answering and a Condition on `category` also adds the Label
+`bug` or `enhancement`. `wontfix` and `blocked` only send a Notification. It writes no `triage` Note
+and makes no suggestion, as a Model step on a local Backend may not
+([ADR-0032](../adr/0032-model-steps-get-context-not-tools.md)).
+
+What differs from `triage.yaml` in use, besides that:
 
 - A failed local call (Backend not answering, the time limit, an answer that doesn't fit the
   schema, a prompt too long) is [followed once by a call on Claude](spec.md#fall-back-to-claude),
@@ -248,9 +267,10 @@ What differs from `triage.yaml` in use:
   is Completed, and no follow-on Run begins, even when your Dispatch of Triage was the Approval. That
   holds for an Assessment given by the Claude fallback as well. `▷ Run` on the Card then begins the
   Workflow of the Task's Track ([Tracks](tracks.md#what-approves-the-next-run)).
-- It cannot tell that a Task is a duplicate or already built, and how often it is right depends on
-  the model you run. The research found `gemma4:e4b` right on 80% of 15 of cdeck's own Issues, with
-  an earlier wording of the prompt, so read its Assessment before you Dispatch it.
+- It cannot read the code or the other Tasks, so it cannot tell that a Task is already built, and how
+  often it is right depends on the model you run. The research found `gemma4:e4b` right on 80% of 15
+  of cdeck's own Issues, with an earlier wording of the prompt, so read its Assessment before you
+  Dispatch it.
 
 ## trivial.yaml
 

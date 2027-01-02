@@ -71,8 +71,8 @@ def test_the_needs_are_worked_out_from_the_file(client: TestClient):
     points = listed(client)
 
     assert points["triage"]["needs"] == {
-        "skills": ["mattpocock-skills:triage"],
-        "grants": ["python"],
+        "skills": [],
+        "grants": [],
         "parallel_sessions": False,
     }
     assert points["small"]["needs"]["parallel_sessions"] is True

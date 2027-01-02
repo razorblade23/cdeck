@@ -2,15 +2,15 @@
 
 You are an Agent in a Session of a Project that uses cdeck. The user wants their Workflow files to get what newer versions of cdeck's shipped Workflows do. cdeck never rewrites a Workflow file, so a copy keeps the review it was copied with. This document says how to update one without losing anything of the user's. All you need is here and in the `cdeck` command.
 
-A file nobody touches keeps its steps, prompts and review. One thing reaches every file with a Merge step: cdeck now says whether a Run is ready to merge. So "this file needs no change" can be the right answer.
+A file nobody touches keeps its steps, prompts and review. One thing reaches every file with a Merge step: cdeck now says whether a Run is ready to merge. So "this file needs no change" can be the right answer. A Triage file gets nothing from the three groups of section 3, and has a [part of its own](#the-triage-file).
 
 ## Rules
 
-- **Update cdeck first, then the files.** An older cdeck refuses a file with keys it doesn't know. Run `cdeck workflow kind agent`: its fields must include `thinking`, `keep_model` and `fallback`. Run `cdeck workflow kind merge`: it must include `reviewed` and `tested`. For the Note settings of group 1, `cdeck workflow kind agent` must include `notes`, and `cdeck workflow kind task` must include `category` and `supersedes`. If one is missing, stop and ask the user to update cdeck.
+- **Update cdeck first, then the files.** An older cdeck refuses a file with keys it doesn't know. Run `cdeck workflow kind agent`: its fields must include `thinking`, `keep_model` and `fallback`. Run `cdeck workflow kind merge`: it must include `reviewed` and `tested`. For the Note settings of group 1, `cdeck workflow kind agent` must include `notes`, and `cdeck workflow kind task` must include `category` and `supersedes`. If one is missing, stop and ask the user to update cdeck. The Note Category `triage` and the Triage file need a newer cdeck still: `cdeck workflow templates triage` must print a file that names `{{ tasks_folder }}`.
 - **Work in a Session of the Project the file names** in `projects:`. A file that names several Projects is updated once, for all of them. What you put back must suit each: ask the user where it may not.
 - **Work on a Task.** The Note below goes on it. Without one, make one with `cdeck task create "Update the Workflow copies"`.
 - **Submit one Draft per file** (below). Only the user saves it, and nothing runs until they do. Never write to a Workflow file yourself.
-- **Ask which groups the user wants**, unless they said. The three groups below build on each other, and each is usable without the next.
+- **Ask which groups the user wants**, unless they said. The three groups below build on each other, and each is usable without the next. The Triage file needs none of them: ask about it apart.
 
 ## 1. Read what is there
 
@@ -23,7 +23,7 @@ cdeck workflow templates small
 
 `list` and `show` give the user's files that name this Project. `templates` gives the files cdeck ships: `triage`, `triage-local`, `trivial`, `small`, `implement` and `breakdown`. `implement` is what each Child Run of `breakdown` carries out.
 
-Match each file of the user's to a shipped one by what its steps do, not by its name. Some files were never a copy of one. A file with no Merge step and no review has nothing to get from this document. Comments in a shipped file may name files of cdeck's own repository: you don't have it and don't need it.
+Match each file of the user's to a shipped one by what its steps do, not by its name. Some files were never a copy of one. A file with no Merge step, no review and no `assess:` on a Task nobody has triaged has nothing to get from this document. Comments in a shipped file may name files of cdeck's own repository: you don't have it and don't need it.
 
 ## 2. Save the old files
 
@@ -66,14 +66,14 @@ A Run is ready to merge when it gets to the Merge step and these hold, so that a
 
 **`keep_model: true`** keeps an Agent or Model step on its own `model:` whatever model is chosen at Dispatch. The shipped files put it on every step that checks the work. It needs a `model:`. Where a step has none, ask the user before you add one, since that changes what runs it. It doesn't go in a `resolve`, `fix_checks` or `verify` block.
 
-**`notes`, `category` and `supersedes`** go by the Category of a Note, which says what the Note is for: `spec`, `brief`, `decision`, `research`, `report`, `continuation` or `carry-over`. One without is a plain Note, called `plain`.
+**`notes`, `category` and `supersedes`** go by the Category of a Note, which says what the Note is for: `spec`, `brief`, `decision`, `research`, `report`, `triage`, `continuation` or `carry-over`. One without is a plain Note, called `plain`.
 
 `notes`, on an Agent or Model step, names the Categories whose Notes `{{ task }}` shows in that step. Without it the step gets every current Note. The user's own Notes and Carry-over Notes are always shown, Superseded Notes never, and the text ends with how many were left out. The shipped files set it on the steps that implement, review and fix, on the Page check and on the step that describes the Pull request:
 
 ```yaml
 - id: implement
   type: agent
-  notes: [spec, brief, decision, research, plain]
+  notes: [spec, brief, decision, research, triage, plain]
 ```
 
 | File | Steps with that `notes` |
@@ -83,7 +83,7 @@ A Run is ready to merge when it gets to the Merge step and these hold, so that a
 | `breakdown` | `plain`, `review`, `page-check`, `fix`, `tidy`, `describe` |
 | `implement` | `build` |
 
-Keep `plain` in the list: an older skill or Session gives its Notes no Category. Leave `notes` off a step that writes a brief or a spec, and off Triage, which need everything.
+Keep `plain` in the list: an older skill or Session gives its Notes no Category. Keep `triage` in it too, or the step doesn't see what Triage found, and add it to a list of the user's that has `research` and not `triage`. Leave `notes` off a step that writes a brief or a spec, and off Triage, which need everything.
 
 `category` and `supersedes`, on a Task step with a `note`, say what its Note is. `category` takes any Category but `continuation` and `carry-over`, which only cdeck gives. `supersedes: true` marks the Task's earlier current Notes of that Category by Agents or cdeck as Superseded by the new one, never the user's, and needs a `category`. The shipped files set:
 
@@ -122,6 +122,34 @@ Then carry over from the user's file: `projects`, names and descriptions, Grants
 
 - **The Page check.** A second Agent uses the changed pages in the running app. It is the `page-check` step and the `look` Gate of the shipped loop, with `page-check.verdict` in `until` and `reviewed`. It needs a browser: fill in the `browser` Grant that the shipped file holds as a comment. The Grant also needs what the repository's own way of showing its pages reads or reaches, such as the program its preview script takes pictures with: read that script or document first. A Project with no interface leaves it out.
 - **Codex as the main reviewer**, for a user with a Codex plan: paste the block under "Codex as the main reviewer" below. It needs group 2.
+
+### The Triage file
+
+The Project's Triage Workflow, the file that gives a Task its first Assessment. Older ones run a triage skill or one prompt, return an `outcome`, and only notify of `wontfix` and `blocked`. Compare the user's with `cdeck workflow templates triage`. Update cdeck first: if that file doesn't name `{{ tasks_folder }}`, this cdeck is too old, so stop and ask the user to update it.
+
+A Triage on a Model step on a local Backend stays as it is, like `triage-local`: it may have neither `note` nor `suggest`.
+
+**What the new file does.** One read-only Agent step reads the code and the Project's other Tasks, and changes nothing. It needs no skill and no Grants.
+
+- `{{ tasks_folder }}` in its prompt is a folder with the Project's other Tasks, one file each, and `{{ blocked_by }}` lists what blocks this Task. Both work only in the `prompt` of an Agent step.
+- `note: note` under `assess:` writes what the step found on the Task as a Note of the Category `triage`, which the next Workflow gets where its `notes` has `triage`.
+- `suggest:` under `assess:` lets it suggest that a Task is a duplicate, already done, not worth doing or blocked by another. The Run then waits at a Gate, and only the user closes a Task or adds a blocker.
+- It runs with `model: sonnet` and `thinking: medium`, within 10 minutes and 2 USD.
+- Its one output field to act on is `suggestion`: `needs_info` is asked of the user, and every other value assesses the Task.
+
+**How to move.** Start from the shipped file and put the user's own things into it, not the other way round. Take its prompt word for word. The line `(Your Project's own rules go here.)` is where the Project's rules go: replace that line with them.
+
+**Keep of the user's:**
+
+- `projects`, the file name, `name` and a Trigger.
+- Every rule of the Project in the old prompt: what counts as which Kind, how to judge an Effort, which Areas a change touches, what to ask about. Move each into that place, in the user's words, and reword only what names a field that is gone: `outcome` is now `suggestion`, and `comment` is `suggestion_reason` for questions and `note` for the rest. A rule for `wontfix` becomes one for `not_worth_doing`, `duplicate` or `already_done`. Where a rule contradicts the shipped text, such as closing a request the user would not want, ask the user which holds. A rule that only sends a Task to a Workflow belongs in the Project's Tracks, which you don't set in this file: tell the user.
+- A model, a Thinking level or limits the user chose.
+- Steps, Gates and notifications of the user's own. Those that acted on `needs_info` go under the case `needs_info` of the shipped Condition. A step that only acted on `wontfix` or `blocked` is no longer reached, as the Run ends where the Task is assessed: say so and ask.
+- Grants or MCP servers that a rule of theirs needs. Those that only served the old skill go.
+
+**Goes:** the skill, the `category` field with the Labels `bug` and `enhancement` that it set, and the notifications of `wontfix`, `blocked` and any other outcome, which the Gate and the Assessment replace. The Kind now says what the Task is. Where the user relies on those Labels, as in a Trigger, ask before you drop them.
+
+The result is a Draft that only the user saves (section 4). Say in the Note what changes: Triage takes longer and costs more than before, and a Task with a suggestion now waits for the user.
 
 ## 4. Check, note and draft
 

@@ -1,5 +1,5 @@
-"""The reference local Triage Workflow, as shipped in `docs/workflows/triage-local.yaml`: the
-reference Triage Workflow with one Model step on a local Backend (ADR-0028)."""
+"""The reference local Triage Workflow, as shipped in `docs/workflows/triage-local.yaml`: Triage as
+one Model step on a local Backend (ADR-0028), which ADR-0089 left as it was."""
 
 import re
 import shutil
@@ -16,7 +16,6 @@ from cdeck.workflows import starting_points
 
 DOCS = Path(__file__).parents[2] / "docs"
 LOCAL = DOCS / "workflows" / "triage-local.yaml"
-REFERENCE = DOCS / "workflows" / "triage.yaml"
 RESEARCH = DOCS / "research" / "local-triage.md"
 
 
@@ -101,22 +100,6 @@ def test_it_asks_for_the_numbers_of_overlapping_issues_always_and_shows_them_in_
         step["message"] for step in yaml.safe_load(LOCAL.read_text())["steps"][1]["otherwise"]
     ]
     assert all("{{ triage.overlaps }}" in message for message in messages)
-
-
-def test_it_keeps_the_schema_ask_assess_and_branches_of_the_reference_workflow() -> None:
-    local, reference = steps(LOCAL), steps(REFERENCE)
-
-    for key in ("ask", "id"):
-        assert local[0][key] == reference[0][key]
-    # The one difference of `assess` is the `overlaps` key.
-    assert local[0]["assess"] == {**reference[0]["assess"], "overlaps": "overlaps"}
-    assert "track" not in local[0] and "track" not in reference[0]
-    # The one difference of the output is the `overlaps` field ADR-0032 adds.
-    output = {**local[0]["output"], "required": local[0]["output"]["required"][:-1]}
-    del output["properties"]["overlaps"]
-    assert output == reference[0]["output"]
-    assert len(local) == len(reference)
-    assert [s["id"] for s in local] == [s["id"] for s in reference]
 
 
 def test_it_is_valid_when_the_local_backend_is_set_and_invalid_when_it_is_not(
