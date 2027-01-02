@@ -1,26 +1,37 @@
 import { useState } from 'react'
 import { IconButton } from '../IconButton'
+import { useProjects } from '../projects/api'
 import type { Task } from '../tasks/api'
 import { useTrackPicks, useWorkflows } from './api'
 import { openDispatchSheet } from './overlays'
 import { ProblemText } from './ProblemText'
 import { runSheetWhy, trackRunButton } from './trackRun'
+import { trackRunsNoWorkflow } from './workflowButton'
 
 /**
  * `▷ Run`: begins the Workflow picked for the Task's Track, or Triage while it is untriaged,
- * through the Dispatch sheet. Where the Track is `human` or its pick is blocked it is disabled, its
- * tooltip saying why. Both are icons in the Card's action bar. **Run another Workflow…** lists the Workflows that name the Task's Project, any of
- * which can be Dispatched by hand; one that can't be used stays listed, disabled, with its reason.
+ * through the Dispatch sheet. Where the Track has no pick or its pick is blocked it is disabled, its
+ * tooltip saying why. **Run another Workflow…** lists the Workflows that name the Task's Project,
+ * any of which can be Dispatched by hand; one that can't be used stays listed, disabled, with its
+ * reason. Both are icons in the Card's action bar, and neither shows where the Track's Workflow is
+ * `human`.
  */
 export function WorkflowMenu({ task }: { task: Task }) {
   const taskId = task.id
   const [open, setOpen] = useState(false)
   const workflows = useWorkflows(taskId, open)
   const trackRuns = useTrackPicks(task.project_id)
+  const project = useProjects().data?.find((p) => p.id === task.project_id)
   const run = trackRunButton(
     task,
     trackRuns.data?.find((entry) => entry.task_id === taskId),
   )
+  if (trackRunsNoWorkflow(task.track, project?.tracks)) {
+    // The list goes with its button, and stays closed if the button comes back.
+    if (open) setOpen(false)
+    return null
+  }
+
   function dispatchTrackRun() {
     if (run.workflowId === null) return
     openDispatchSheet({

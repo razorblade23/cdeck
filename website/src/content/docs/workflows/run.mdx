@@ -18,6 +18,8 @@ A Card has two buttons for Workflows:
 
 Both open the same sheet.
 
+A Card has neither button while its Task has an unfinished Run, in Done, or on a Track whose Workflow is `human`. Such a Track is for work without a Workflow: do it yourself, or press **Start** for a [Session](/cdeck/sessions/start/). To run a Workflow after all, change the Task's Assessment.
+
 <Shot src={dispatch} alt="The Dispatch sheet for the Task Sort the shopping list by aisle. It lists the Steps of quick-fix, then the text you approve, a model picker and the Dispatch button." caption="The Steps, the exact text the Agents get, and the model." />
 
 The **Model** picker starts at Default, which leaves each Step its own model. One you choose is used instead, for the Steps of its Agent. A Workflow can [keep a Step on its own model](/cdeck/steps/agent/#claude-code-or-codex), and the sheet then names those Steps.
