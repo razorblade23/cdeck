@@ -5,6 +5,7 @@ import type { components } from '../api/schema'
 import { useProjects } from '../projects/api'
 import { SHEET_KEY, useAllWorkflows } from '../workflows/api'
 import { useComments, useNotes, type Comments, type Task } from './api'
+import { saveTask } from './savedAnswers'
 import { intakeHolder, markTakeOn, readState, sameText, textKey } from './intake'
 import { keptTextQueries, readsAgainByCheck, uncheckedLine } from './keptText'
 import { commentsComeWithText, commentsOfTakeOn, issueNotOpen } from './takeOnComments'
@@ -122,8 +123,8 @@ export function useTakeOn(task: Task) {
       }
       return apiPost<Task>(`/tasks/${task.id}/turn-down`, body)
     },
-    onSuccess: async () => {
-      await refetch()
+    onSuccess: async (turnedDown) => {
+      await saveTask(queryClient, turnedDown)
       setOutcome({ message: 'Turned down. It is in Done as wontfix.' })
     },
   })

@@ -22,6 +22,7 @@ from sqlalchemy import Engine, event, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as SASession
 from sqlmodel import Session, col, select
+from sqlmodel.sql.expression import SelectOfScalar
 
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
@@ -415,21 +416,32 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     return None if attempt is None else (step, attempt)
 
 
+def select_waiting_gate(run: Run) -> SelectOfScalar[Step]:
+    """Selects the Step a Run At a Gate waits at, the first such by position."""
+    return (
+        select(Step)
+        .where(
+            Step.run_id == run.id,
+            col(Step.type).in_(holds_at_gate_types()),
+            Step.state == "waiting",
+        )
+        .order_by(col(Step.position))
+    )
+
+
 def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | None:
     """The Step a Run At a Gate waits at, its definition and its message as the user is shown it,
     or None for a Run that is not At a Gate.
     """
     if run.state != "at_gate":
         return None
-    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
-    step = next(
-        (s for s in steps if s.type in holds_at_gate_types() and s.state == "waiting"), None
-    )
+    step = db.exec(select_waiting_gate(run)).first()
     if step is None:
         return None
     definition = step_definition(run, step)
     if is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
         return step, definition, definition["message"]
+    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     try:
         message = gate_message(db, run, steps, definition)
     except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is

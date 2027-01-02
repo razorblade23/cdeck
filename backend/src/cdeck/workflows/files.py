@@ -1,16 +1,18 @@
 """Reading Workflow files and checking them against the schema cdeck publishes (ADR-0014).
 
 Files are read afresh each time they are asked for, and a file that is not valid is returned
-with its error: nothing is kept of an earlier version that was.
+with its error: nothing is kept of an earlier version that was. What follows from a text alone is
+worked out once for each text; what also looks at settings, other files or paths, at every read.
 """
 
 import ipaddress
 import json
+import pickle
 import posixpath
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
@@ -36,6 +38,9 @@ from cdeck.workflows.step_children import child_lists
 from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
+
+# How many texts what follows from them alone is kept for, well over the files of one machine.
+_KEPT_TEXTS = 256
 
 # What a file name without its extension must be to identify a Workflow.
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -208,12 +213,7 @@ def check(file_id: str, text: str, context: ValidationContext) -> WorkflowFile:
 
     if name_problem:
         return _invalid(file_id, document, name_problem)
-    if problem := (
-        _moved_problem(document)
-        or _version_problem(document)
-        or _schema_problem(document)
-        or _meaning_problem(file_id, document, context)
-    ):
+    if problem := _text_problem(text) or _meaning_problem(file_id, document, context):
         return _invalid(file_id, document, problem.message, _locate(document, problem.path))
     return WorkflowFile(
         id=file_id,
@@ -232,8 +232,15 @@ def check(file_id: str, text: str, context: ValidationContext) -> WorkflowFile:
 
 def load(text: str) -> tuple[Any, str | None]:
     """What the text holds as cdeck reads YAML, whether or not it makes a Workflow, and why it
-    can't be read where it can't.
+    can't be read where it can't. Each call gets a document of its own.
     """
+    held, problem = _parsed(text)
+    return None if held is None else pickle.loads(held), problem
+
+
+@lru_cache(maxsize=_KEPT_TEXTS)
+def _parsed(text: str) -> tuple[bytes | None, str | None]:
+    """`load`, with the document pickled, so that what is kept is nothing a caller can change."""
     try:
         document = yaml.load(text, Loader=_Loader)
         if _contains_itself(document, set(), set()):
@@ -244,7 +251,14 @@ def load(text: str) -> tuple[Any, str | None]:
     # `ValueError` of an impossible date.
     except Exception as error:
         return None, _unreadable(_first_line(error))
-    return document, None
+    return pickle.dumps(document), None
+
+
+@lru_cache(maxsize=_KEPT_TEXTS)
+def _text_problem(text: str) -> _Problem | None:
+    """What is wrong with the mapping the text holds, as far as the text alone tells."""
+    document, _ = load(text)
+    return _moved_problem(document) or _version_problem(document) or _schema_problem(document)
 
 
 def name_in(document: Any) -> str | None:

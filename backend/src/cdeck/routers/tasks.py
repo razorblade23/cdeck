@@ -1,7 +1,8 @@
 from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated, Any, Self
+from itertools import islice
+from typing import Annotated, Any, NamedTuple, Self
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field, model_validator
@@ -72,6 +73,7 @@ from cdeck.session_host import SessionHost, SessionState
 from cdeck.workflows import queued_runs, take_ons
 from cdeck.workflows.models import Run, RunState
 from cdeck.workflows.occupancy import unfinished_task_ids
+from cdeck.workflows.run_lookup import latest_of_each_task
 from cdeck.workflows.take_ons import TakeOnState
 
 router = APIRouter(tags=["tasks"])
@@ -476,13 +478,15 @@ def _derived_fields(
     }
 
 
-def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
+def read_tasks(
+    found: Sequence[Task], states: SessionStates, tree: task_tree.TaskTree | None = None
+) -> list[TaskRead]:
     """Tasks as responses show them: what is stored, plus each one's Session and whether it has an
-    unfinished Run.
+    unfinished Run. `tree` is one already read that has the Projects of all of them.
     """
     with_runs = _with_unfinished_runs(found)
     own_labels = _own_labels([task.id for task in found], found)
-    in_tree = _tree_fields([(task.id, task.project_id) for task in found], found, states)
+    in_tree = _tree_fields([(task.id, task.project_id) for task in found], found, states, tree)
     held = _claims_on(found, states)
     on_track = _tracks_of(found)
     came_from = _sources(found)
@@ -565,22 +569,37 @@ def _own_labels(task_ids: Sequence[int], found: Sequence[Task]) -> dict[int, lis
 
 
 def _tree_fields(
-    ids: Sequence[tuple[int, int]], found: Sequence[Task], states: SessionStates
+    ids: Sequence[tuple[int, int]],
+    found: Sequence[Task],
+    states: SessionStates,
+    tree: task_tree.TaskTree | None = None,
 ) -> dict[int, dict[str, Any]]:
     """Where each of the Tasks (id, project id) stands in its tree: one read for the whole lot."""
     db = object_session(found[0]) if found else None
     if not isinstance(db, Session):
         return {task_id: {} for task_id, _ in ids}
     projects = {project_id for _, project_id in ids}
-    tree = task_tree.TaskTree.load(db, projects)
+    tree = tree or task_tree.TaskTree.load(db, projects)
     waits = blockers.Blockers.load(db, projects, tree)
     below = {d for task_id, _ in ids for d in tree.descendants(task_id)}
     latest_runs = _latest_runs_of(db, below)
-    needs_you = {i for i, (run, task) in latest_runs.items() if desk.needs_you(run, task)}
-    in_progress = {i for i, (run, _) in latest_runs.items() if run.state in IN_PROGRESS}
+    needs_you = {
+        i
+        for i, run in latest_runs.items()
+        if desk.needs_you(run.state, run.cancelled_by, run.column)
+    }
+    in_progress = {i for i, run in latest_runs.items() if run.state in IN_PROGRESS}
     needs_you |= {
         task_id for task_id, reported in states.reported.items() if reported.state in WAITING
     }
+    # A Child Task in Intake shows the state of its Take on, which is worked out from the whole
+    # Task: those are read together here.
+    in_intake = {c.id for i, _ in ids for c in tree.children(i) if c.column == "intake"}
+    stored = (
+        {t.id: t for t in db.exec(select(Task).where(col(Task.id).in_(in_intake)))}
+        if in_intake
+        else {}
+    )
     fields: dict[int, dict[str, Any]] = {}
     for task_id, _ in ids:
         progress = tree.progress(task_id)
@@ -595,7 +614,10 @@ def _tree_fields(
             "ancestor_ids": [a.id for a in ancestors],
             "ancestor_numbers": [a.number for a in ancestors],
             "ancestors": [_choice_read(a) for a in ancestors],
-            "children": [_child_read(db, c, latest_runs.get(c.id)) for c in tree.children(task_id)],
+            "children": [
+                _child_read(db, c, latest_runs.get(c.id), stored.get(c.id))
+                for c in tree.children(task_id)
+            ],
             "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
             "inside": inside and InsideRead(**asdict(inside)),
             "blocked_child_ids": [c.id for c in blocked_children],
@@ -609,17 +631,25 @@ def _tree_fields(
     return fields
 
 
-def _latest_runs_of(db: Session, task_ids: set[int]) -> dict[int, tuple[Run, Task]]:
-    """The latest Run of each of these Tasks that has one, with its Task, in one read."""
+class _LatestRun(NamedTuple):
+    """What is used of a Task's latest Run, which has far more stored than that, and of the Task."""
+
+    state: RunState
+    cancelled_by: str | None
+    column: str
+
+
+def _latest_runs_of(db: Session, task_ids: set[int]) -> dict[int, _LatestRun]:
+    """The latest Run of each of these Tasks that has one, in one read."""
     if not task_ids:
         return {}
+    latest = latest_of_each_task(task_ids)
     rows = db.exec(
-        select(Run, Task)
+        select(Run.task_id, Run.state, Run.cancelled_by, Task.column)
+        .join(latest, latest.c.id == col(Run.id))
         .join(Task, col(Task.id) == col(Run.task_id))
-        .where(col(Run.task_id).in_(task_ids))
-        .order_by(col(Run.id))
     )
-    return {run.task_id: (run, task) for run, task in rows}
+    return {task_id: _LatestRun(*used) for task_id, *used in rows}
 
 
 def _choice_read(task: task_tree.Node | Task) -> TaskChoiceRead:
@@ -627,10 +657,9 @@ def _choice_read(task: task_tree.Node | Task) -> TaskChoiceRead:
 
 
 def _child_read(
-    db: Session, child: task_tree.Node, latest: tuple[Run, Task] | None
+    db: Session, child: task_tree.Node, latest: _LatestRun | None, stored: Task | None
 ) -> ChildTaskRead:
-    state = latest[0].state if latest else None
-    stored = db.get(Task, child.id) if child.column == "intake" else None
+    state = latest.state if latest else None
     return ChildTaskRead(
         **_choice_read(child).model_dump(),
         latest_run_state=state,
@@ -674,19 +703,26 @@ def read_board(
     all_done: bool = False,
     with_children: bool = False,  # also the Child Tasks that have no Card, as `cdeck task` needs
 ):
-    columns = tasks.read_board(session, project_id, all_done, with_children, wip_limit=wip_limit)
+    board = tasks.read_board(session, project_id, all_done, with_children, wip_limit=wip_limit)
     open_idea_count = ideas.count_open(session, project_id)
     sync_status = sync.read_status(session, project_id)
     states = sessions.read_states(host)
-    for column in ("next", "later", "done", "intake"):
-        columns[column] = read_tasks(columns[column], states)
-    in_now = read_tasks([session.get(Task, t["id"]) for t in columns["now"]], states)
+    # Read as one lot, so that what they need is queried once and not once for each Column.
+    stored = board.columns
+    read = iter(read_tasks([t for c in stored.values() for t in c], states, board.tree))
+    columns: dict[str, list[Any]] = {
+        column: list(islice(read, len(found))) for column, found in stored.items()
+    }
     columns["now"] = [
-        {**task.model_dump(), "project_name": entry["project_name"]}
-        for task, entry in zip(in_now, columns["now"], strict=True)
+        {**task.model_dump(), "project_name": board.project_names[task.project_id]}
+        for task in columns["now"]
     ]
     return {
         **columns,
+        "wip": board.wip,
+        "done_total": board.done_total,
+        "done_limit": board.done_limit,
+        "blocked_total": board.blocked_total,
         "open_idea_count": open_idea_count,
         "sync_status": sync_status,
         "sessions_error": states.error,

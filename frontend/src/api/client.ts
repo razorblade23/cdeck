@@ -59,4 +59,6 @@ export const apiPut = <T>(path: string, body: unknown) => request<T>('PUT', path
 export const apiPatch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
 export const apiUpload = (path: string, file: Blob, signal: AbortSignal) =>
   request<void>('POST', path, file, signal)
-export const apiDelete = (path: string, body?: unknown) => request<void>('DELETE', path, body)
+/** `T` for a DELETE that answers with something. */
+export const apiDelete = <T = void>(path: string, body?: unknown) =>
+  request<T>('DELETE', path, body)

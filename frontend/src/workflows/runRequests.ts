@@ -73,7 +73,7 @@ export const getParentRetry = (runId: number) =>
 export const getRunText = (runId: number) => apiGet<ApprovedTaskText>(`/runs/${runId}/text`)
 
 export const resumeAttempt = (runId: number, attemptId: number) =>
-  apiPost(`/runs/${runId}/attempts/${attemptId}/resume`, {})
+  apiPost<components['schemas']['TaskRead']>(`/runs/${runId}/attempts/${attemptId}/resume`, {})
 
 /** What Run children would carry out on a Parent Task now, with the digest to send back. */
 export const getRunChildren = (taskId: number) =>

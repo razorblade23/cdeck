@@ -6,6 +6,7 @@ limit it counts under, the values a text may name and the Track Gate's keys.
 from collections.abc import Callable, Collection
 from typing import Any
 
+from sqlalchemy import Subquery, func
 from sqlmodel import Session, col, select
 
 from cdeck.board import task_numbers
@@ -34,6 +35,17 @@ TRACK_GO, TRACK_NO = "go", "no"
 def is_cdecks_gate(key: str) -> bool:
     """Whether cdeck wrote the Gate with this key itself."""
     return key == TRACK_GATE_KEY or branch_merging.is_gate_key(key)
+
+
+def latest_of_each_task(task_ids: Collection[int] | None = None) -> Subquery:
+    """A subquery with a row for each Task that has had a Run: `id` is its latest Run, and `first`
+    its first, whose order is the one the Desk and the Run summaries list the Tasks in. To join
+    on, so that the earlier Runs are never loaded. `task_ids` narrows it to those Tasks.
+    """
+    query = select(func.max(Run.id).label("id"), func.min(Run.id).label("first"))
+    if task_ids is not None:
+        query = query.where(col(Run.task_id).in_(task_ids))
+    return query.group_by(col(Run.task_id)).subquery()
 
 
 def agent_of_step(run: Run, definition: dict[str, Any]) -> str:
