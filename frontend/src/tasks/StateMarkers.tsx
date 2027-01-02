@@ -4,7 +4,7 @@ import { Icon } from '../icons'
 import type { Task } from './api'
 import { blockedLine } from './blockers'
 import { claimLine } from './claims'
-import { childRunCounts, progressShare, progressText, progressWords } from './childTasks'
+import { runStateCounts, progressShare, progressText, progressWords } from './childTasks'
 import { insideMarkers } from './parentCard'
 
 /**
@@ -29,10 +29,10 @@ export function BlockedMarker({ title, iconOnly = false }: { title?: string; ico
   )
 }
 
-/** The Child Runs of a Parent Task by state, `2 Running · 7 Queued`, each in its state's colour. */
-export function ChildRunCounts({ states }: { states: ChildStateCount[] }) {
+/** The latest Runs of a Parent Task's open Child Tasks by state, `2 Running · 7 Queued`, in their colours. */
+export function RunStateCounts({ states }: { states: ChildStateCount[] }) {
   return (
-    <span className="child-run-counts">
+    <span className="run-state-counts">
       {states.map((state, index) => (
         <Fragment key={state.label}>
           {/* The dot stays with the count before it, where the line wraps. */}
@@ -58,7 +58,7 @@ export function StateMarkers({
   hideBlocked = false,
 }: {
   task: Task
-  /** Leaves out how many Child Tasks are done, where that is said elsewhere, as in the panel. */
+  /** Leaves out how far the Child Tasks are, where that is said elsewhere, as in the panel. */
   hideProgress?: boolean
   /** Leaves out that it is Blocked, which a Card says beside its title. Not that it was freed. */
   hideBlocked?: boolean
@@ -68,7 +68,7 @@ export function StateMarkers({
   const progress = progressText(task)
   const inside = progress ? insideMarkers(task) : []
   const showProgress = progress !== null && !hideProgress
-  const runs = childRunCounts(task)
+  const runs = runStateCounts(task)
   if (!blocked && !claimed && !showProgress && inside.length === 0) return null
   return (
     <div className="state-markers">
@@ -94,7 +94,7 @@ export function StateMarkers({
           title={`${runs ? 'The Runs of its open Child Tasks. ' : ''}${progress} Child Tasks are in Done`}
         >
           {runs ? (
-            <ChildRunCounts states={runs} />
+            <RunStateCounts states={runs} />
           ) : (
             <>
               <span className="state-bar" aria-hidden="true">

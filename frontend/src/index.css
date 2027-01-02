@@ -8481,11 +8481,11 @@ input.switch:disabled {
 }
 
 /* A count and its state stay on one line; the list wraps between them, in the panel's heading too. */
-.child-run-counts {
+.run-state-counts {
   white-space: normal;
 }
 
-.child-run-counts > .desk-state {
+.run-state-counts > .desk-state {
   white-space: nowrap;
 }
 

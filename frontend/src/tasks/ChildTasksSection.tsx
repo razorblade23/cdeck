@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Icon, type IconName } from '../icons'
 import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { useCreateTask, useParentChoices, useSetParent, type Task } from './api'
-import { childRunCounts, progressShare, progressWords } from './childTasks'
+import { runStateCounts, progressShare, progressWords } from './childTasks'
 import { FoldContent, FoldHeading, FoldRow } from './Fold'
 import { childTasksOpenAtFirst, parentSummary, splitChildren } from './panelParts'
 import { childPlace, parentNotes } from './parentCard'
-import { BlockedMarker, ChildRunCounts } from './StateMarkers'
+import { BlockedMarker, RunStateCounts } from './StateMarkers'
 import { namedTask, taskNumber } from './taskNumber'
 
 type Child = Task['children'][number]
@@ -51,7 +51,7 @@ export function ParentTaskRow({ task }: { task: Task }) {
 }
 
 /**
- * The Task's Child Tasks in its panel: how many are done, which folds the list, the unfinished
+ * The Task's Child Tasks in its panel: how far they are, which folds the list, the unfinished
  * ones, the done ones behind a button of their own, and a field to add one. What the Parent Task
  * says of itself and **Run children** show folded too. With no Child Tasks, only a button to add
  * the first.
@@ -74,7 +74,7 @@ export function ChildTasksSection({
   const create = useCreateTask(task.project_id)
   const { unfinished, done } = splitChildren(task)
   const any = task.children.length > 0
-  const runs = childRunCounts(task)
+  const runs = runStateCounts(task)
   const rows = (children: Child[]) => (
     <ul className="child-rows">
       {children.map((child) => (
@@ -97,7 +97,7 @@ export function ChildTasksSection({
           name="Child Tasks"
           summary={
             runs ? (
-              <ChildRunCounts states={runs} />
+              <RunStateCounts states={runs} />
             ) : (
               <>
                 {task.child_progress && (

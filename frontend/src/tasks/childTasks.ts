@@ -12,7 +12,7 @@ export function isOpenChild(child: Pick<Task['children'][number], 'column'>): bo
 
 /**
  * What a Parent Task's Card and its Child Tasks heading say: `3/8 done`, with `· 2 completed` for the
- * open Child Tasks whose latest Run Completed, which are not done until merged. Where none of them
+ * open Child Tasks whose latest Run Completed, which are not in Done. Where none of them
  * counts as all wait in Intake, `2 in Intake`.
  */
 export function progressWords(task: Pick<Task, 'child_progress' | 'children'>): string {
@@ -29,7 +29,7 @@ export function progressWords(task: Pick<Task, 'child_progress' | 'children'>): 
  * Child Tasks have their latest Run in each state, as the Desk counts Child Runs. Null without such
  * a Run, or while none of them has a Run.
  */
-export function childRunCounts(
+export function runStateCounts(
   task: Pick<Task, 'has_unfinished_run' | 'children'>,
 ): ChildStateCount[] | null {
   if (!task.has_unfinished_run) return null

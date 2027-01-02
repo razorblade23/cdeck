@@ -293,7 +293,7 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 - **Label:** pale violet on a 20% violet tint, no border.
 - **Count:** muted on the raised ground. Violet where it counts what needs you; amber when Now is over its target.
 - **Status:** coloured text and a 45% edge, no ground, as Usable on a Workflow.
-- **State markers** (Blocked, Claimed, `3/8 done`) are not pills, so that they aren't taken for Labels. On a Card, Blocked is the lock alone in a square (1.5rem; 1.75rem in the phone layout, in a 2.75rem area to press), with the same rose icon, 60% edge and 14% tint. Its tooltip names the blockers. In a row of a Child Task it is a small rose lock with no square, before the text at the row's end, named Blocked.
+- **State markers** (Blocked, Claimed, `3/8 done`) are not pills, so that they aren't taken for Labels. Counts of Child Tasks' Runs by state (`2 Running · 3 Completed`) are words in their states' colours, dotted apart, each count and its state kept on one line. On a Card, Blocked is the lock alone in a square (1.5rem; 1.75rem in the phone layout, in a 2.75rem area to press), with the same rose icon, 60% edge and 14% tint. Its tooltip names the blockers. In a row of a Child Task it is a small rose lock with no square, before the text at the row's end, named Blocked.
 
 ### Cards and items
 

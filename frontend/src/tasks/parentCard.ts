@@ -69,7 +69,7 @@ export function placeName(task: { column: ColumnName; parent_id?: number | null 
 /**
  * What a Child Task's row says at its end: that it is being taken on, `waiting`; else the state of
  * its latest Run, with the tone to colour it by, while that Run is unfinished or Failed, or once it
- * Completed and the Task is still Open, as its work waits to be merged; else where the Task is, with
+ * Completed and the Task is still Open, not yet in Done; else where the Task is, with
  * no tone. A Task in Done is Done, whatever its Run.
  */
 export function childPlace(

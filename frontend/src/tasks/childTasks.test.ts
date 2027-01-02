@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { childRunCounts, isOpenChild, progressShare, progressText, progressWords } from './childTasks.ts'
+import { runStateCounts, isOpenChild, progressShare, progressText, progressWords } from './childTasks.ts'
 
 test('progress reads done over all Child Tasks, and nothing without any', () => {
   assert.equal(progressText({ child_progress: { done: 3, total: 8 } }), '3/8')
@@ -59,12 +59,12 @@ test('while the Parent Task has an unfinished Run, its open Child Tasks are coun
     child('done', 'completed'),
     child('intake', 'failed'),
   ] as never
-  assert.deepEqual(childRunCounts({ has_unfinished_run: true, children }), [
+  assert.deepEqual(runStateCounts({ has_unfinished_run: true, children }), [
     { label: 'Running', tone: 'active', count: 1 },
     { label: 'Queued', tone: 'quiet', count: 2 },
     { label: 'Completed', tone: 'done', count: 1 },
   ])
-  assert.equal(childRunCounts({ has_unfinished_run: false, children }), null)
+  assert.equal(runStateCounts({ has_unfinished_run: false, children }), null)
   const without = [child('later', null), child('done', 'completed')] as never
-  assert.equal(childRunCounts({ has_unfinished_run: true, children: without }), null)
+  assert.equal(runStateCounts({ has_unfinished_run: true, children: without }), null)
 })
