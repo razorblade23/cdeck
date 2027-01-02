@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { offersWorkflow, runLineTakesOffer } from './workflowButton.ts'
+import { offersWorkflow, runLineTakesOffer, trackRunsNoWorkflow } from './workflowButton.ts'
 
 const columns = ['now', 'next', 'later'] as const
 
@@ -49,4 +49,32 @@ test('a Task with an unfinished Run is not, whatever its Column', () => {
   for (const column of ['now', 'next', 'later', 'done'] as const) {
     assert.equal(offersWorkflow({ column, has_unfinished_run: true }), false)
   }
+})
+
+const tracks = [
+  { name: 'human', workflow: 'human' },
+  { name: 'by-hand', workflow: 'human' },
+  { name: 'session', workflow: 'quick-fix' },
+  { name: 'unpicked', workflow: '' },
+  { name: 'default', workflow: 'human' },
+]
+
+test('a Track whose Workflow is human runs none, whatever the Track is called', () => {
+  for (const track of ['human', 'by-hand', 'default']) {
+    assert.equal(trackRunsNoWorkflow(track, tracks), true, track)
+  }
+})
+
+test('a Track with a Workflow runs it, even one named like work by hand', () => {
+  assert.equal(trackRunsNoWorkflow('session', tracks), false)
+})
+
+test('a Track with no Workflow picked is not one that runs none', () => {
+  assert.equal(trackRunsNoWorkflow('unpicked', tracks), false)
+})
+
+test('nor is it known of an untriaged Task, without the Project, or of a Track not in it', () => {
+  assert.equal(trackRunsNoWorkflow(null, tracks), false)
+  assert.equal(trackRunsNoWorkflow('human', undefined), false)
+  assert.equal(trackRunsNoWorkflow('removed', tracks), false)
 })

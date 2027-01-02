@@ -11,8 +11,9 @@ export type TrackRunButton = {
 }
 
 /**
- * Whether the Card offers `▷ Run` and what it begins. It is offered where `▷ Workflow` was, and
- * disabled with the reason where the Track is `human` or its pick is refused. Until the server's
+ * Whether the Card offers `▷ Run` and what it begins, or the reason it can begin nothing. The Card
+ * also shows that reason in a line of its own, so this is `offered` on a Track whose Workflow is
+ * `human` too, where the button itself isn't shown (`trackRunsNoWorkflow`). Until the server's
  * resolution is read it can't run.
  */
 export function trackRunButton(

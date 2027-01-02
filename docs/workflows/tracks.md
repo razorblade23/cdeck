@@ -407,8 +407,9 @@ step's target.
 
 `▷ Run` on the Card begins the Workflow of the Task's Track, or the Project's Triage Workflow when
 the Task is untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by
-hand. A Trigger works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins
-triage, and its Approval carries over to the Track's Workflow.
+hand. The Card shows neither where the Track's Workflow is `human`: change the Assessment or the
+Project's Tracks to run one there. A Trigger works as before: a Trigger on the Triage Workflow,
+such as `needs-triage`, begins triage, and its Approval carries over to the Track's Workflow.
 
 `▷ Run` opens the same sheet as a Dispatch by hand, with the **Model** picker, Default first. The
 chosen model is used by the Agent steps of its Agent in that Run, and carries over to the follow-on

@@ -148,13 +148,15 @@ next look.
 `already_taking_on` for a Task that is being taken on, by itself or with its Parent Task. Delete,
 which Dismisses a Linked Task's Issue, works in Intake too.
 
-A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
-It begins the Workflow of the Task's [Track](tracks.md), the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).
-It is disabled, with the reason in its tooltip, when the Track's Workflow is `human`, is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.
+A Card has a **▷ Run** button, except in Done, while its Task has an unfinished Run, or where the Workflow of the Task's [Track](tracks.md) is `human`, whatever the Track is called.
+It begins the Workflow of the Task's Track, the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).
+It is disabled, with the reason in its tooltip, when the Track's Workflow is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.
+On a Track whose Workflow is `human`, a line under the Card's controls says that it runs none.
 Nothing falls back to another Workflow.
 The picks are in the Project's settings.
 
 **Run another Workflow…** beside it Dispatches any Workflow by hand.
+It is shown only where **▷ Run** is, so a Task on a Track whose Workflow is `human` needs another Assessment, or the Project other Tracks, before a Workflow can be Dispatched from its Card.
 It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read.
 One that can't be used stays in the list, disabled, with its reason:
 
