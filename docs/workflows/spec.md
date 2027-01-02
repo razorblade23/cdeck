@@ -1894,18 +1894,13 @@ The `resolve`, `fix_checks` and `verify` blocks take no `fallback`.
 
 ## The reference pipeline
 
-1. A `/triage` Agent step returns the outcome as structured output, with propose-only writes.
+1. A read-only Agent step reads the code and the Project's [other Tasks](#the-other-tasks-adr-0089) and returns what it found as structured output.
    It declares [`ask`](#asking-adr-0021) for `needs_info`, so you are asked in cdeck and your Answer runs it again.
-2. A Condition on that outcome.
-   `ready_for_human`, `wontfix`, `blocked` and any other only notify.
-   A Condition on the category sits inside both writing branches.
-3. `needs_info`, reached only by carrying on without answering: Task steps label the category and relabel `needs-info` and add the questions to the Task as a Note, a Notify step sends a Notification, and the Run is Completed.
+2. Every other result assesses the Task, with its [Note](#the-note-of-an-assessment-adr-0089) and, where it says so, a [suggestion](#a-suggestion-adr-0089) that waits at a Gate.
+   The Run ends there and the Workflow of the Task's Track does the work.
+3. `needs_info`, reached only by carrying on without answering: a Condition on `suggestion` relabels `needs-info`, adds the questions to the Task as a Note, a Notify step sends a Notification, and the Run is Completed.
    Once you have the answers, add them as a Note and Dispatch again.
-4. Ready for an agent: a Gate asks you to note the brief and implement it.
-   On "go", Task steps write the labels and add the brief to the Task as a Note, an `/implement` Agent step takes the brief through `{{ triage.comment }}`, and a Notify step reports how it ended.
-   On "no", nothing is written.
-   The `/implement` step has a `needs_info` outcome with `ask` too; carrying on without answering there only notifies.
-5. Both Agent steps' prompts require a recommended answer with every question, which Go with recommended relies on.
+4. The prompts of the steps that may ask require a recommended answer with every question, which Go with recommended relies on.
 
 The file is [`triage.yaml`](triage.yaml), described in [Example Workflows](README.md).
 
