@@ -876,7 +876,9 @@ function SortableCard({
   const touch = useTouchInput()
   const projectStyle = useProjectColourStyle(task.project_id)
   const runInRow = runLineTakesOffer(task)
-  const runLine = <CardRunLine taskId={task.id} projectId={task.project_id} />
+  const runLine = (
+    <CardRunLine taskId={task.id} projectId={task.project_id} suggestion={task.suggestion} />
+  )
   return (
     <li
       ref={setNodeRef}

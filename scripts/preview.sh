@@ -73,6 +73,11 @@
 #   merge_sample   adds the Project Orchard, with a GitHub repo of the stand-in `gh`, a bare
 #            `origin` and a Task ($MERGE) whose Worktree branch ($MERGE_HEAD) can be merged. The
 #            stand-in opens and merges its Pull request, by moving `main` of $MERGE_ORIGIN
+#   suggestions   adds a Run At the Gate of each suggestion of Triage, and sets the numbers of
+#            their pages: $SUGGEST_ONE (a duplicate of one Task) $SUGGEST_MANY (of several, with
+#            long titles) $SUGGEST_DONE (already done) $SUGGEST_NOT_WORTH $SUGGEST_BLOCKED
+#            $SUGGEST_PARENT (a duplicate with an open Child Task, so accepting asks about it).
+#            $CLOSED_TASK is the number of a Task in Done that accepting a suggestion closed
 #   queued_run     Dispatches the blocked Task $BLOCKED, so that its Run is Queued until the blocker
 #            is gone
 #   idea_sample    adds an Idea of the Sample Project to the Inbox
@@ -1441,6 +1446,70 @@ db.execute("insert into step (run_id, key, position, type, state, took_otherwise
            "values (?, 'join', 1, 'join', 'running', 0, 0, 0, 0, datetime('now'))", (joining,))
 db.commit()
 print(f"export JOINED_PARENT={joined} WORKED_PARENT={worked}")
+PYTHON
+
+# The Gate cdeck adds for a suggestion of Triage's (ADR-0089), which only a Run of an Agent opens,
+# so the sample writes what it leaves behind into its own database.
+cat >> "$S/api.sh" <<SH
+suggestions() {
+  "$PY" "$S/suggestions.py" "$S/cdeck.db" > "$S/suggestions" && . "$S/suggestions"
+}
+SH
+cat > "$S/suggestions.py" <<'PYTHON'
+import json, os, sqlite3, sys, urllib.request
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def task(title, column="next", **fields):
+    return post("projects/1/tasks", {"title": title, "column": column} | fields)
+
+def run(title, **fields):
+    made = task(title, **fields)
+    return post(f"tasks/{made['id']}/runs", {"workflow_id": "sample", "approved": {"title": title, "body": ""}})["id"], made
+
+header = task("Show the Plan limits in the header")
+long = task("Plan limits can't be seen on a phone, where the header has no room for them and the menu that "
+            "could hold them is already full of rows", column="later")
+done = task("Read the Plan limits from Claude Code", column="done")
+REASON = ("Both ask for the same figures in the same place. The other one already names "
+          "frontend/src/usage/UsageReadout.tsx, which is where either would be built.")
+waiting = {
+    "SUGGEST_ONE": (run("Add the usage figures to the header"), "duplicate", [header]),
+    "SUGGEST_MANY": (run("A Task that says what several others say already, with a title long enough to wrap "
+                         "over several lines of a Card and of the Desk on a phone"), "duplicate", [header, long, done]),
+    "SUGGEST_DONE": (run("Remember the last Project you looked at"), "already_done", []),
+    "SUGGEST_NOT_WORTH": (run("A tooltip flickers once in a very narrow window"), "not_worth_doing", []),
+    "SUGGEST_BLOCKED": (run("Warn before a Plan limit is reached"), "blocked", [header]),
+}
+parent = run("Rework the usage figures")
+task("Move the figures into a menu", column="later", parent_id=parent[1]["id"])
+waiting["SUGGEST_PARENT"] = (parent, "duplicate", [header])
+waiting["CLOSED"] = (run("Put the Plan limits at the top of each page"), "duplicate", [header, done])
+
+db = sqlite3.connect(sys.argv[1], timeout=10)
+for (run_id, _), value, related in waiting.values():
+    record = {
+        "value": value, "reason": REASON, "local": False, "assessment_reason": "A small interface change",
+        "assessment": {"kind": "technical", "effort": "small", "areas": ["ui"]},
+        "related": [{"task_id": t["id"], "number": t["number"], "title": t["title"]} for t in related],
+    }
+    definition = {"id": "cdeck:suggestion", "type": "gate", "message": "Triage suggests something.",
+                  "answers": ["accept", "refuse"], "suggestion": record}
+    db.execute("update step set key = 'cdeck:suggestion', definition = ? where run_id = ?",
+               (json.dumps(definition), run_id))
+db.commit()
+db.close()
+
+closed = waiting.pop("CLOSED")[0]
+post(f"runs/{closed[0]}/answer", {"answer": "accept"})
+for name, ((run_id, _), _, _) in waiting.items():
+    print(f"export {name}={run_id}")
+print(f"export CLOSED_TASK={closed[1]['number']}")
 PYTHON
 
 # The Priorities a Task can have, by where each comes from, and a Queue of several of them.

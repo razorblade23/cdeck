@@ -2,6 +2,7 @@
 import type { components } from '../api/schema'
 import { assessmentText, matchedRuleText } from '../tasks/track.ts'
 import type { GateFindings, marksToSend } from './gateFindings.ts'
+import { SUGGESTION_GATE_KEY, suggestionView, type Suggestion, type SuggestionView } from './suggestion.ts'
 
 /** What cdeck itself shows at a Gate that a Delegate step names, besides the Gate's message. */
 type DelegationSource = {
@@ -33,6 +34,8 @@ export type GateDock = {
   resolutions: components['schemas']['ResolutionsRead'] | null
   /** The findings to mark, at a Gate with an Answer that has `findings`; null at any other. */
   findings: GateFindings | null
+  /** Set at the Gate cdeck adds for a suggestion of Triage's (ADR-0089). */
+  suggestion: SuggestionView | null
 }
 
 /** What the Gate for a Track change is told. The reason is text from an Agent. */
@@ -74,6 +77,7 @@ function trackChangeView(source: TrackChangeSource): TrackChangeView {
 /** The Gate a Run waits at, to ask, or null for a Run that is not At a Gate. */
 export function gateDock(run: {
   state: string
+  suggestion?: Suggestion | null
   gate: {
     step_key: string
     message: string
@@ -105,6 +109,10 @@ export function gateDock(run: {
     trackChange: run.gate.track_change ? trackChangeView(run.gate.track_change) : null,
     resolutions: run.gate.resolutions ?? null,
     findings: run.gate.findings ?? null,
+    suggestion:
+      run.gate.step_key === SUGGESTION_GATE_KEY && run.suggestion
+        ? suggestionView(run.suggestion)
+        : null,
     delegations: (run.gate.delegations ?? []).map((d) => ({
       heading:
         `Your Answer begins a Child Run of ${d.workflow_name} on each of the ` +

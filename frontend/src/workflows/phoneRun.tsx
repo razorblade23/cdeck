@@ -126,7 +126,8 @@ function PhoneTitle({ title }: { title: string }) {
     </span>
   )
   return (
-    <strong className="run-page-title">
+    // Takes the focus once a Gate you answered is gone.
+    <strong className="run-page-title" tabIndex={-1}>
       {cut ? (
         <button type="button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
           {words}

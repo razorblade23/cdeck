@@ -5648,6 +5648,8 @@ export interface components {
             run_id: number;
             /** Value */
             value: string;
+            /** Question */
+            question: string;
             /** Reason */
             reason: string;
             /** Related */

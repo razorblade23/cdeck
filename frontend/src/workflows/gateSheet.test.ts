@@ -24,7 +24,7 @@ const sheetOf = (extra: object = {}) => gateSheet(gateDock(gate(extra))!)
 
 test('the sheet orders what the Run wants, what each Answer will do, the evidence, then the Answers', () => {
   const sheet = sheetOf()
-  assert.deepEqual(Object.keys(sheet), ['wants', 'wantsIsMessage', 'conflicts', 'effects', 'evidence', 'answers'])
+  assert.deepEqual(Object.keys(sheet), ['wants', 'wantsIsMessage', 'conflicts', 'suggestion', 'effects', 'evidence', 'answers'])
   assert.equal(sheet.wants, 'Post it?')
   assert.deepEqual(sheet.answers, ['go', 'no'])
 })

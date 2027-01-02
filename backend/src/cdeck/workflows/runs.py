@@ -2075,6 +2075,8 @@ class Runs:
         text = "Waiting at a Gate for your Answer."
         definition = step_definition(run, step)
         answers = delegating.notification_answers(run, step, definition)
+        if step.key == SUGGESTION_GATE_KEY:
+            text = suggestion.question_of(definition)
         if answers is not None:
             steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
             with suppress(rendering.RenderError):  # keep the fallback
