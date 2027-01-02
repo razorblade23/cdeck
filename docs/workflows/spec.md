@@ -1505,7 +1505,9 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   Survival of restarts and storage are ADR-0015.
 - Cost, tokens and Plan limit readings per attempt, the optional hold and Stopped by Plan limit are ADR-0017.
 - Queued steps start oldest Run first, across all Projects.
-  A Run that was just Dispatched, begun by a Trigger, Answered, Retried or Accepted does not take a free place an older Queued Run could use, even where the cap is above 1 and there is a free place for each: both then start on a later look.
+  A Run that was just Dispatched, begun by a Trigger, Answered, Retried or Accepted leaves as many free places as there are older Queued Runs that compete for them, and starts at once only if one is left over.
+  An older one counts only if it could start after those before it.
+  The observer's look, admission and the queue position take the order from one place (`workflows/queue_order.py`).
   With no such older Run and nothing else to wait for, its step starts at once, except that a step still needing a Worktree after a Gate's Answer, carrying on without an Answer, a Retry or an Accept stays Queued until the next look.
   Only a Run going straight on by itself to its next Agent step may go ahead, and only if that step counts under the same limit as the step it just finished (changing files, read-only, or local; Condition and Notify steps between don't matter).
   A Queued Run holds back a newer one only where they compete: the same Project and the same limit, the ceiling, or both local.

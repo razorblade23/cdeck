@@ -11,14 +11,13 @@ from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import SessionDep
-from cdeck.workflows import queue_wait
+from cdeck.workflows import queue_order, queue_wait
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Run,
     RunState,
     Step,
     WaitingFor,
-    in_start_order,
 )
 from cdeck.workflows.queue_wait import HeldBy
 
@@ -60,12 +59,11 @@ def list_project_runs(project_id: int, session: SessionDep):
     """
     get_project(session, project_id)
     task_ids = col(Run.task_id).in_(select(Task.id).where(Task.project_id == project_id))
-    unfinished = list(
-        session.exec(
-            in_start_order(select(Run).where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids))
-        )
+    unfinished = queue_order.in_start_order(
+        session,
+        session.exec(select(Run).where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids)),
     )
-    unfinished.sort(key=lambda run: _UNFINISHED_ORDER[run.state])  # stable: oldest Run first
+    unfinished.sort(key=lambda run: _UNFINISHED_ORDER[run.state])  # stable: in start order
     recent = list(
         session.exec(
             select(Run)

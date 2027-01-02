@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from sqlalchemy import JSON, Column, Index, text, true
-from sqlmodel import AutoString, Field, SQLModel, col
+from sqlmodel import AutoString, Field, SQLModel
 
 from cdeck.board.models import AssessmentSource, Track, utcnow
 
@@ -476,12 +476,3 @@ class TriggerNote(SQLModel, table=True):
     reason: str  # a code
     message: str
     created_at: datetime = Field(default_factory=utcnow)
-
-
-def in_start_order(statement: Any) -> Any:
-    """Order a query of Runs the way they start: the oldest Run first for a free place. The
-    scheduler and the Queue a Project lists share it, so the order shown is the order run. Only a
-    Run going straight on to its next Agent step may take a free place ahead of older Queued
-    Runs, and a Queued Run that can't start for a reason of its own holds up no other.
-    """
-    return statement.order_by(col(Run.id))

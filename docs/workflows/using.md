@@ -326,11 +326,13 @@ While a Step is running, you can't open a Session on its Task or remove the Task
 
 Queued Runs start oldest first, across all Projects, where they compete for a place: the oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
 
-- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use, when starting the older one would leave no room for it, where they compete: in their shared Project under the same limit (both read-only, or both changing files), under the ceiling, or both on local Backends.
+- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that older Queued Runs could use: it leaves one for each of them that competes with it, and starts only if one is left over.
+  They compete in their shared Project under the same limit (both read-only, or both changing files), under the ceiling, or both on local Backends.
   An older Run on another Project never holds a newer one back while the ceiling has room for both, nor does an older read-only Run hold back a newer file-changing one, or the other way round.
   A Run held back for an older one shows what its own step waits for, `a free place` or `a free place for read-only steps`.
   It is Queued, waiting for a free place, even while one is free for a moment.
-  With a limit above 1 the newer one goes ahead where there is a free place for each.
+  So with two free places and two such older Runs, the newer one waits, and with three it starts.
+  This holds for the Project's limits, the ceiling and the local limit.
 - With no such older Run and nothing else to wait for, the Step starts at once.
   Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run.
   After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
