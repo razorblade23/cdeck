@@ -1034,8 +1034,8 @@ a.panel-primary {
   font-weight: 600;
 }
 
-/* The Child Tasks: the one part that folds with a heading as strong as the others, and how many
-   are done as a bar in it. */
+/* The Child Tasks: the one part that folds with a heading as strong as the others, and in it how
+   many are done as a bar, or their Runs by state. */
 .child-tasks {
   display: grid;
   gap: 0.25rem;
@@ -8419,9 +8419,9 @@ input.switch:disabled {
   white-space: nowrap;
 }
 
-/* A Task's state markers (Claimed, Child Tasks done, what is going on below), one wrapping row on
-   its Card and in its panel. Blocked is one in the panel only, as a Card has the lock by its title.
-   They are not Labels: no pill, and Blocked has an icon and its own colour. */
+/* A Task's state markers (Claimed, Child Tasks done or their Runs, what is going on below), one
+   wrapping row on its Card and in its panel. Blocked is one in the panel only, as a Card has the
+   lock by its title. They are not Labels: no pill, and Blocked has an icon and its own colour. */
 .state-markers {
   display: flex;
   flex-wrap: wrap;
@@ -8478,6 +8478,15 @@ input.switch:disabled {
   display: block;
   height: 100%;
   background: var(--state-ready);
+}
+
+/* A count and its state stay on one line; the list wraps between them, in the panel's heading too. */
+.run-state-counts {
+  white-space: normal;
+}
+
+.run-state-counts > .desk-state {
+  white-space: nowrap;
 }
 
 .card-parent-note {
