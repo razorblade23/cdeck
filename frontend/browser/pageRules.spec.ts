@@ -1,12 +1,16 @@
 // The rules of docs/ui-patterns.md that every page must keep: docs/testing.md#page-rules.
 import { expect, test } from './fixtures.ts'
-import { againstKnown, type Width } from './knownFailures.ts'
+import { againstKnown, KNOWN_FAILURES, unmatched, type Width } from './knownFailures.ts'
 import { GROUPS } from './pages.ts'
 import { smallControls, tabWalk, type Fault } from './rules.ts'
 import { Visit } from './visit.ts'
 
 // A step that fails must not take the whole test's time with it.
 test.use({ actionTimeout: 10_000, contextOptions: { reducedMotion: 'reduce' } })
+
+test('every known failure names a page that is checked', () => {
+  expect(unmatched(KNOWN_FAILURES, GROUPS)).toEqual([])
+})
 
 for (const group of GROUPS) {
   test(`the ${group.name} pages keep the rules`, async ({ page, cdeck }, testInfo) => {
@@ -21,7 +25,9 @@ for (const group of GROUPS) {
         visit.faults = []
         await surface.open(visit)
         if (!surface.pressesOnly) {
-          visit.faults.push(...(await tabWalk(page, surface.scope, surface.keepsTab)))
+          const modal = surface.modal === 'phone' ? visit.phone : surface.modal
+          const { scope, keepsTab } = surface
+          visit.faults.push(...(await tabWalk(page, scope, { keepsTab, modal })))
           if (visit.phone) visit.faults.push(...(await smallControls(page, surface.scope)))
         }
         await surface.close?.(visit)
@@ -29,7 +35,6 @@ for (const group of GROUPS) {
       })
     }
     const wrong = againstKnown(found, width)
-    if (process.env.PAGE_RULES_FOUND) console.log(JSON.stringify({ width, found }))
     expect(wrong, wrong.join('\n')).toEqual([])
   })
 }

@@ -9,6 +9,8 @@ export type Fault = {
   control: string
   /** What helps to find it, and may change from run to run. */
   detail?: string
+  /** For `size`, how many small controls have this name. */
+  count?: number
 }
 
 /** Lower on purpose (docs/ui-patterns.md, Known gaps): what matches, and the height it keeps. */
@@ -97,15 +99,35 @@ function inPage() {
 }
 
 type Helpers = ReturnType<typeof inPage>
-type Marked = Window & { __rules: Helpers; __seen?: Set<Element>; __last?: Element | null }
+type Marked = Window & {
+  __rules: Helpers
+  __seen?: Set<Element>
+  __last?: Element | null
+  /** Whether the walk has been outside the scope. */
+  __left?: boolean
+}
 
 async function withHelpers(page: Page) {
   // Built code has no names to add, so the helpers travel as their own text.
   await page.evaluate(`window.__rules ??= (${inPage})()`)
 }
 
-/** The buttons and links in `scope` that are too low to tap. */
+/** A surface that isn't on screen has no faults to find, so that is an error. */
+async function mustMatch(page: Page, scope: string) {
+  if ((await page.locator(scope).count()) === 0) throw new Error(`Nothing matches "${scope}".`)
+}
+
+/** A drawer with no control in it, disabled ones counted, has not been filled. */
+async function mustHoldControls(page: Page, scope: string) {
+  const selector = 'a[href], button, input, select, textarea, summary, [tabindex]'
+  if ((await page.locator(scope).locator(selector).count()) === 0) {
+    throw new Error(`No control in "${scope}".`)
+  }
+}
+
+/** The buttons and links in `scope` that are too low to tap, and how many share each name. */
 export async function smallControls(page: Page, scope = 'body'): Promise<Fault[]> {
+  await mustMatch(page, scope)
   await withHelpers(page)
   const found = await page.evaluate(
     ({ scope, onPurpose, least }) => {
@@ -132,36 +154,70 @@ export async function smallControls(page: Page, scope = 'body'): Promise<Fault[]
     },
     { scope, onPurpose: ON_PURPOSE, least: LEAST },
   )
-  return once(found.map((f) => ({ rule: 'size', ...f })))
+  return once(
+    found.map((f) => ({
+      rule: 'size',
+      ...f,
+      count: found.filter((g) => g.control === f.control).length,
+    })),
+  )
 }
 
-/** Whether the focus was dropped by `press`, once what it opens or closes is on the page. */
+/** How long the focus is waited for, and how long it must stay off the body to count as kept. */
+const FOCUS = { within: 3000, steady: 400 }
+
+/**
+ * Whether the focus was dropped by `press`, once what it opens or closes is on the page. Focus is
+ * handed over after a render, and after a layer's history entry is left, so it is waited for: it is
+ * kept once it has stayed off the body for a while, and lost if it never does within the limit.
+ */
 export async function lostFocus(page: Page, press: string): Promise<Fault[]> {
-  // Focus is handed over after a render, and after a layer's history entry is left.
-  await page.waitForTimeout(400)
-  const lost = await page.evaluate(
-    () => !document.activeElement || document.activeElement === document.body,
-  )
-  return lost ? [{ rule: 'focus', control: press }] : []
+  const kept = await page.evaluate(async ({ within, steady }) => {
+    const end = performance.now() + within
+    let since: number | null = null
+    while (performance.now() < end) {
+      const at = document.activeElement
+      if (!at || at === document.body) since = null
+      else if (performance.now() - (since ??= performance.now()) >= steady) return true
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    return false
+  }, FOCUS)
+  return kept ? [] : [{ rule: 'focus', control: press }]
+}
+
+export type Walk = {
+  /** What takes Tab by design, as a Terminal that takes your typing does. */
+  keepsTab?: string
+  /** Whether `scope` covers the page so that Tab rightly stays inside. If not, Tab must get out. */
+  modal?: boolean
 }
 
 /**
  * Goes all the way round the page with Tab, then with Shift+Tab. Every control in `scope` must be
- * reached, no control may keep the key, and none reached may be hidden behind a layer.
+ * reached, no control may keep the key, and none reached may be hidden behind a layer. A `scope`
+ * that isn't modal must also let the key out.
  *
- * What `keepsTab` matches takes the key by design, as a Terminal that takes your typing does. Then
- * only what comes before it must be reached, by Tab from the top of the page.
+ * With `keepsTab`, only what comes before it must be reached, by Tab from the top of the page.
  */
-export async function tabWalk(page: Page, scope = 'body', keepsTab?: string): Promise<Fault[]> {
-  const forwards = await walk(page, scope, 'Tab', keepsTab)
-  return keepsTab ? forwards : [...forwards, ...(await walk(page, scope, 'Shift+Tab'))]
+export async function tabWalk(
+  page: Page,
+  scope = 'body',
+  { keepsTab, modal = true }: Walk = {},
+): Promise<Fault[]> {
+  await mustMatch(page, scope)
+  await mustHoldControls(page, scope)
+  const forwards = await walk(page, scope, 'Tab', { keepsTab, modal })
+  return keepsTab
+    ? forwards
+    : [...forwards, ...(await walk(page, scope, 'Shift+Tab', { modal }))]
 }
 
 async function walk(
   page: Page,
   scope: string,
   key: 'Tab' | 'Shift+Tab',
-  keepsTab?: string,
+  { keepsTab, modal }: Walk,
 ): Promise<Fault[]> {
   await withHelpers(page)
   if (keepsTab) {
@@ -180,6 +236,7 @@ async function walk(
     const { shown, cover } = marked.__rules
     marked.__seen = new Set()
     marked.__last = null
+    marked.__left = false
     const selector = 'a[href], button, input, select, textarea, summary, [tabindex]'
     const expected = [...document.querySelectorAll(scope)].flatMap((area) =>
       [...area.querySelectorAll<HTMLInputElement>(selector)].filter((element) => {
@@ -202,7 +259,7 @@ async function walk(
   const way = key === 'Tab' ? 'Tab' : 'Shift+Tab'
   for (let press = 0; press < all + 60; press++) {
     await page.keyboard.press(key)
-    const at = await page.evaluate(async () => {
+    const at = await page.evaluate(async (scope) => {
       const marked = window as unknown as Marked
       const { describe, cover, layer } = marked.__rules
       const element = document.activeElement
@@ -211,13 +268,14 @@ async function walk(
       // Past the last control: the next press starts again.
       if (!element || element === document.body) return { at: 'body' as const }
       if (element === last) return { at: 'stuck' as const, control: describe(element) }
+      marked.__left ||= ![...document.querySelectorAll(scope)].some((area) => area.contains(element))
       if (marked.__seen!.has(element)) return { at: 'round' as const }
       marked.__seen!.add(element)
       // What the page moves to keep the control in view has moved after a frame.
       await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
       const over = cover(element)
       return { at: 'new' as const, control: describe(element), behind: over && layer(over) }
-    })
+    }, scope)
     if (at.at === 'round') break
     if (at.at === 'stuck') {
       if (keepsTab && (await page.evaluate((own) => document.activeElement!.matches(own), keepsTab))) {
@@ -255,6 +313,13 @@ async function walk(
       .map(describe)
   })
   faults.push(...missed.map((control) => ({ rule: 'tab' as const, control: `${way} never reaches ${control}` })))
+  if (!modal) {
+    const held = await page.evaluate((scope) => {
+      const marked = window as unknown as Marked
+      return marked.__left ? null : marked.__rules.layer(document.querySelector(scope)!)
+    }, scope)
+    if (held) faults.push({ rule: 'tab', control: `${way} does not move out of ${held}` })
+  }
   return once(faults)
 }
 

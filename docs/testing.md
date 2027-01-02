@@ -81,10 +81,19 @@ A state that no sample has belongs in `preview.sh`, as a variable or a function,
 | Rule | A fault is |
 | --- | --- |
 | `focus` | The keyboard focus on the page's body after a press that opens, closes or changes something. |
-| `tab` | A control Tab or Shift+Tab never reaches, one that keeps the key, or one reached while a layer hides it. A live Terminal that takes your typing keeps Tab by design. |
+| `tab` | A control Tab or Shift+Tab never reaches, one that keeps the key, one reached while a layer hides it, or a panel, form or popover that the key doesn't get out of. A dialog may keep Tab inside, and so may the Task panel at the phone's width, where it fills the window. A live Terminal that takes your typing keeps Tab by design. |
 | `size` | At the phone's width, a button, link or fold under 44px tall. A link within a sentence, and what [UI patterns](ui-patterns.md#known-gaps) calls lower on purpose, are not. |
 
-The pages and drawers are listed in `pages.ts`: a new one is added there, with how to open and close it by the keyboard. The faults that exist now are listed in `knownFailures.ts`, each with its page, rule, controls and the Task that is to fix it. Only a fault that isn't listed fails the tests, and so does a listed one that is gone: the Task that fixes a fault takes it off the list. A new entry needs an open Task. The message names the page, the rule and the control as the list does, so it can be copied from there. `rules.spec.ts` shows that each rule fails on a page that breaks it.
+The pages and drawers are listed in `pages.ts`: a new one is added there, with how to open and close it by the keyboard, the sample content it must show before it is checked, and, if it has a `scope`, whether it is `modal`, that is, a dialog that may keep Tab inside. A `scope` that matches nothing or holds no control fails the test.
+
+The faults that exist now are listed in `knownFailures.ts`, each with its page, rule, controls and the Task that is to fix it. A `size` entry also says how many small controls have each name. Only a fault that isn't listed fails the tests, and so does a listed one that is gone, one small control more or fewer, or an entry whose page isn't checked: the Task that fixes a fault takes it off the list. A new entry needs an open Task. The message names the page, the rule and the control as the list does, so it can be copied from there. `rules.spec.ts` shows that each rule fails on a page that breaks it.
+
+The list can hide some new faults:
+
+- A `tab` entry that names a layer ("reaches controls behind …") covers every control behind that layer, new ones too.
+- The walk stops at the first control that doesn't let Tab out, so what comes after it isn't checked until that fault is fixed.
+- A `size` count says how many controls of a name are small, not which: one that is fixed and another that appears under the same name cancel out.
+- A `focus` fault is reported once the focus has stayed on the body for 3 seconds. One dropped more than a moment after the focus had settled is not seen.
 
 ### In an Agent's Sandbox
 
