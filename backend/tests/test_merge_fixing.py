@@ -12,8 +12,9 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from run_helpers import attempt_directory, get_run, retry_run
+from run_helpers import GOOD_OUTPUT, attempt_directory, dispatched, get_run, retry_run
 from test_combine_steps import ended, step_of
+from test_file_changing_steps import BUILD
 from test_join_steps import settle
 from test_merge_steps import BUILD_GATE_MERGE, Scene, kinds, run_of, task_of
 from test_merge_waiting import (  # noqa: F401
@@ -26,8 +27,10 @@ from test_merge_waiting import (  # noqa: F401
     waits,
 )
 from test_post_step_checks import accept
+from test_queue_order import ranked, task_of_kind
 from test_sync import REPO
 from track_helpers import NO_LONGER, lanes, no_longer
+from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.github import Checks, FailedCheck
@@ -399,6 +402,50 @@ def test_the_fix_attempt_waits_for_a_place_and_the_wait_for_checks_takes_none(
         assert time.monotonic() < deadline
         time.sleep(0.05)
     assert len(step_of(get_run(client, scene.run["id"]), "merge")["attempts"]) == 1
+
+
+def test_the_fix_attempt_waits_for_a_queued_run_of_higher_priority(
+    clock: Clock,
+    scene: Scene,
+    github: FakeGitHub,
+    claude: Path,
+    client: TestClient,
+    workflows: Path,
+    tmp_path: Path,
+) -> None:
+    waits(scene, github)
+    ranked(client, scene.project["id"])
+    write_workflow(workflows, "mend", BUILD, projects=scene.project["name"])
+    runs = client.app.state.runs
+    runs._agent_step_limit = 0
+    high = dispatched(client, task_of_kind(client, scene.project["id"], "repair"), "mend")
+    fail_the_checks(scene, clock, claude)
+    deadline = time.monotonic() + 30
+    while get_run(client, scene.run["id"])["state"] != "queued":
+        look(client)
+        assert time.monotonic() < deadline
+    held = tmp_path / "high"  # the higher Run keeps the place until this is there
+    stand_in_claude.script(
+        claude,
+        wait_for=str(held),
+        lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)],
+    )
+
+    runs._agent_step_limit = 1
+    look(client)
+
+    assert get_run(client, high["id"])["state"] == "running"
+    waiting = get_run(client, scene.run["id"])
+    assert (waiting["state"], waiting["queued_for"]) == ("queued", "cap")
+    assert step_of(waiting, "merge")["attempts"] == []
+
+    held.touch()
+    deadline = time.monotonic() + 30
+    while not step_of(get_run(client, scene.run["id"]), "merge")["attempts"]:
+        look(client)
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert get_run(client, high["id"])["state"] == "completed"
 
 
 def actions_check(name: str, job: str) -> FailedCheck:

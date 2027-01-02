@@ -38,12 +38,18 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
     lines += ["", "Tracks (the first that matches a Task's Assessment is its Track):"]
     lines += [
         f"  {track['name']}: {_condition(track)} -> {track['workflow'] or '(none picked)'}"
+        + _priority(track)
         + (", starts when taken on" if track["start_when_taken_on"] else "")
         + (", may merge without you" if track["merge_without_you"] else "")
         for track in project["tracks"]
     ]
     lines += never_match_lines(project["tracks"], project["tracks_never_match"])
     ctx.say("\n".join(lines))
+
+
+def _priority(track: dict[str, Any]) -> str:
+    level = track["priority"]  # None for the fixed first Track
+    return "" if level in (None, "normal") else f", Priority {level.capitalize()}"
 
 
 def never_match_lines(tracks: list[dict], found: list[dict[str, Any]]) -> list[str]:

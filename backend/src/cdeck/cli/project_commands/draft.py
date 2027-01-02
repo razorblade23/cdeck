@@ -40,6 +40,7 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
                 "starts_off": summary["starts_off"],
                 "merges_on": summary["merges_on"],
                 "merges_off": summary["merges_off"],
+                "priorities_changed": summary["priorities_changed"],
             }
         )
         return
@@ -51,6 +52,9 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         for way in ("on", "off"):
             if names := summary[f"{key}_{way}"]:
                 lines += ["", f"Saving it turns {way} {what} for: {', '.join(names)}."]
+    if summary["priorities_changed"]:
+        names = ", ".join(summary["priorities_changed"])
+        lines += ["", f"Saving it changes the Priority of: {names}."]
     if summary["blocks_save"]:
         lines += ["", "It can't be saved as things are:"]
         lines += [f"  {reason}" for reason in summary["blocks_save"]]

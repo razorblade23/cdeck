@@ -134,6 +134,53 @@ def test_an_agent_sees_which_tracks_may_merge_and_which_a_draft_would_change(
     assert "turns on May merge without you for: default." in result.out
 
 
+def test_show_prints_a_priority_that_is_not_normal_and_json_always_has_it(
+    cdeck_cli: CdeckCli, client: TestClient, almanac: dict, env: dict
+) -> None:
+    levels = {"research": "urgent", "default": "low"}
+    tracks = [t | {"priority": levels.get(t["name"], t["priority"])} for t in almanac["tracks"]]
+    tracks[1]["start_when_taken_on"] = True
+    assert client.patch(f"/api/projects/{almanac['id']}", json={"tracks": tracks}).is_success
+
+    words = cdeck_cli.group("project", "show", "--project", "almanac").out
+    lists = shown(cdeck_cli, almanac, env)
+
+    assert "research: Kind is research -> dig, Priority Urgent, starts when taken on\n" in words
+    assert "default: everything else -> human, Priority Low" in words
+    assert words.count("Priority") == 2
+    assert [t["priority"] for t in lists["tracks"]] == [None, "urgent", "normal", "low"]
+
+
+def test_draft_names_the_tracks_whose_priority_it_would_change(
+    cdeck_cli: CdeckCli, client: TestClient, almanac: dict, env: dict
+) -> None:
+    lists = shown(cdeck_cli, almanac, env)
+    lists["tracks"][1]["priority"] = "high"
+    lists["tracks"][-1]["priority"] = "low"
+
+    words = draft(cdeck_cli, almanac, env, lists)
+    as_json = draft(cdeck_cli, almanac, env, lists, "--json")
+
+    assert (words.code, words.err) == (0, "")
+    assert "changes the Priority of: research, default." in words.out
+    assert as_json.json()["priorities_changed"] == ["research", "default"]
+    assert current(client, almanac) == almanac
+
+
+def test_draft_refuses_a_priority_that_does_not_exist(
+    cdeck_cli: CdeckCli, client: TestClient, almanac: dict, env: dict
+) -> None:
+    lists = shown(cdeck_cli, almanac, env)
+    lists["tracks"][1]["priority"] = "soon"
+
+    result = draft(cdeck_cli, almanac, env, lists)
+
+    assert result.code == 1
+    assert "soon" in result.err and "urgent, high, normal, low" in result.err
+    assert result.err.count("\n") == 1
+    assert client.get("/api/project-drafts").json() == []
+
+
 @pytest.mark.parametrize(
     ("lists", "words"),
     [

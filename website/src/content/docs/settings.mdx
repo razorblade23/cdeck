@@ -17,6 +17,8 @@ cdeck works without changing anything. What you can change is in three places:
 
 ## The Settings page
 
+Each change is saved as you make it, and **Saved** appears beside what you changed. A number is saved when you leave its field or press Enter. Until then it says **Unsaved changes**.
+
 **Default Agent** is the one a [Session](/cdeck/sessions/start/) starts with when you don't choose another: Claude Code, until you pick Codex. It doesn't count for Workflows, where [the file names the Agent](/cdeck/steps/agent/#claude-code-or-codex).
 
 **Default model** has a list for each Agent you have installed. It is the model a Session or a Run gets if you leave its model on **Default**. **Claude Code's own** leaves the choice to Claude Code.
@@ -30,7 +32,7 @@ cdeck works without changing anything. What you can change is in three places:
 
 The limit needs Linux with systemd. Where cdeck can't set one, such as on a Mac, this section says so.
 
-**Backends** are model servers of your own, such as Ollama, for [Model steps](/cdeck/steps/model/#running-it-on-a-local-model). Two settings below them belong to it:
+**Backends** are model servers of your own, such as Ollama, for [Model steps](/cdeck/steps/model/#running-it-on-a-local-model). You add or change one in a small form with a button to save it. Two settings below them belong to it:
 
 - **Local Attempts at once** is how many Model steps may use your Backends at the same time, 1 by default.
 - **Activity lines** has a Backend sum up in one line what a running Agent step is doing. It is off by default. What the Agent says and does goes to that Backend, so choose one you trust with it.
@@ -39,13 +41,13 @@ The limit needs Linux with systemd. Where cdeck can't set one, such as on a Mac,
 
 ## Edit project
 
-This page is about the Project you have open.
+This page is about the Project you have open. Nothing you change here counts until you press **Save**, in the bar at the bottom of the window. The bar says **Unsaved changes** until you do, and then **Saved**. The page stays open, so you can go on. **Cancel** drops your changes and closes it.
 
 - **Name**, **Colour** and **Working directory**. The directory must be a full path, and can't change while a Task of the Project has a Worktree. Workflow files name a Project by its **Name**, so if you rename it, change it in your files too.
 - **GitHub repo** brings in the open Issues as Tasks, which wait in [Intake](/cdeck/intake/) until you take them on. If you empty it, those Tasks stay in cdeck but are no longer tied to their Issues.
 - **[Parallel Sessions](/cdeck/sessions/parallel/)** gives each Task a branch and a checkout of its own. It is off in a new Project, and Workflows that change files need it.
 - **Kinds**, **Areas** and **[Tracks](/cdeck/workflows/tracks/)** decide which Workflow a Task gets.
-- **[Merging](/cdeck/merging/)** needs a GitHub repo. **Merge method** is a merge commit unless you choose another. **Let Runs merge without you** is off, and so is **May merge without you** on each Track. **Wait for checks** is on, and makes a [Merge step](/cdeck/steps/merge/) wait for the checks on GitHub.
+- **[Merging](/cdeck/merging/)** needs a GitHub repo. **Merge method** is a merge commit unless you choose another. **Let Runs merge without you** is off, and so is **May merge without you** on each Track. **Wait for checks** is on, and makes a [Merge step](/cdeck/steps/merge/), and [your own **Merge**](/cdeck/merging/#it-waits-for-the-checks), wait for the checks on GitHub.
 - **Task numbers** has **Renumber…**, which numbers all Tasks of the Project afresh from 1. It shows you what would change and makes a backup, then acts as soon as you confirm, without **Save**.
 
 ## The .env file

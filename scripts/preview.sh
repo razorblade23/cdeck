@@ -16,11 +16,16 @@
 #   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass, with the findings of two of its steps in every state
+#   $URL/workflows has `twice`, a file of two Gates with a Step between, for a Run that moves on
 #   $NOTED     a Task with Notes of several Categories, one plain, one a `continuation`, and two
 #            Superseded: one by a Note, one by a Task
 #   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
 #   not_ready_run   adds the Project Ledger with a Completed Run that is not ready to merge, on a
 #            branch with a Worktree, and sets $NOT_READY, its Run, and $NOT_READY_TASK, its Task
+#   github_merge   `not_ready_run`, then gives Ledger a GitHub repo of the stand-in `gh`, with an open Pull
+#            request whose check never ends, and sets $MERGE_HEAD. The Merge dialog of $URL/runs/$NOT_READY then
+#            waits for checks; a press, or `api POST tasks/$NOT_READY_TASK/merge
+#            "{\"method\":\"merge\",\"expected_head\":\"$MERGE_HEAD\"}"`, shows the wait under the button
 #   unnamed_run   the same Run, of a Workflow whose Merge step names no review and no test step:
 #            sets $NOT_READY and $NOT_READY_TASK to a Run that is ready and says so of both
 #   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`, and a
@@ -40,11 +45,17 @@
 #   run_states   adds a Run in each state its page shows something else for, and sets the numbers of
 #            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
-#            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
+#            $PARENT_CANCELLED (many Child Runs, one of them $CANCELLED_CHILD) $CANCELLED $RUNNING (can be steered) $COMPLETED
 #            $QUEUED (waits for a free place) $AT_JOIN
 #            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED, and of a branch that moved since the tests:
 #            $MERGE_MOVED (Failed, its Retry goes back to them) $MERGE_RETESTED (after such a Retry)
+#   parent_runs   adds two Parent Tasks whose Child Runs finished: $JOINED_PARENT, whose Run is At a
+#            Join with a Child Run in each of several states, and $WORKED_PARENT, with no Run of its own
+#   priorities   runs `run_states` and `parent_runs`, gives the Track small the Priority High, and
+#            sets a Priority on two Tasks: $URGENT, whose Run is Queued, and $PARENT_LOW, whose
+#            Child Task $CHILD_LOW has a Queued Run. $NORMAL has a Queued Run of Priority Normal,
+#            $ASSESSED its Track's and $UNTRIAGED none
 #   live_session   adds the Task $LIVE with a live Session in Ready, of a stand-in Agent that reports
 #            through cdeck's own hook: a prompt typed into it, as Continue fresh does, begins a turn,
 #            which ends once you call `reply TEXT`, with that reply. `/clear` begins a new
@@ -59,6 +70,12 @@
 #            read of that Issue take 25 s, to see a Task that is being taken on, and `issue_fail N
 #            TEXT` has every later read of it fail with TEXT, to see why a Task was not taken on.
 #            `github_down` makes every read of the stand-in GitHub fail until `github_up`
+#   merge_sample   adds the Project Orchard, with a GitHub repo of the stand-in `gh`, a bare
+#            `origin` and a Task ($MERGE) whose Worktree branch ($MERGE_HEAD) can be merged. The
+#            stand-in opens and merges its Pull request, by moving `main` of $MERGE_ORIGIN
+#   queued_run     Dispatches the blocked Task $BLOCKED, so that its Run is Queued until the blocker
+#            is gone
+#   idea_sample    adds an Idea of the Sample Project to the Inbox
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -112,6 +129,14 @@ version: 1
 projects: [Sample]
 steps:
   - { id: ok, type: gate, message: "The brief is ready. Build it?", answers: [go, no] }
+YAML
+cat > "$S/config/cdeck/workflows/twice.yaml" <<'YAML'
+version: 1
+projects: [Sample]
+steps:
+  - { id: first, type: gate, message: "Begin the work?", answers: [go, no] }
+  - { id: said, type: notify, message: "The work has begun" }
+  - { id: second, type: gate, message: "Is the work done?", answers: [done, no] }
 YAML
 cat > "$S/config/cdeck/workflows/polish.yaml" <<'YAML'
 version: 2
@@ -249,6 +274,10 @@ cat > "$S/issues.json" <<'JSON'
 JSON
 cat > "$S/bin/gh" <<GH
 #!/bin/sh
+# What merge_sample adds is answered apart, once it has been called.
+if [ -f "$S/pulls.json" ]; then
+  case "\$*" in "pr "*|"repo "*|*"pullRequests("*) exec "$PY" "$S/pulls.py" "$S/pulls.json" "\$@" ;; esac
+fi
 exec "$PY" "$S/gh.py" "\$@"
 GH
 chmod +x "$S/bin/gh"
@@ -256,6 +285,24 @@ cat > "$S/gh.py" <<'PYTHON'
 import json, os, re, sys, time
 
 fields = dict(argument.split("=", 1) for before, argument in zip(sys.argv, sys.argv[1:]) if before == "-f")
+
+# What a merge of `github_merge`'s asks: its one open Pull request, whose check is still running.
+pulls = os.environ["CDECK_PREVIEW_ISSUES"] + ".pulls"
+if os.path.exists(pulls):
+    if sys.argv[1:3] == ["repo", "view"]:
+        allowed = {"mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True}
+        print("main" if "defaultBranchRef" in sys.argv else json.dumps(allowed))
+        sys.exit()
+    if sys.argv[1:3] == ["pr", "list"]:
+        with open(pulls) as file:
+            print(file.read())
+        sys.exit()
+    for kind, listed in (("check-runs", "check_runs"), ("status", "statuses"), ("check-suites", "check_suites")):
+        if any(argument.endswith("/" + kind) for argument in sys.argv):
+            found = [{"name": "build", "status": "in_progress", "conclusion": None}] if kind == "check-runs" else []
+            print(json.dumps({"total_count": len(found), listed: found}))
+            sys.exit()
+
 if "graphql" not in sys.argv:
     print("[]")
     sys.exit()
@@ -299,6 +346,8 @@ elif "issues(states: OPEN" in query:
     repository["issues"] = {"pageInfo": {"hasNextPage": False},
                             "nodes": [node(n) for n, issue in issues.items() if not issue.get("closed")]}
 else:
+    for alias in re.findall(r"(b\d+): pullRequests", query):  # none of the branch is merged
+        repository |= {alias: {"nodes": []}, "defaultBranchRef": {"name": "main"}}
     # Other lookups: Issues no longer open, or their links. A closed one is as if gone.
     for alias, number in re.findall(r"(i\d+): issue\(number: (\d+)\)", query):
         if "parent {" in query:
@@ -405,6 +454,13 @@ db.execute("update run set track_to = 'gated', track_to_reason = ? where id = 3"
 db.commit()
 PYTHON
 export ASSESSED UNTRIAGED
+cat >> "$S/api.sh" <<SH
+queued_run() {
+  api POST tasks/$BLOCKED/runs '{"workflow_id":"sample","approved":{"title":"Blocked sample Task","body":""}}' > /dev/null
+}
+idea_sample() { api POST ideas '{"text":"Sample Idea","project_id":1}' > /dev/null; }
+SH
+. "$S/api.sh"
 
 # A Run of the Repeat file in its second Pass: the Steps of a Pass are made by a Run of an Agent, so
 # the sample writes them into its own database.
@@ -985,7 +1041,7 @@ for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE",
                  ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
                  ("RUNNING", running), ("COMPLETED", completed), ("QUEUED", queued), ("AT_JOIN", joining),
                  ("MERGE_MOVED", moved), ("MERGE_RETESTED", retested),
-                 *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
+                 ("CANCELLED_CHILD", children[0]), *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")
 PYTHON
 
@@ -1077,6 +1133,34 @@ db.execute(
 )
 db.commit()
 print(f"export NOT_READY={run} NOT_READY_TASK={task}")
+PYTHON
+
+# The Ledger on GitHub, for a Merge that waits for checks (ADR-0086).
+cat >> "$S/api.sh" <<SH
+github_merge() {
+  not_ready_run && "$PY" "$S/github_merge.py" "$S" > "$S/github_merge" && . "$S/github_merge"
+}
+SH
+cat > "$S/github_merge.py" <<'PYTHON'
+import json, os, pathlib, subprocess, sys, urllib.request
+
+root = pathlib.Path(sys.argv[1])
+origin, repo = root / "ledger-origin.git", root / "ledger"
+subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(origin)], check=True)
+subprocess.run(["git", "-C", str(repo), "push", "-q", "origin", "main"], check=True)
+head = subprocess.run(["git", "-C", str(repo), "rev-parse", "T-1/round-totals"], check=True, capture_output=True, text=True).stdout.strip()
+(root / "issues.json.pulls").write_text(json.dumps([
+    {"url": "https://github.com/sample/ledger/pull/7", "isDraft": False, "baseRefName": "main", "headRefOid": head}
+]))
+with urllib.request.urlopen(f"{os.environ['URL']}/api/projects") as answer:
+    project = next(p["id"] for p in json.load(answer) if p["name"] == "Ledger")
+request = urllib.request.Request(
+    f"{os.environ['URL']}/api/projects/{project}", json.dumps({"github_repo": "sample/ledger"}).encode(),
+    {"Content-Type": "application/json"}, method="PATCH",
+)
+urllib.request.urlopen(request).close()
+print(f"export MERGE_HEAD={head}")
 PYTHON
 
 # The Ledger's Run again, as of a copy of a Workflow made before `reviewed` and `tested`.
@@ -1193,7 +1277,220 @@ print(f"export GARDEN={project} ISSUE={linked[42]} GHOST={linked[43]} FINDING={f
       f"SPEC={spec} PART={part} WORDY={wordy}")
 PYTHON
 
+# A Task whose branch can be merged, on a GitHub that the stand-in `gh` makes of a bare repository.
+cat >> "$S/api.sh" <<SH
+merge_sample() {
+  "$PY" "$S/merge.py" "$S" > "$S/merge" && . "$S/merge"
+}
+SH
+cat > "$S/merge.py" <<'PYTHON'
+import json, os, pathlib, sqlite3, subprocess, sys, urllib.request
+
+root = pathlib.Path(sys.argv[1])
+repo, origin, worktree = root / "orchard", root / "orchard.git", root / "orchard-worktree"
+branch = "T-1/prune-in-winter"
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def git(directory, *args):
+    command = ["git", "-C", str(directory), "-c", "user.name=Sample", "-c", "user.email=sample@example.com", *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+repo.mkdir()
+git(repo, "init", "-qb", "main")
+git(repo, "commit", "-qm", "Start", "--allow-empty")
+subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+git(repo, "remote", "add", "origin", str(origin))
+git(repo, "push", "-q", "origin", "main")
+git(repo, "worktree", "add", "-qb", branch, str(worktree))
+(worktree / "pruning.md").write_text("Prune in winter.\n")
+git(worktree, "add", "pruning.md")
+git(worktree, "commit", "-qm", "Prune in winter")
+
+project = post("projects", {"name": "Orchard", "working_dir": str(repo), "github_repo": "sample/orchard"})["id"]
+task = post(f"projects/{project}/tasks", {"title": "Write down when to prune", "column": "next"})["id"]
+(root / "pulls.json").write_text(json.dumps({"repo": "sample/orchard", "origin": str(origin), "pulls": []}))
+db = sqlite3.connect(root / "cdeck.db")
+db.execute("pragma busy_timeout = 10000")
+db.execute("update task set worktree_branch = ?, worktree_path = ? where id = ?", (branch, str(worktree), task))
+db.commit()
+print(f"export MERGE={task} MERGE_ORIGIN={origin} MERGE_HEAD={git(worktree, 'rev-parse', 'HEAD')}")
+PYTHON
+cat > "$S/pulls.py" <<'PYTHON'
+import json, re, subprocess, sys
+from datetime import UTC, datetime
+
+path, *arguments = sys.argv[1:]
+with open(path) as file:
+    state = json.load(file)
+pulls = state["pulls"]
+
+
+def git(*args):
+    command = ["git", "-C", state["origin"], *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def now():
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def save():
+    with open(path, "w") as file:
+        json.dump(state, file)
+
+
+def option(name):
+    return arguments[arguments.index(name) + 1]
+
+
+match arguments[:2]:
+    case ["repo", "view"]:
+        if "--jq" in arguments:
+            print("main")
+        else:
+            print(json.dumps({"mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True}))
+    case ["pr", "list"]:
+        print(json.dumps([
+            {"url": p["url"], "isDraft": False, "baseRefName": "main",
+             "headRefOid": git("rev-parse", f"refs/heads/{p['head']}")}
+            for p in pulls if p["head"] == option("--head") and "merged" not in p
+        ]))
+    case ["pr", "create"]:
+        url = f"https://github.com/{state['repo']}/pull/{len(pulls) + 1}"
+        pulls.append({"url": url, "head": option("--head"), "created": now()})
+        save()
+        print(url)
+    case ["pr", "merge"]:
+        [pull] = [p for p in pulls if p["url"] == arguments[2]]
+        head = git("rev-parse", f"refs/heads/{pull['head']}")
+        if head != option("--match-head-commit"):
+            sys.exit("Head branch was modified.")
+        git("update-ref", "refs/heads/main", head)
+        pull["merged"] = {"at": now(), "commit": head}
+        save()
+    case ["api", "graphql"]:
+        [query] = [a.removeprefix("query=") for a in arguments if a.startswith("query=")]
+        repository = {"hasIssuesEnabled": True, "defaultBranchRef": {"name": "main"}}
+        for alias, branch in re.findall(r'(b\d+): pullRequests\(headRefName: ("[^"]*")', query):
+            repository[alias] = {"nodes": [
+                {"url": p["url"], "createdAt": p["created"], "mergedAt": p["merged"]["at"],
+                 "headRefOid": p["merged"]["commit"], "baseRefName": "main",
+                 "mergeCommit": {"oid": p["merged"]["commit"]},
+                 "headRepository": {"nameWithOwner": state["repo"]}}
+                for p in pulls if p["head"] == json.loads(branch) and "merged" in p
+            ]}
+        print(json.dumps({"data": {"repository": repository}}))
+    case _:
+        sys.exit(f"The stand-in gh does not know: {' '.join(arguments[:2])}")
+PYTHON
+
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'
+
+cat >> "$S/api.sh" <<SH
+parent_runs() {
+  "$PY" "$S/parents.py" "$S/cdeck.db" > "$S/parents" && . "$S/parents"
+}
+SH
+cat > "$S/parents.py" <<'PYTHON'
+import json, os, sqlite3, sys, urllib.request
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def make(title, **fields):
+    return post("projects/1/tasks", {"title": title} | fields)["id"]
+
+def run(task, title):
+    return post(f"tasks/{task}/runs", {"workflow_id": "sample", "approved": {"title": title, "body": ""}})["id"]
+
+def parent(title, states):
+    of = make(title, column="next")
+    runs = []
+    for number, state in enumerate(states, 1):
+        name = f"{title}, part {number}"
+        child = make(name, column="later", parent_id=of)
+        if state:
+            runs.append((run(child, name), state))
+    return of, runs
+
+db = sqlite3.connect(sys.argv[1], timeout=10)
+joined, children = parent("Parent whose Run is joining", ["completed"] * 3 + ["at_gate", "queued", None])
+worked, done = parent("Parent whose Child Runs finished", ["completed", "completed", None])
+joining = run(joined, "Parent whose Run is joining")
+for child, state in children + done:
+    db.execute("update run set state = ? where id = ?", (state, child))
+    if state == "completed":
+        db.execute("update step set state = 'succeeded' where run_id = ?", (child,))
+for child, _ in children:
+    db.execute("update run set parent_run_id = ?, parent_step_key = 'delegate' where id = ?", (joining, child))
+db.execute("update run set state = 'at_join' where id = ?", (joining,))
+output = {"runs": [{"index": i, "run_id": child} for i, (child, _) in enumerate(children)]}
+db.execute("update step set type = 'delegate', key = 'delegate', state = 'succeeded', output = ? where run_id = ?",
+           (json.dumps(output), joining))
+db.execute("insert into step (run_id, key, position, type, state, took_otherwise, accepted, finish_owed, checks_seen, started_at) "
+           "values (?, 'join', 1, 'join', 'running', 0, 0, 0, 0, datetime('now'))", (joining,))
+db.commit()
+print(f"export JOINED_PARENT={joined} WORKED_PARENT={worked}")
+PYTHON
+
+# The Priorities a Task can have, by where each comes from, and a Queue of several of them.
+cat >> "$S/api.sh" <<SH
+priorities() {
+  run_states && parent_runs && "$PY" "$S/priorities.py" "$S/cdeck.db" "\$QUEUED" "\$JOINED_PARENT" > "$S/priorities" && . "$S/priorities"
+}
+SH
+cat > "$S/priorities.py" <<'PYTHON'
+import json, os, sqlite3, sys, urllib.request
+
+database, queued, joined = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+
+def call(method, path, body=None):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", None if body is None else json.dumps(body).encode(),
+        {"Content-Type": "application/json"}, method=method,
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+tracks = [{"name": "human", "workflow": "human", "kinds": ["human"]},
+          {"name": "gated", "workflow": "sample", "areas": ["auth"]},
+          {"name": "small", "workflow": "sample", "efforts": ["trivial", "small"], "priority": "high"},
+          {"name": "default", "workflow": "human"}]
+call("PATCH", "projects/1", {"tracks": tracks})
+title = "Task that waits as Normal"
+normal = call("POST", "projects/1/tasks", {"title": title, "column": "next"})["id"]
+run = call("POST", f"tasks/{normal}/runs", {"workflow_id": "sample", "approved": {"title": title, "body": ""}})["id"]
+
+db = sqlite3.connect(database, timeout=10)
+urgent = db.execute("select task_id from run where id = ?", (queued,)).fetchone()[0]
+call("PUT", f"tasks/{urgent}/priority", {"priority": "urgent"})
+call("PUT", f"tasks/{joined}/priority", {"priority": "low"})
+child = db.execute(
+    "select run.task_id from run join task on task.id = run.task_id where task.parent_id = ? and run.state = 'queued'",
+    (joined,),
+).fetchone()[0]
+# As `run_states` leaves its Queued Run: it waits for a free place, which the Running one holds.
+workflow = json.loads(db.execute("select workflow from run where id = ?", (run,)).fetchone()[0])
+db.execute("update run set state = 'queued', workflow = ? where id = ?",
+           (json.dumps(workflow | {"steps": [{"id": "fix", "type": "agent", "prompt": "Build it."}]}), run))
+db.execute("update step set type = 'agent', key = 'fix', state = 'waiting', waiting_for = 'cap' where run_id = ?", (run,))
+db.commit()
+
+def number(task):
+    return call("GET", f"tasks/{task}")["number"]
+
+print(f"export URGENT={number(urgent)} NORMAL={number(normal)} PARENT_LOW={number(joined)} CHILD_LOW={number(child)}")
+PYTHON
 
 mkdir -p "$SHOTS"
 sh -c ". \"$S/api.sh\"; $1"

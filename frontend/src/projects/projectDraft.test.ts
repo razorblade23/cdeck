@@ -15,6 +15,7 @@ import {
   type ProjectDraft,
   type ProjectDraftSummary,
 } from './projectDraft.ts'
+import { tracksBody } from './tracksEditor.ts'
 
 const track = (name: string, workflow: string, efforts: string[] | null = null) => ({
   name,
@@ -56,6 +57,7 @@ const SUMMARY: ProjectDraftSummary = {
   starts_off: [],
   merges_on: [],
   merges_off: [],
+  priorities_changed: [],
 }
 
 test('only the lists and the lines with something to say are shown', () => {
@@ -202,7 +204,7 @@ test('a Draft already gone is no error', async () => {
   assert.deepEqual(savedOutcome(outcome), [])
 })
 
-test('a newer Draft, or a failed discard, is said and keeps the page open', async () => {
+test('a newer Draft, or a failed discard, is said', async () => {
   assert.deepEqual(savedOutcome(await saveOpened(saved, failing('draft_replaced'))), [
     'Saved. A newer Draft arrived meanwhile; it is still waiting.',
   ])
@@ -307,4 +309,40 @@ test('says which Tracks it would let merge without you, and no longer', () => {
     { label: 'May merge without you, turned off', items: ['default'] },
   ])
   assert.equal(tracks.changed[0].after, 'Effort small → flow, may merge without you')
+})
+
+test('a changed Priority is shown as a word, and a save sends it', () => {
+  const draft: ProjectDraft = {
+    ...DRAFT,
+    tracks: [
+      track('human', 'human'),
+      { ...track('small', 'flow', ['small']), priority: 'urgent' },
+      { ...track('maps', 'flow'), priority: 'low' },
+      { ...track('default', 'human'), priority: 'normal' },
+    ],
+  }
+  const saved = { ...SAVED, tracks: [...SAVED.tracks.slice(0, 2), { ...track('default', 'human'), priority: 'high' as const }] }
+  const view = draftSummaryView(saved, draft, {
+    ...SUMMARY,
+    tracks: { ...NONE, added: ['maps'], changed: ['small', 'default'] },
+    priorities_changed: ['small', 'maps', 'default'],
+  })
+  const [tracks] = view.lists
+  assert.deepEqual(tracks.lines.at(-1), {
+    label: 'Priority changed',
+    items: ['small: Normal → Urgent', 'maps: Normal → Low', 'default: High → Normal'],
+  })
+  assert.deepEqual(
+    tracks.changed.map((one) => [one.before, one.after]),
+    [
+      ['Effort small → flow', 'Effort small → flow, Priority Urgent'],
+      ['everything else → human, Priority High', 'everything else → human'],
+    ],
+  )
+  const opened = openedLists(draft, openedLists(saved, { kinds: [], areas: [], rules: [] }))
+  assert.equal(listsChanged(opened, saved), true)
+  assert.deepEqual(
+    tracksBody(opened.rules).map((rule) => rule.priority),
+    [null, 'urgent', 'low', 'normal'],
+  )
 })

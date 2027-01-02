@@ -12,6 +12,7 @@ from cdeck.board import areas, kinds, projects, routing
 from cdeck.board.built_in_kinds import with_built_ins
 from cdeck.board.errors import DomainError
 from cdeck.board.models import Project, Task
+from cdeck.board.priority import DEFAULT
 from cdeck.board.project_drafts import ProjectDraft
 from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.read_paths import ReadPathPolicy
@@ -56,6 +57,9 @@ class Summary:
     # The same for May merge without you (ADR-0088).
     merges_on: list[str]
     merges_off: list[str]
+    # The Draft's Tracks whose Priority a save would change (ADR-0087). One it lists without a
+    # Priority is Normal.
+    priorities_changed: list[str]
 
 
 def summarise(
@@ -65,6 +69,7 @@ def summarise(
     rules = routing.rules_from_json(draft.tracks)
     on = {rule.name for rule in project.track_rules if rule.start_when_taken_on}
     merging = {rule.name for rule in project.track_rules if rule.merge_without_you}
+    levels = {rule.name: rule.priority or DEFAULT for rule in project.track_rules}
     return Summary(
         kinds=_changes(_by_name(project.kinds), _by_name(with_built_ins(draft.kinds))),
         areas=_changes(_by_name(project.areas), _by_name(draft.areas)),
@@ -80,6 +85,9 @@ def summarise(
         starts_off=[r.name for r in rules if not r.start_when_taken_on and r.name in on],
         merges_on=[r.name for r in rules if r.merge_without_you and r.name not in merging],
         merges_off=[r.name for r in rules if not r.merge_without_you and r.name in merging],
+        priorities_changed=[
+            r.name for r in rules if (r.priority or DEFAULT) != levels.get(r.name, DEFAULT)
+        ],
     )
 
 

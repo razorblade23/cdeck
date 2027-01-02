@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   addRule,
-  afterSave,
   canMoveRule,
   choicesWith,
   draftsFromTracks,
@@ -140,6 +139,7 @@ describe('the body', () => {
       areas: null,
       start_when_taken_on: true,
       merge_without_you: true,
+      priority: 'normal',
     })
   })
 
@@ -170,6 +170,35 @@ describe('the body', () => {
     assert.equal(tracksChanged(moveRule(drafts, keyOf('gated'), 1), saved), true)
     assert.equal(tracksChanged(editRule(drafts, keyOf('default'), { workflow: 'w' }), saved), true)
     assert.equal(tracksChanged(addRule(drafts), saved), true)
+  })
+})
+
+describe('the Priority', () => {
+  const ranked = saved.map((rule, place) =>
+    place === 0 ? rule : { ...rule, priority: place === 1 ? ('high' as const) : rule.priority },
+  )
+
+  it('is Normal where the list gives none, and the fixed first Track has none', () => {
+    assert.deepEqual(
+      tracksBody(draftsFromTracks(ranked)).map((rule) => rule.priority),
+      [null, 'high', 'normal', 'normal'],
+    )
+    assert.equal(tracksBody(addRule(draftsFromTracks(saved)))[3].priority, 'normal')
+  })
+
+  it('can be set on your own Tracks and the catch-all, not on the first', () => {
+    const drafts = draftsFromTracks(saved)
+    const low = { priority: 'low' as const }
+    assert.equal(editRule(drafts, keyOf('gated'), low)[1].priority, 'low')
+    assert.equal(editRule(drafts, keyOf('default'), low)[3].priority, 'low')
+    assert.equal(editRule(drafts, keyOf('human'), low), drafts)
+  })
+
+  it('counts as a change of the list', () => {
+    const drafts = draftsFromTracks(saved)
+    const urgent = editRule(drafts, keyOf('default'), { priority: 'urgent' })
+    assert.equal(tracksChanged(urgent, saved), true)
+    assert.equal(tracksChanged(editRule(urgent, keyOf('default'), { priority: 'normal' }), saved), false)
   })
 })
 
@@ -213,16 +242,6 @@ describe('the never-match warning', () => {
   it('shows none when the API gave none, and skips a place the list does not have', () => {
     assert.deepEqual(neverMatchLines(saved, []), [])
     assert.deepEqual(neverMatchLines(saved, [{ place: 9, caught_by: 1 }]), [])
-  })
-})
-
-describe('afterSave', () => {
-  it('closes the page when no Track can never match', () => {
-    assert.equal(afterSave({ tracks_never_match: [] }), 'close')
-  })
-
-  it('stays open while the saved Tracks have a rule that can never match', () => {
-    assert.equal(afterSave({ tracks_never_match: [{ place: 2, caught_by: 1 }] }), 'stay')
   })
 })
 

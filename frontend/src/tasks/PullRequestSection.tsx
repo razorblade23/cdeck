@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNow } from '../useNow'
-import { useMergeProgress, usePullRequest, useReadMergeAhead } from './api'
+import { useMergeProgress, usePullRequest, useReadMergeAhead, useStopWaiting } from './api'
 import { MergeDialog } from './MergeDialog'
 import {
   endedLines,
+  isWaiting,
   MERGE_ASSESSMENT_KEY,
   pullRequestOffer,
   secondsSoFar,
@@ -65,6 +66,7 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun, style }: 
     }
   }, [toTold, telling])
   const url = progress.data?.result?.url
+  const focusTold = useCallback(() => queueMicrotask(() => told.current?.focus()), [])
   // The dialog, and what a merge said, outlive the Pull request being read again: once merged, the
   // Worktree may be gone, and with it what the button needs.
   const dialog = dialogOpen && (
@@ -136,8 +138,14 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun, style }: 
           {progress.data && working && (
             <Working progress={progress.data} receivedAt={progress.dataUpdatedAt} />
           )}
+          {isWaiting(progress.data) && <StopWaiting taskId={taskId} onFocusLost={focusTold} />}
           {ended.map(({ text, warning }) => (
-            <small key={text} className={warning ? 'warning' : 'muted'}>
+            // Failed checks are named a line each.
+            <small
+              key={text}
+              className={warning ? 'warning' : 'muted'}
+              style={{ whiteSpace: 'pre-line' }}
+            >
               {text}
             </small>
           ))}
@@ -168,6 +176,38 @@ function Working({ progress, receivedAt }: { progress: MergeProgress; receivedAt
     <small className="muted loading-line">
       {workingLine(progress, secondsSoFar(progress, receivedAt, now))}
     </small>
+  )
+}
+
+/**
+ * Ends a wait for checks without merging. `onFocusLost` is called where it has the keyboard focus
+ * as it goes, which it does as the wait ends.
+ */
+function StopWaiting({ taskId, onFocusLost }: { taskId: number; onFocusLost: () => void }) {
+  const stop = useStopWaiting(taskId)
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const own = button.current
+    // Runs while the button is still in the page, and so still has the focus.
+    return () => {
+      if (own === document.activeElement) onFocusLost()
+    }
+  }, [onFocusLost])
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="merge-button"
+        aria-disabled={stop.isPending || undefined}
+        onClick={() => {
+          if (!stop.isPending) stop.mutate()
+        }}
+      >
+        Stop waiting
+      </button>
+      {stop.error && <small className="warning">{stop.error.message}</small>}
+    </>
   )
 }
 

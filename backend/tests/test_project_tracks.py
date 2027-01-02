@@ -390,3 +390,106 @@ def test_an_agent_may_not_tick_a_track(client: TestClient, tmp_path: Path, workf
 
     assert (response.status_code, response.json()["reason"]) == (403, "agent_forbidden")
     assert may_merge(project_of(client, project["id"])) == []
+
+
+def test_a_track_is_saved_and_read_with_its_priority_and_one_left_out_is_normal(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    unsaid = rule("ui", "quick", areas=["ui"])
+    del unsaid["priority"]
+    sent = [
+        HUMAN_RULE,
+        rule("gated", "careful", areas=["auth"], priority="urgent"),
+        unsaid,
+        rule("small", "quick", efforts=["small"], priority="low"),
+        {**CATCH_ALL, "priority": "high"},
+    ]
+
+    saved = save(client, project["id"], sent)
+
+    assert saved.status_code == 200, saved.text
+    levels = [None, "urgent", "normal", "low", "high"]
+    assert [r["priority"] for r in saved.json()["tracks"]] == levels
+    assert [r["priority"] for r in tracks_of(client, project["id"])] == levels
+
+
+@pytest.mark.parametrize("place", [1, 2])
+def test_an_unknown_priority_is_refused_at_its_track(
+    client: TestClient, tmp_path: Path, workflows: Path, place: int
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    tracks = [HUMAN_RULE, rule("gated", "careful", areas=["auth"]), CATCH_ALL]
+    tracks[place] = {**tracks[place], "priority": "blocker"}
+
+    refused = save(client, project["id"], tracks)
+
+    body = refused.json()
+    assert (refused.status_code, body["reason"]) == (422, "track_priority_unknown")
+    assert (body["field"], body["place"]) == ("tracks", place)
+    assert "blocker" in body["message"]
+    assert tracks_of(client, project["id"]) == [HUMAN_RULE, CATCH_ALL]
+
+
+@pytest.mark.parametrize("level", ["normal", "high"])
+def test_the_fixed_first_track_cannot_be_given_a_priority(
+    client: TestClient, tmp_path: Path, level: str
+) -> None:
+    project = make_project(client, tmp_path)
+
+    refused = save(client, project["id"], [{**HUMAN_RULE, "priority": level}, CATCH_ALL])
+
+    assert (refused.status_code, refused.json()["reason"]) == (422, "tracks_first_rule")
+    assert refused.json()["place"] == 0
+
+
+def test_a_normal_priority_is_not_stored_so_the_lists_version_stays(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    plain = [HUMAN_RULE, rule("gated", "careful", areas=["auth"]), CATCH_ALL]
+    for track in plain:
+        del track["priority"]
+    before = save(client, project["id"], plain).json()["lists_version"]
+    said = [HUMAN_RULE, rule("gated", "careful", areas=["auth"]), CATCH_ALL]
+
+    same = save(client, project["id"], said).json()["lists_version"]
+    raised = [said[0], {**said[1], "priority": "high"}, said[2]]
+    changed = save(client, project["id"], raised).json()["lists_version"]
+    back = save(client, project["id"], said).json()["lists_version"]
+
+    assert same == before
+    assert changed != before
+    assert back == before
+
+
+def test_a_priority_is_no_condition_in_a_project_laid_out_unlike_cdecks_own(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "bakery")
+    for file_id in ("bake", "paint-sign"):
+        minimal(workflows, file_id, "bakery")
+    add_kinds(client, project["id"], recipe="Breads.", signage="Boards.")
+    ovens = [{"name": "ovens", "description": "Heat."}]
+    assert client.patch(f"/api/projects/{project['id']}", json={"areas": ovens}).is_success
+    task = make_task(client, project["id"])
+    assert assess(client, task["id"], "recipe", "large").is_success
+    tracks = [
+        HUMAN_RULE,
+        rule("loaves", "bake", kinds=["recipe"], priority="low"),
+        rule("hot-loaves", "bake", kinds=["recipe"], areas=["ovens"], priority="urgent"),
+        rule("boards", "paint-sign", kinds=["signage"], priority="high"),
+        CATCH_ALL,
+    ]
+
+    saved = save(client, project["id"], tracks)
+
+    assert saved.status_code == 200, saved.text
+    # Its higher Priority neither lifts it above the rule that catches it, nor hides that.
+    assert saved.json()["tracks_never_match"] == [{"place": 2, "caught_by": 1}]
+    [pick] = [
+        p
+        for p in client.get(f"/api/projects/{project['id']}/track-picks").json()
+        if p["task_id"] == task["id"]
+    ]
+    assert pick["workflow_id"] == "bake"

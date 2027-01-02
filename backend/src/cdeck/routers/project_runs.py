@@ -6,19 +6,19 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlmodel import col, select
 
-from cdeck.board import blockers
+from cdeck.board import blockers, priority
 from cdeck.board.models import Task
+from cdeck.board.priority import Priority
 from cdeck.board.projects import get_project
 from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import SessionDep
-from cdeck.workflows import queue_wait
+from cdeck.workflows import queue_order, queue_wait
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Run,
     RunState,
     Step,
     WaitingFor,
-    in_start_order,
 )
 from cdeck.workflows.queue_wait import HeldBy
 
@@ -27,9 +27,7 @@ router = APIRouter(tags=["runs"])
 # How many finished Runs the list keeps, the most recent.
 FINISHED_LIMIT = 20
 
-_UNFINISHED_ORDER = {
-    state: n for n, state in enumerate(("at_gate", "asking", "at_join", "running", "queued"))
-}
+_UNDER_WAY_ORDER = {state: n for n, state in enumerate(("at_gate", "asking", "at_join", "running"))}
 
 
 class ProjectRun(BaseModel):
@@ -40,6 +38,7 @@ class ProjectRun(BaseModel):
     workflow_id: str
     workflow_name: str
     state: RunState
+    priority: Priority  # its Task's, as the Queue is ordered by it (ADR-0087)
     step_key: str | None  # the Step it has reached last
     created_at: datetime
     finished_at: datetime | None
@@ -62,10 +61,14 @@ def list_project_runs(project_id: int, session: SessionDep):
     task_ids = col(Run.task_id).in_(select(Task.id).where(Task.project_id == project_id))
     unfinished = list(
         session.exec(
-            in_start_order(select(Run).where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids))
+            select(Run)
+            .where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids)
+            .order_by(col(Run.id))
         )
     )
-    unfinished.sort(key=lambda run: _UNFINISHED_ORDER[run.state])  # stable: oldest Run first
+    under_way = [run for run in unfinished if run.state != "queued"]
+    under_way.sort(key=lambda run: _UNDER_WAY_ORDER[run.state])  # stable: oldest Run first
+    queue = queue_order.in_start_order(session, (r for r in unfinished if r.state == "queued"))
     recent = list(
         session.exec(
             select(Run)
@@ -74,7 +77,7 @@ def list_project_runs(project_id: int, session: SessionDep):
             .limit(FINISHED_LIMIT)
         )
     )
-    runs = [*unfinished, *recent]
+    runs = [*under_way, *queue, *recent]
     # The Step a Run has reached last is the one it is on (Steps are recorded in order).
     latest: dict[int, Step] = {}
     for step in session.exec(
@@ -83,6 +86,7 @@ def list_project_runs(project_id: int, session: SessionDep):
         latest[step.run_id] = step
     loaded = blockers.Blockers.load(session, [project_id])
     numbers = numbers_of(session, [run.task_id for run in runs])
+    given = priority.of_runs(session, runs)
     position = 0
     reads = []
     for run in runs:
@@ -99,6 +103,7 @@ def list_project_runs(project_id: int, session: SessionDep):
                 workflow_id=run.workflow_id,
                 workflow_name=run.workflow_name,
                 state=run.state,
+                priority=given[run.id].priority,
                 step_key=step.key if step else None,
                 created_at=run.created_at,
                 finished_at=run.finished_at,

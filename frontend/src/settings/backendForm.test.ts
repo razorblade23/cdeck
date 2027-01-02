@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { backendBody, EMPTY_BACKEND } from './backendForm.ts'
+import { backendBody, EMPTY_BACKEND, isBackendChanged } from './backendForm.ts'
 
 const typed = { name: ' local ', address: ' http://box:11434 ', model: ' gemma4:e4b ' }
 
@@ -27,4 +27,11 @@ test('a context size that is not a whole number of 1 or more is refused', () => 
 test('the empty form offers Ollama’s usual address and the default context size', () => {
   assert.equal(EMPTY_BACKEND.address, 'http://localhost:11434')
   assert.equal(EMPTY_BACKEND.contextSize, '16384')
+})
+
+test('a form has changes while any field differs from what it opened with', () => {
+  assert.equal(isBackendChanged({ ...EMPTY_BACKEND }, EMPTY_BACKEND), false)
+  for (const key of ['name', 'address', 'model', 'contextSize'] as const) {
+    assert.equal(isBackendChanged({ ...EMPTY_BACKEND, [key]: 'x' }, EMPTY_BACKEND), true, key)
+  }
 })

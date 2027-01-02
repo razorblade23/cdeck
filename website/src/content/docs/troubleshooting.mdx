@@ -81,13 +81,20 @@ A Card in [Intake](/cdeck/intake/#take-on-the-next-one) says this when your **Ta
 
 ## Starting a Run
 
+### Run is missing from a Card
+
+If the Card says "This Task is on the human Track, which runs no Workflow.", it has neither **Run** nor **Run another Workflow…**. It says so for every Track whose Workflow is `human`, whatever the Track is called.
+
+A new Project sends every assessed Task to such a Track. [Choose a Workflow for `default`](/cdeck/workflows/tracks/#set-them-up). If the Task's Kind is `human`, change its Assessment.
+
+A Card in Done, or with an unfinished Run, has no **Run** either.
+
 ### Run is greyed out on a Card
 
 Point at the button to read the reason.
 
 | It says | Do this |
 | --- | --- |
-| This Task is on the human Track, which runs no Workflow. | A new Project sends every assessed Task there. [Choose a Workflow for `default`](/cdeck/workflows/tracks/#set-them-up). If the Task's Kind is `human`, change its Assessment. |
 | Triage has no Workflow picked in this Project's settings. | The Task has no Assessment yet. Pick a Triage Workflow under **Edit project**, **Tracks**, or [assess the Task yourself](/cdeck/workflows/triage/#read-it-or-change-it-by-hand). |
 | … does not name Pantry. | The Workflow exists, but isn't for this Project. Add the Project to `projects` in the file. |
 | … Parallel Sessions are off. | Turn on [Parallel Sessions](/cdeck/sessions/parallel/#turn-it-on). |

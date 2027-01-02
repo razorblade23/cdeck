@@ -13,7 +13,7 @@ def project_of(client: TestClient, project_id: int) -> dict:
     return found
 
 
-def rule(name: str, workflow: str, **parts: list[str] | None) -> dict:
+def rule(name: str, workflow: str, **parts: list[str] | str | None) -> dict:
     return {
         "name": name,
         "workflow": workflow,
@@ -22,6 +22,7 @@ def rule(name: str, workflow: str, **parts: list[str] | None) -> dict:
         "areas": None,
         "start_when_taken_on": False,
         "merge_without_you": False,
+        "priority": None if name == "human" else "normal",
     } | parts
 
 

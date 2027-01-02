@@ -104,6 +104,7 @@ class ProjectDraftSummaryRead(BaseModel):
     starts_off: list[str]
     merges_on: list[str]
     merges_off: list[str]
+    priorities_changed: list[str]  # the names of the Tracks whose Priority a save would change
 
 
 def _read(db: SessionDep, draft: ProjectDraft) -> ProjectDraftRead:

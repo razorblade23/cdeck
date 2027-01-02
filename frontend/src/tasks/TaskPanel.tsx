@@ -41,6 +41,7 @@ import { DeleteParentDialog } from './DeleteParentDialog'
 import { BlockersSection } from './BlockersSection'
 import { ClaimSection } from './ClaimSection'
 import { LabelsSection } from './LabelsSection'
+import { PrioritySection } from './PrioritySection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
 import { changedText, saveThenUpload, type TaskText } from './panelParts'
@@ -151,7 +152,7 @@ const TWO_COLUMNS: Part[] = [
 /**
  * All there is to one Task. The path to the Task and Close, its title and its state markers, on a
  * tint of the Project's colour, and Start or Resume with Move. Then its body, shortened, and
- * its Child Tasks; its parent, blockers, Labels and Worktree as rows that fold; its Handoff note and
+ * its Child Tasks; its Priority, parent, blockers, Labels and Worktree as rows that fold; its Handoff note and
  * the timeline of its Notes and its Issue's Comments; and Delete at the end.
  *
  * A Local Task's title and body are edited in one form, opened with Edit. A Linked Task's come from
@@ -353,6 +354,8 @@ export function TaskPanel({
     children: <ChildTasksSection task={task} onOpen={onOpenTask} inIntake={take.inIntake} />,
     rows: (
       <div className="fold-rows">
+        {/* Keyed, so that one Task's fold and refusal don't show on the next. */}
+        <PrioritySection key={task.id} task={task} />
         <ParentTaskRow task={task} />
         <BlockersSection task={task} onOpen={onOpenTask} />
         <LabelsSection task={task} />

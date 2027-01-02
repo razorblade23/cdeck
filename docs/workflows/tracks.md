@@ -66,7 +66,7 @@ against the Kinds and Areas the Project will have, and so is a Workflow picked i
 In **Edit project**, the **Areas** section lists them in order, each a name and a description, with
 **Add an Area**, Move up, Move down and Remove. It is saved whole with the form. A refusal about
 one Area (a bad or taken name, a missing or long description) shows under that Area, scrolled into
-view; one about the whole list, such as an Area in use, shows under the form's Save.
+view; one about the whole list, such as an Area in use, shows in the save bar.
 
 ## The Project's Tracks
 
@@ -89,8 +89,9 @@ Two Tracks are always there and can't be removed, moved or given another conditi
 1. `human`, first: **Kind is `human` → `human`**, so that work only you can do never goes to an
    Agent;
 2. `default`, last, the **catch-all**: no condition, and the Workflow you pick. A new Project's is
-   `human`, so a combination you didn't foresee never runs on a Workflow nobody meant for it. Only
-   its Workflow can change.
+   `human`, so a combination you didn't foresee never runs on a Workflow nobody meant for it. Its
+   name and conditions can't change; its Workflow, [Priority](#priority) and Start when taken on
+   can.
 
 Between them you add your own, each with a name (the rules of a Kind's name, once in the Project,
 and not `human` or `default`). For example, in this order:
@@ -112,6 +113,30 @@ Card, `▷ Run`, a Run ending). Reordering the rules moves every waiting Task at
 Unfinished Run, which keeps the Workflow it began with: a Run records, as it begins, the Track it
 ran under, the place of the matching rule and the Assessment then.
 
+### Priority
+
+Each Track but `human` has a **Priority**
+([ADR-0087](../adr/0087-a-tasks-priority-comes-from-its-track-and-orders-the-queue.md)): `urgent`,
+`high`, `normal` or `low`. `normal` is the default, and what a Track saved without one has. It is
+no condition: it changes neither what the Track matches nor which rules can never match.
+
+A Task has its Track's Priority, and an untriaged Task is `normal`, unless you set one on
+[the Task itself](../board.md#priority), which wins. A
+[Child Run](using.md#child-runs) has its Parent Run's Priority instead, which is that of the Parent
+Run's Task, whatever the Child Task's own Track says, so a Breakdown moves together; only a
+Priority set on the Child Task wins over it. A Run you
+begin on a Child Task yourself is no Child Run. Where the Parent Run or its Task can't be read any
+more, the Child Task's own Track decides. The
+[Queue](using.md#queued-runs) is ordered by it: a free place goes to the highest Priority that can
+use it, and to the oldest Run within one. It is worked out when the Queue is read and not kept on
+the Run, so a changed Track, Assessment or rule list moves Runs that are already Queued.
+
+The Project API reads it as `priority` on each of `tracks`, null for `human` alone, and saves it
+with the list. A level that doesn't exist is refused (`track_priority_unknown`) at that Track's
+place, and any level on `human` is refused as a change of the first rule (`tracks_first_rule`).
+`normal` is not stored, so a Project that sets no Priority keeps its `lists_version` and its Draft
+doesn't go stale.
+
 The Project API reads the list as `tracks` and saves it whole with `PATCH /api/projects/{id}`
 (`tracks`), after a check that refuses a list that can't be a Project's Tracks, with the reason:
 the fixed first rule (`tracks_first_rule`), the catch-all last and conditionless
@@ -130,16 +155,24 @@ it may be gone from the list, and neither does a missing built-in Kind.
 
 In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
 The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
-Remove, the first has no fields, and the catch-all has only its Workflow, Start when taken on and May merge without you. Each of your own rules
-has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything), a Workflow pick
-(none, `human` or a Workflow that names the Project), [Start when taken on](#start-when-taken-on), [May merge without you](#may-merge-without-you), and Move up, Move down and Remove;
+Remove, the first has no fields, and the catch-all has only its Workflow, [Priority](#priority),
+Start when taken on and May merge without you. Each of your own rules has a name, ticks for Kinds, Efforts and Areas
+(nothing ticked matches anything), a Workflow pick (none, `human` or a Workflow that names the
+Project), a Priority pick, [Start when taken on](#start-when-taken-on), [May merge without you](#may-merge-without-you),
+and Move up, Move down and Remove;
 **Add a Track** adds one just above the catch-all. The Kinds and Areas offered are those in the form
 as it is now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
-out itself. A save that leaves such a rule keeps Edit project open, so the warning shows at once,
-with "Saved, but some Tracks can never match." beside Save; any other save closes the page. A
+out itself. The page stays open after a save, so the warning shows at once, and the save bar then
+also says "Saved, but some Tracks can never match." until the next save. A
 refusal about one rule shows under that rule, scrolled into view (the form finds the rule by the
-place in the body, so it is still found if the rule was moved since); any other shows under Save.
+place in the body, so it is still found if the rule was moved since); any other shows in the save
+bar, above **Save**.
+
+The save bar stays at the foot of the window. It says **Unsaved changes** while the form holds any,
+and **Saved** after a save. A save sends only what you changed since the form was opened or last
+saved, so it never puts an old value back over one changed elsewhere meanwhile. An opened
+[Draft](#drafts-of-the-lists) whose lists are the saved ones can be saved too, which discards it.
 
 Where each Task goes is on the Task: `GET /api/tasks/{id}` gives the Assessment (`kind`, `effort`,
 `areas`, `assessment_source`, `assessment_run_id`, `assessment_reason`), the `track` the rules give
@@ -233,8 +266,9 @@ is refused:
 - with `draft_reason_empty` for an empty reason, and `project_archived` for an archived Project.
 
 A Draft's `tracks` replace the whole list, so a Track it lists without `start_when_taken_on` has it
-off, also where the Project has it on, and the same goes for `merge_without_you`. A Draft that leaves
-`tracks` out keeps each switch and box.
+off, also where the Project has it on, and the same goes for `merge_without_you`. In the same way a
+Track it lists without a [`priority`](#priority) is Normal. A Draft that leaves `tracks` out keeps each
+switch, box and Priority.
 
 Two things a save refuses don't refuse a Draft: a picked Workflow that is missing, invalid or
 doesn't name the Project, and a dropped Kind or Area that is in use. They show in its summary as
@@ -252,6 +286,9 @@ Project as it is now:
   Task is waiting when it is assessed, not in Done and has no Unfinished Run.
 - `starts_on` and `starts_off`: the names of the Draft's Tracks whose [Start when taken
   on](#start-when-taken-on) a save would turn on, a new Track included, or off.
+- `priorities_changed`: the names of the Draft's Tracks whose [Priority](#priority) a save would
+  change, a new Track that isn't Normal included. The panel of Edit project writes each with the
+  level before and after.
 - `stale`: one of the three lists has changed since the `version` it was written against. Another
   setting of the Project doesn't count.
 
@@ -366,7 +403,9 @@ ending Run and the follow-on Run to each other. A follow-on Run holds the Issue 
 before it, plus the Notes that Run wrote, and no other Note added since: not yours, a Session's or
 an outside Agent's. Over a chain the Notes add up (ADR-0059), except that a Note which one of the
 chain's own Notes has [superseded](../comments.md#categories-and-superseded-notes) is left out, also
-where the Run before it held it (ADR-0084). It records its Track, the Assessment,
+where the Run before it held it (ADR-0084). A Note that the Run wrote, and that a Retry or an Accept
+then made it hold, is held once, with the text held then, also where you have edited it or added a
+file to it since. It records its Track, the Assessment,
 what set it (`triage` for a Task that was untriaged) and which Run's Approval it carries over. If
 the Task became Blocked during the Run before it, the follow-on Run waits in the Queue for the
 blockers, as a Dispatch does (see [Queued Runs](using.md#queued-runs)). If the Track's Workflow is
@@ -405,8 +444,9 @@ step's target.
 
 `▷ Run` on the Card begins the Workflow of the Task's Track, or the Project's Triage Workflow when
 the Task is untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by
-hand. A Trigger works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins
-triage, and its Approval carries over to the Track's Workflow.
+hand. The Card shows neither where the Track's Workflow is `human`: change the Assessment or the
+Project's Tracks to run one there. A Trigger works as before: a Trigger on the Triage Workflow,
+such as `needs-triage`, begins triage, and its Approval carries over to the Track's Workflow.
 
 `▷ Run` opens the same sheet as a Dispatch by hand, with the **Model** picker, Default first. The
 chosen model is used by the Agent steps of its Agent in that Run, and carries over to the follow-on

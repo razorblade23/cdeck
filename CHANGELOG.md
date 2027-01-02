@@ -4,6 +4,19 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Hide Workflow Start and Selection buttons when the track is `human` or `session` ([#753](https://github.com/razorblade23/cdeck/pull/753))
+- Make Settings and Edit Project selections unified ([#752](https://github.com/razorblade23/cdeck/pull/752))
+- Merging from cdeck does not wait for CI to complete ([#751](https://github.com/razorblade23/cdeck/pull/751))
+- Priorities: choose which Runs go first in the Queue ([#750](https://github.com/razorblade23/cdeck/pull/750))
+- Polish "Live Sessions" drawer (opened with Sessions button in header) ([#749](https://github.com/razorblade23/cdeck/pull/749))
+- Public docs need an update ([#748](https://github.com/razorblade23/cdeck/pull/748))
+- A Follow-on Run may be given the same Note twice after a Retry or an Accept ([#747](https://github.com/razorblade23/cdeck/pull/747))
+- Browser tests that catch breakage in cdeck's pages and daily flows ([#746](https://github.com/razorblade23/cdeck/pull/746))
+- A Tab stop on an ended Terminal shows no focus ([#745](https://github.com/razorblade23/cdeck/pull/745))
+- Completed tasks do not show up on the board, but are completed as runs in desk. ([#744](https://github.com/razorblade23/cdeck/pull/744))
+
+## 0.2.4 - 2027-01-02
+
 - Saving a Task or a Note takes a tenth of a second instead of 3 to 5 ([#743](https://github.com/razorblade23/cdeck/pull/743))
 - Intake "Take On" button is slow ([#742](https://github.com/razorblade23/cdeck/pull/742))
 - Let an Agent step make the public docs' pictures, and humanize the public docs ([#741](https://github.com/razorblade23/cdeck/pull/741))

@@ -3,6 +3,8 @@
 install:
 	cd backend && uv sync
 	cd frontend && npm ci
+	# The browser of the browser tests (docs/testing.md#browser-tests).
+	cd frontend && npx playwright install chromium
 
 # Run these two in separate terminals during development.
 dev-backend:
@@ -28,6 +30,7 @@ test:
 test-full:
 	cd backend && uv run pytest --full
 	cd frontend && npm test
+	cd frontend && npm run test:browser
 
 build:
 	cd frontend && npm run build

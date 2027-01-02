@@ -42,6 +42,63 @@ Each app a test makes is freed with it (`tests/test_apps_do_not_leak.py`). The `
 
 The code for all this is `backend/tests/heavy_tests.py`.
 
+## Browser tests
+
+They drive cdeck in Chromium, at a phone's and a desktop's width, with [Playwright](https://playwright.dev/). They are in `frontend/browser/`. Run them from `frontend/`:
+
+```sh
+npm run test:browser                               # all of them, at both widths
+npm run test:browser -- gate                       # the files whose name holds "gate"
+npm run test:browser -- gate --project=phone       # the same, at the phone's width alone
+```
+
+The command builds the frontend first. It needs `uv sync` in `backend/`, `npm ci` in `frontend/`, tmux, and Chromium, which `npx playwright install chromium` installs (`make install` does all but tmux). `make test-full` runs them after the other tests, and [CI](#ci) in a job of its own.
+
+Each test gets a cdeck of its own, which [`scripts/preview.sh`](agents/parallel-work.md#the-users-own-cdeck) starts with its sample data and stand-ins and deletes after it. So a test never touches your own cdeck or what another test did, at the other width either, and runs in several worktrees don't meet. Nothing retries a test.
+
+A failed test leaves a screenshot of the page, a trace (`npx playwright show-trace FILE`) and that cdeck's log in `frontend/test-results/`, which the next run empties. CI uploads the folder.
+
+### Adding a test
+
+Add a file `NAME.spec.ts` to `frontend/browser/`. Take `test` and `expect` from `./fixtures.ts`: `page.goto('/board')` then opens a page of the test's own cdeck. Find things as a user does, by role, label and text.
+
+The fixture `cdeck` has the address (`cdeck.url`) and `cdeck.sh(COMMANDS)`, which runs commands in `preview.sh`'s shell and returns what they print. The head of that script lists the sample data, its variables and the functions that add states:
+
+```ts
+await cdeck.sh('live_session')
+await page.goto(`/tasks/${await cdeck.sh('echo "$LIVE"')}/terminal`)
+await cdeck.sh('reply "Done."')
+```
+
+No address opens a Task on the Board: `./board.ts` gets to one as a user does, at both widths.
+
+A state that no sample has belongs in `preview.sh`, as a variable or a function, not in a test's own seeding.
+
+### Page rules
+
+`pageRules.spec.ts` checks the rules of [UI patterns](ui-patterns.md) that every main page and drawer must keep:
+
+| Rule | A fault is |
+| --- | --- |
+| `focus` | The keyboard focus on the page's body after a press that opens, closes or changes something. |
+| `tab` | A control Tab or Shift+Tab never reaches, one that keeps the key, one reached while a layer hides it, or a panel, form or popover that the key doesn't get out of. A dialog may keep Tab inside, and so may the Task panel at the phone's width, where it fills the window. A live Terminal that takes your typing keeps Tab by design. |
+| `size` | At the phone's width, a button, link or fold under 44px tall. A link within a sentence, and what [UI patterns](ui-patterns.md#known-gaps) calls lower on purpose, are not. |
+
+The pages and drawers are listed in `pages.ts`: a new one is added there, with how to open and close it by the keyboard, the sample content it must show before it is checked, and, if it has a `scope`, whether it is `modal`, that is, a dialog that may keep Tab inside. A `scope` that matches nothing or holds no control fails the test.
+
+The faults that exist now are listed in `knownFailures.ts`, each with its page, rule, controls and the Task that is to fix it. A `size` entry also says how many small controls have each name. Only a fault that isn't listed fails the tests, and so does a listed one that is gone, one small control more or fewer, or an entry whose page isn't checked: the Task that fixes a fault takes it off the list. A new entry needs an open Task. The message names the page, the rule and the control as the list does, so it can be copied from there. `rules.spec.ts` shows that each rule fails on a page that breaks it.
+
+The list can hide some new faults:
+
+- A `tab` entry that names a layer ("reaches controls behind …") covers every control behind that layer, new ones too.
+- The walk stops at the first control that doesn't let Tab out, so what comes after it isn't checked until that fault is fixed.
+- A `size` count says how many controls of a name are small, not which: one that is fixed and another that appears under the same name cancel out.
+- A `focus` fault is reported once the focus has stayed on the body for 3 seconds. One dropped more than a moment after the focus had settled is not seen.
+
+### In an Agent's Sandbox
+
+Chromium can't use its own sandbox there; Playwright already starts it with `--no-sandbox`. It needs Unix sockets, and read access to `~/.cache/ms-playwright`: in a Workflow, give the step a Grant with `unix_sockets: true` and `read: [~/.cache/ms-playwright]`. The step can't download Chromium, so install it on the machine beforehand. `npm run test:browser` finds it there although a step has a [cache of its own](workflows/spec.md).
+
 ## Testing a step directly
 
 The code of a step reaches `Runs` through the `RunContext` Protocol ([ADR-0054](adr/0054-step-code-reaches-runs-through-a-runcontext-protocol.md)).
@@ -73,7 +130,7 @@ ty is locked to an exact version, so that a release can't break CI by itself; ra
 
 ## CI
 
-GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint, format and [type check](#type-check), the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. None of them runs for a push to `main`, or for a Pull request that changes only Markdown files, `docs/images/` or `website/`, and a newer push ends the run of the one before. `make lint` runs the same lint, format and type checks locally (the backend's, then the frontend's lint).
+GitHub Actions checks each Pull request with four jobs side by side: `checks` (the backend's lint, format and [type check](#type-check), the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)`, `backend-tests (heavy)` and `browser-tests` (the [browser tests](#browser-tests)). The two `backend-tests` together run what `uv run pytest --full` does. None of them runs for a push to `main`, or for a Pull request that changes only Markdown files, `docs/images/` or `website/`, and a newer push ends the run of the one before. `make lint` runs the same lint, format and type checks locally (the backend's, then the frontend's lint).
 
 The full suite is still run locally before a Pull request.
 
@@ -101,7 +158,7 @@ The pictures are never remade there.
 | MCP servers in a Sandbox (`tests/test_mcp_server_sandbox.py`) | The same: all are skipped. |
 | `test_the_real_srt_sandbox_refuses_what_is_not_granted` in `tests/test_verify_steps.py`, a Verify step in a real Sandbox | No `srt`: skipped. |
 | The real Claude Code, Codex, Ollama and GitHub, outside the tests above | The tests use stand-ins and fakes, on a runner and locally alike. |
-| The frontend's components (`.tsx`) at work | Tests render only these: the Run page and its **Merge** button (`frontend/src/workflows/runPageMergeButton.test.ts`), the Merge dialog (`frontend/src/tasks/mergeDrawer.test.ts`), the Notes of a Task's timeline (`frontend/src/tasks/TimelineNotes.test.ts`), the Terminal's screen (`frontend/src/terminal/endedTerminalTab.test.ts`), quick capture (`frontend/src/ideas/QuickCapture.test.ts`) and Continue fresh in the bars and in the Task panel (`frontend/src/tasks/continueFreshBarRefusal.test.ts`, and `frontend/src/tasks/ContinueFreshFocus.test.ts` for the panel alone), on a stand-in for the browser, and the Markdown component, to static HTML (`frontend/src/markdown/taskReference.test.ts`). The others get only the lint, the type check and the build. |
+| Most of the frontend's components (`.tsx`) at work | The [browser tests](#browser-tests) drive the flows they have. Other tests render only these: the Run page and its **Merge** button (`frontend/src/workflows/runPageMergeButton.test.ts`), the Merge dialog (`frontend/src/tasks/mergeDrawer.test.ts`), the Notes of a Task's timeline (`frontend/src/tasks/TimelineNotes.test.ts`), the Terminal's screen (`frontend/src/terminal/endedTerminalTab.test.ts`), quick capture (`frontend/src/ideas/QuickCapture.test.ts`) and Continue fresh in the bars and in the Task panel (`frontend/src/tasks/continueFreshBarRefusal.test.ts`, and `frontend/src/tasks/ContinueFreshFocus.test.ts` for the panel alone), on a stand-in for the browser, and, to static HTML, what a Parent Task's Card and Child Tasks heading say of their progress (`frontend/src/tasks/childTasksProgress.test.ts`) and the Markdown component (`frontend/src/markdown/taskReference.test.ts`). All else gets only the lint, the type check and the build. |
 | Anything at all, in a Pull request that changes only Markdown files or `docs/images/` | CI doesn't run for it (one that changes `website/` or `README.md` gets the [check of the public docs](#the-public-docs)), though tests read some Markdown files, such as `backend/src/cdeck/cli/guide.md` and `docs/workflows/spec.md`. |
 
 Real Sandbox tests are kept out of GitHub by decision: CI gets no Sandbox setup (no `srt`, `bwrap` or AppArmor installation) and no credentials. Only the full suite run locally runs them, on a machine that has what they need; the skip reasons at the end of the run say what didn't.

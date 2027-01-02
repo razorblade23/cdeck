@@ -8,7 +8,9 @@ The [memory limit of each step](sessions.md#memory-per-step) is optional: withou
 
 Remaking the pictures of the public docs, which only a change to them calls for, needs a [few more programs](website.md#pictures-and-videos), among them ffmpeg and Chromium.
 
-The [setup wizard](../scripts/setup-wizard.sh) installs all the others and checks each; it can be run again at any time.
+Working on cdeck itself also takes Playwright's Chromium, which the [browser tests](testing.md#browser-tests) drive. `make install` downloads it into `~/.cache/ms-playwright`, as does `npx playwright install chromium` in `frontend/`. Its version follows that of `@playwright/test` in `frontend/package-lock.json`, so install again after that changes. If it doesn't start for want of system libraries, `npx playwright install --with-deps chromium` installs those too, with `sudo`.
+
+The [setup wizard](../scripts/setup-wizard.sh) installs what cdeck needs to run and checks it, and can be run again at any time. It gets Playwright's Chromium only as part of the `make install` it runs, and neither checks it nor installs the programs for the pictures.
 
 ### Checking the Sandbox
 
@@ -128,7 +130,9 @@ Unlike the settings above, Backends are set in cdeck's Settings page (Backends),
 | Model | none | The model the server runs, such as `gemma4:e4b`. |
 | Context size | `16384` | The tokens of context the model is given. |
 
-Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit). The cap counts only Attempts on local Backends; the Claude Agent step limit, Read-only step limit and ceiling (`CDECK_AGENT_STEP_LIMIT`, `CDECK_READ_ONLY_STEP_LIMIT`, `CDECK_AGENT_STEP_CEILING`) are separate. Attempts on a Backend don't wait for the Plan limits.
+A Backend's form says **Unsaved changes** beside its buttons once you have changed a field, and leaving Settings then asks first; its **Cancel** doesn't. Once it is saved the form closes, and **Saved** stands beside the Backend's name in the list, as beside [every other change](sessions.md#settings) on the page.
+
+Renaming or removing a Backend makes the Workflow files that name it invalid. The page also holds the cap on local Attempts at once (default `1`, as this machine's CPU is the limit), a whole number from 1 that is saved as you leave its field or press Enter. The cap counts only Attempts on local Backends; the Claude Agent step limit, Read-only step limit and ceiling (`CDECK_AGENT_STEP_LIMIT`, `CDECK_READ_ONLY_STEP_LIMIT`, `CDECK_AGENT_STEP_CEILING`) are separate. Attempts on a Backend don't wait for the Plan limits.
 
 **Activity lines** is a setting of the same section: Off, or the name of one of these Backends (Off by default, and Off again if that Backend is removed). Set to a Backend, cdeck asks it, directly and never on Claude, for a one-line summary of what each running Agent step is doing, shown on the [Run page and the Desk](workflows/using.md#activity-lines). It uses that Backend's model and context size, so what the Agent says and does goes to that Backend. A round counts against the local cap above while it runs, and starts only when a place is free and no Model step on a local Backend is Queued, so it never makes one wait for long.
 

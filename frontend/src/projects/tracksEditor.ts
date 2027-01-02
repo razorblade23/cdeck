@@ -1,4 +1,5 @@
 import type { Project } from './api'
+import { DEFAULT_PRIORITY, type Priority } from '../tasks/priority.ts'
 import { freeName, moveItem, nextKey } from './orderedList.ts'
 
 export type TrackBody = Project['tracks'][number]
@@ -23,6 +24,8 @@ export type RuleDraft = {
   workflow: string
   startWhenTakenOn: boolean
   mergeWithoutYou: boolean
+  /** The fixed first rule has none: its Normal here is never shown or sent. */
+  priority: Priority
 }
 
 /** What a place of the list is: the fixed first rule, the catch-all last, or one of your own. */
@@ -44,13 +47,14 @@ export const draftsFromTracks = (tracks: TrackBody[]): RuleDraft[] =>
     workflow: rule.workflow,
     startWhenTakenOn: rule.start_when_taken_on,
     mergeWithoutYou: rule.merge_without_you,
+    priority: rule.priority ?? DEFAULT_PRIORITY,
   }))
 
 const orNull = (values: string[]): string[] | null => (values.length === 0 ? null : values)
 
 /** The list as the Project API takes it: a part with nothing in it is left out, not empty. */
 export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
-  drafts.map((rule) => ({
+  drafts.map((rule, place) => ({
     name: rule.name.trim(),
     workflow: rule.workflow,
     kinds: orNull(rule.kinds),
@@ -59,6 +63,7 @@ export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
     // A `human` Workflow runs nothing. The form keeps the ticks in case you pick another again.
     start_when_taken_on: rule.workflow !== 'human' && rule.startWhenTakenOn,
     merge_without_you: rule.workflow !== 'human' && rule.mergeWithoutYou,
+    priority: place === 0 ? null : rule.priority,
   }))
 
 /**
@@ -80,7 +85,7 @@ export function mergeNote(
 }
 
 /** A saved rule in the same shape {@link tracksBody} gives, so the two can be compared. */
-const normalised = (rule: TrackBody): TrackBody => ({
+const normalised = (rule: TrackBody, place: number): TrackBody => ({
   name: rule.name,
   workflow: rule.workflow,
   kinds: rule.kinds ?? null,
@@ -88,6 +93,7 @@ const normalised = (rule: TrackBody): TrackBody => ({
   areas: rule.areas ?? null,
   start_when_taken_on: rule.start_when_taken_on,
   merge_without_you: rule.merge_without_you,
+  priority: place === 0 ? null : (rule.priority ?? DEFAULT_PRIORITY),
 })
 
 /** Whether the list is not what the Project has saved. Only a changed list is sent. */
@@ -124,6 +130,7 @@ export function addRule(drafts: RuleDraft[]): RuleDraft[] {
     workflow: '',
     startWhenTakenOn: false,
     mergeWithoutYou: false,
+    priority: DEFAULT_PRIORITY,
   }
   return [...drafts.slice(0, -1), added, ...drafts.slice(-1)]
 }
@@ -135,8 +142,8 @@ export function removeRule(drafts: RuleDraft[], key: number): RuleDraft[] {
 }
 
 /**
- * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow, in
- * whether it starts when taken on and in whether it may merge without you.
+ * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow, its
+ * Priority, whether it starts when taken on and whether it may merge without you.
  */
 export function editRule(
   drafts: RuleDraft[],
@@ -152,6 +159,7 @@ export function editRule(
           workflow: change.workflow,
           startWhenTakenOn: change.startWhenTakenOn,
           mergeWithoutYou: change.mergeWithoutYou,
+          priority: change.priority,
         }
       : change
   const next = Object.fromEntries(Object.entries(allowed).filter(([, v]) => v !== undefined))
@@ -205,12 +213,4 @@ export function neverMatchLines(
       },
     ]
   })
-}
-
-/**
- * What Edit project does once a save has succeeded: close, or stay open so the warnings of the
- * saved Tracks show at once, when the order was just made wrong.
- */
-export function afterSave(saved: { tracks_never_match: unknown[] }): 'close' | 'stay' {
-  return saved.tracks_never_match.length > 0 ? 'stay' : 'close'
 }

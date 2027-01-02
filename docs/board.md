@@ -129,16 +129,31 @@ If a file doesn't arrive the others still do, and the form stays open with the T
 
 ## Card controls
 
-A Card keeps to its title and one row of controls under it, the controls shown as icons that name themselves in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:
+A Card keeps to its title, [its own Priority](#priority) where one is set, and one row of controls under it, the controls shown as icons that name themselves in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:
 
 - the [Session state](sessions.md#session-state), then **Open terminal** and **Stop**, while a Session is live; in the [phone layout](phone.md#phone-layout) the state is a line of its own above the icons, so that they keep to one row;
 - otherwise, while the Task has an unfinished Run and isn't in Done, the [Run's line](workflows/using.md#on-the-card), in words, in the place of **Start**, **Resume**, **Start fresh** and the pickers. Only the Card leaves those out: the Task panel, the Focus view and the Terminal page offer them as before;
 - otherwise **Start**, or **Resume** and **Start fresh**, with a chevron that shows the Agent and model pickers under the row, marked with a dot while a choice other than the default stands;
-- **▷ Run** and **Run another Workflow…** ([Workflows](workflows/using.md));
+- **▷ Run** and **Run another Workflow…** ([Workflows](workflows/using.md)), unless the Workflow of the Task's Track is `human`;
 - the Track the Project's rules give the Task's Assessment, as a chip (`untriaged` without an Assessment) that opens the **Assessment** form: Kind and Effort as selects, the Project's Areas as tick pills, an optional reason, **Save Assessment**, **Clear Assessment** (which makes the Task untriaged) and **Cancel**. The Track can't be set, and the form can't be opened while the Task has an unfinished Run: the chip is disabled and its tooltip says why. The chip is amber while the Assessment waits for your Dispatch, and its tooltip says what the Assessment is and where it came from. A refusal shows under the form, with its reason. Under the row the Card says the Assessment in a line, "technical · small · ui → rule 3, small" (Kind · Effort · Areas, then the place and name of the rule that matched), and, where `▷ Run` can begin nothing, why (a `human` Track, a Track with no Workflow, or a Workflow that is invalid or doesn't name the Project);
 - **Pull request**, and in the [phone layout](phone.md#move) **Move**. The Task panel has **Move** at every width.
 
 What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
+
+## Priority
+
+A Task has a [Priority](workflows/tracks.md#priority), which decides where its Queued Run stands in the [Queue](workflows/using.md#queued-runs). You can set one on a single Task, `urgent`, `high`, `normal` or `low`, in the Task panel or with `PUT /api/tasks/{id}/priority` (`{"priority": "high"}`), and take it off again there or with `null`. It wins over the Track's and, on a Child Task, over its Parent Run's. It can be set whatever the Task's Runs are doing, and a Queued Run moves at once. It changes neither the [Assessment](workflows/tracks.md) nor the Track, and is no part of the text approved at Dispatch. An unknown level is refused, and an Agent may not set or take off a Priority (`agent_forbidden`).
+
+A Task is read with `priority`, `own_priority` (the one set on it, or null) and `priority_source`, where the Priority comes from:
+
+- `task`: it is set on the Task;
+- `parent`: the Task's unfinished Run is a [Child Run](workflows/using.md#child-runs), and this is its Parent Run's; `priority_parent_number` is the Parent Task's number;
+- `track`: it is the Priority of the Task's Track, named in `track`;
+- `default`: `normal`, as the Task is untriaged.
+
+In the [Task panel](#the-task-panel), **Priority** is a row that folds, and says the level with its source: "Urgent, set by you", "High, from Track bug", "Low, from the Parent Run of T-40" or "Normal, as the Task is untriaged". A long one wraps. Unfolded, it names the Task's Track where the source doesn't, and has one button each for `Urgent`, `High`, `Normal` and `Low`, before them the way back to no Priority of its own: **From Track bug**, **From the Parent Run** or **None of its own** (for an untriaged Task, or a Child Task with a Priority of its own and an unfinished Run, which may go back to either). The pressed one is what is set on the Task. A press saves at once, also while the Task has an unfinished Run. A refusal shows under the row as text.
+
+A Card says a level only where the Task has its own, as "High priority", under its title, and also where that is Normal. A Priority never changes the order of the Cards.
 
 ## The Task panel
 
@@ -150,7 +165,7 @@ The panel reads top to bottom, in one column up to 1199 px:
 4. **Start** or **Resume** as the one large button, or for a live Session its state, **Open terminal** and **Stop**. **Move** stands beside them and changes the Task's Column, as in the [phone layout](phone.md#move). The Agent and model pickers are on the line below. A live Session also has [**Continue fresh**](sessions.md#continue-fresh) under its controls, with its Context use after it, as **Ctx 42%** (a Codex Session has the figure alone).
 5. **The body**, shortened (see below).
 6. **Child Tasks**, with **Run children** (see [Child Tasks in the panel](#child-tasks-in-the-panel)).
-7. **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) (with **Merge**, see [Merging a Task](worktrees.md#merging-a-task)) show under the row, folded or not.
+7. [**Priority**](#priority), **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the Priority and its source, the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) (with **Merge**, see [Merging a Task](worktrees.md#merging-a-task)) show under the row, folded or not.
 8. Its **Handoff note**, then the timeline of Notes and Comments. Both are always open. A Superseded Note is folded to one line there, and Notes of two or more Categories can be [filtered](comments.md#in-the-timeline).
 9. On a Local Task of a Project with a GitHub repo, **Publish as Issue** and **Link to issue**.
 10. **Delete**, at the very end.
@@ -182,7 +197,7 @@ Why a drag on the Board was refused stays with the Board, for when you are back.
 
 ### State markers
 
-The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label; in the panel only, as a Card has the lock alone, see below), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
+The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label; in the panel only, as a Card has the lock alone, see below), **Claimed** when a Session has [Claimed](task-command.md#claims) it, [how far its Child Tasks are](#how-far-the-child-tasks-are), as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
 
 A Blocked Task's Card has the lock alone, without the word, in a small square at the right end of its first line, so that it takes no row of its own. Hover it, click or tap it, or move the keyboard's focus to it, and it names the blockers that are not in Done by their numbers, such as `Blocked by T-627, T-631`. Pressing it doesn't open the Task, and no drag starts from it.
 
@@ -204,15 +219,23 @@ A Child Task that is neither in Now nor in Done is **Open**, a name for what is 
 
 ### Child Tasks in the panel
 
-The heading **Child Tasks** has a bar and says how many are in Done, such as `3/8 done`; only the Task's own Child Tasks are counted, not theirs. It folds the list, which is open at first unless all are done.
+The heading **Child Tasks** says [how far they are](#how-far-the-child-tasks-are). It folds the list, which is open at first unless all are done.
 
-Each Child Task is one button, which opens it in the panel: an icon for where it is, its number, its title and, at the end, its place (**Now** or **Open**) or the state of its latest Run. While that Run is **Queued**, **Running**, **At a Join**, **At a Gate**, **Failed** or Asking (**Has questions**), the state stands there in its colour in place of **Now** or **Open**; the icon and the title's weight still tell one in Now. A Completed or Cancelled Run, or none, leaves the place, and a Child Task in Done always reads **Done**. A Blocked one has a lock before that text, named Blocked, so a row is one line high unless its title wraps. The unfinished ones come first, and **Show 3 done** under them shows those in Done. If all are done, opening the list shows them at once.
+Each Child Task is one button, which opens it in the panel: an icon for where it is, its number, its title and, at the end, its place (**Now** or **Open**) or the state of its latest Run. While that Run is **Queued**, **Running**, **At a Join**, **At a Gate**, **Failed** or Asking (**Has questions**), or once it is **Completed** while the Child Task is Open, the state stands there in its colour in place of **Now** or **Open**; the icon and the title's weight still tell one in Now. A Completed Run doesn't move the Child Task to Done, which for its work waits for the merge, so the row reads **Completed** until then. A Cancelled Run, or none, leaves the place, as a Completed one does for a Child Task in Now. A Child Task in Done always reads **Done**. A Blocked one has a lock before that text, named Blocked, so a row is one line high unless its title wraps. The unfinished ones come first, and **Show 3 done** under them shows those in Done. If all are done, opening the list shows them at once.
 
 **Add a Child Task** is a field at the end of the list. A Task with no Child Tasks has only a button of that name, which turns into the field. What the Task says of itself, such as that all its Child Tasks are done, and [**Run children**](workflows/run-children.md) show with the list folded too.
 
+### How far the Child Tasks are
+
+A Parent Task's Card and its **Child Tasks** heading say the same. Only the Task's own Child Tasks are counted, not theirs, and an open one is one that is neither in Done nor in Intake.
+
+- **How many are in Done**, with a small bar, such as `3/8 done`.
+- **How many open ones have a Completed Run**, after it: `0/12 done · 3 completed`, by each one's latest Run, whichever Workflow it was of. They don't count as done until they are in Done, which for a Run's work is once it is merged. Nothing is added at zero.
+- **While the Parent Task has an unfinished Run**, and an open Child Task has a Run, the bar and both counts give way to the latest Runs of the open Child Tasks by state, such as `2 Running · 7 Queued · 3 Completed`. The states have the colours and order of the [Desk](desk.md)'s line for Child Runs. Unlike that line, it counts by the Child Task and not by the Parent Run, and leaves out those in Done.
+
 ### One Card per Parent Task
 
-A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count, except an Open one whose Parent Task is in Done: it is not inside anything then, so it has a Card of its own in Later, with the line `Under T-40`, which stays where it is; the Parent Task's Card shows how many are in Done, such as `3/8 done`, with a small bar. The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
+A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count, except an Open one whose Parent Task is in Done: it is not inside anything then, so it has a Card of its own in Later, with the line `Under T-40`, which stays where it is; the Parent Task's Card shows [how far they are](#how-far-the-child-tasks-are). The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
 
 The Card of a Parent Task also shows what is going on anywhere below it, at any level: how many Tasks have a Session or a Run that needs you, how many have a live Session, and how many have a Run that is Queued, Running or At a Join. These share one row with the Card's other state markers, and each says what it means in its tooltip. Only those with something to count show.
 

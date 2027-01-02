@@ -14,6 +14,12 @@ const PATHS = {
   chevronUp: <path d="m18 15-6-6-6 6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
   close: <path d="M18 6 6 18M6 6l12 12" />,
+  copy: (
+    <>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2" />
+    </>
+  ),
   check: <path d="M20 6 9 17l-5-5" />,
   terminal: (
     <>
@@ -215,6 +221,7 @@ const PATHS = {
       <path d="M10 4v12a4 4 0 0 0 4 4h5" />
     </>
   ),
+  priority: <path d="M6 20v-5M12 20V9M18 20V4" />,
   label: (
     <>
       <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4Z" />

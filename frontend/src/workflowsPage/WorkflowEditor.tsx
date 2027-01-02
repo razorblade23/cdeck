@@ -21,6 +21,7 @@ import {
 import { guardOffered } from '../workflows/guardEdits'
 import { addStep, insertPattern } from '../workflows/stepOps'
 import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
+import { SaveBar } from '../SaveBar'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
 import type { WorkflowDraft } from '../workflows/api'
 import { DraftSummary } from './DraftSummary'
@@ -408,19 +409,17 @@ function Draft({
         />
       )}
       {editable && (
-        <div
+        <SaveBar
           ref={saveBar}
-          className="workflow-save"
-          data-dirty={dirty || undefined}
-          role="group"
-          aria-label="Save"
-          tabIndex={-1}
+          words={dirty ? 'unsaved' : save.isSuccess ? 'saved' : null}
+          message={
+            failure !== null && (
+              <div className="workflow-problem" role="alert">
+                <ProblemText message={failure} />
+              </div>
+            )
+          }
         >
-          {failure !== null && (
-            <div className="workflow-save-failure workflow-problem" role="alert">
-              <ProblemText message={failure} />
-            </div>
-          )}
           <button
             ref={saveButton}
             data-variant="primary"
@@ -432,8 +431,7 @@ function Draft({
           >
             {save.isPending ? 'Saving…' : 'Save'}
           </button>
-          <span className="muted">{dirty ? 'Unsaved changes' : save.isSuccess ? 'Saved' : ''}</span>
-        </div>
+        </SaveBar>
       )}
       {notice && <p className="muted" role="status">{notice}</p>}
       {leftover && (

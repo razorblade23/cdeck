@@ -56,6 +56,7 @@ def test_the_same_lists_change_nothing(client: TestClient, almanac: dict) -> Non
         "starts_off": [],
         "merges_on": [],
         "merges_off": [],
+        "priorities_changed": [],
     }
 
 
@@ -303,3 +304,49 @@ def test_a_draft_names_each_track_it_would_let_merge_or_no_longer(
         False,
         False,
     ]
+
+
+def ranked(tracks: list[dict], **levels: str) -> list[dict]:
+    return [t | {"priority": levels.get(t["name"], t["priority"])} for t in tracks]
+
+
+def save_tracks(client: TestClient, project: dict, tracks: list[dict]) -> dict:
+    response = client.patch(f"/api/projects/{project['id']}", json={"tracks": tracks})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_draft_names_the_tracks_whose_priority_it_would_change(
+    client: TestClient, almanac: dict
+) -> None:
+    saved = save_tracks(client, almanac, ranked(almanac["tracks"], indexing="low"))
+    maps = rule("maps", "dig", areas=["chapters"], priority="high")
+    human, research, indexing, default = saved["tracks"]
+    unsaid = {k: v for k, v in indexing.items() if k != "priority"}
+    proposed = [human, research | {"priority": "urgent"}, unsaid, maps, default]
+
+    submitted(client, saved, tracks=proposed)
+
+    found = summary_of(client, saved)
+    assert found["priorities_changed"] == ["research", "indexing", "maps"]
+    assert found["tracks"]["changed"] == ["research", "indexing"]
+    assert current(client, almanac) == saved
+
+
+def test_a_draft_without_priorities_against_a_project_with_none_is_not_stale_and_changes_none(
+    client: TestClient, almanac: dict
+) -> None:
+    unsaid = [{k: v for k, v in t.items() if k != "priority"} for t in almanac["tracks"]]
+
+    submitted(client, almanac, tracks=unsaid, version=almanac["lists_version"])
+
+    found = summary_of(client, almanac)
+    assert (found["stale"], found["tracks"], found["priorities_changed"]) == (False, NOTHING, [])
+
+
+def test_a_draft_of_other_lists_keeps_the_priorities(client: TestClient, almanac: dict) -> None:
+    saved = save_tracks(client, almanac, ranked(almanac["tracks"], research="high"))
+
+    submitted(client, saved, areas=[*saved["areas"], kind("maps")])
+
+    assert summary_of(client, saved)["priorities_changed"] == []

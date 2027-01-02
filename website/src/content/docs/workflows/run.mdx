@@ -18,6 +18,8 @@ A Card has two buttons for Workflows:
 
 Both open the same sheet.
 
+A Card has neither button while its Task has an unfinished Run, in Done, or on a Track whose Workflow is `human`. Such a Track is for work without a Workflow: do it yourself, or press **Start** for a [Session](/cdeck/sessions/start/). To run a Workflow after all, change the Task's Assessment, or [choose a Workflow for its Track](/cdeck/workflows/tracks/#set-them-up). In a new Project, `default` has none yet, so begin there. Only the built-in `human` Track can't be given one.
+
 <Shot src={dispatch} alt="The Dispatch sheet for the Task Sort the shopping list by aisle. It lists the Steps of quick-fix, then the text you approve, a model picker and the Dispatch button." caption="The Steps, the exact text the Agents get, and the model." />
 
 The **Model** picker starts at Default, which leaves each Step its own model. One you choose is used instead, for the Steps of its Agent. A Workflow can [keep a Step on its own model](/cdeck/steps/agent/#claude-code-or-codex), and the sheet then names those Steps.
@@ -93,7 +95,15 @@ A Queued Run starts by itself. The Run page says what it waits for. The usual re
 - **The Task has a Session open.** cdeck never stops your Session for a Run.
 - **The Task is Blocked.** The Run waits until the Tasks it depends on are done and merged.
 
-The **Queue** tab on the **Workflows** page shows a Project's waiting Runs, oldest first.
+### What goes first
+
+The **Queue** tab on the **Workflows** page shows a Project's waiting Runs in the order they will run. A free place goes to the highest Priority that can use it, and within one Priority to the Run you began first. A Priority is **Urgent**, **High**, **Normal** or **Low**. Everything is Normal until you say otherwise, and the Queue marks a Run of any other level, as with **High priority**.
+
+Give a sort of work its Priority on its [Track](/cdeck/workflows/tracks/#choose-what-goes-first). For a single exception, open the Task, unfold **Priority** and press a level. It wins over the Track's, and you can set it while the Task's Run is waiting or running. To take it off, press the first button there, such as **From Track sync**. A Card says the level only where you set it on the Task, and only you can set one.
+
+The Child Runs of a [Parent Task](/cdeck/workflows/parent-task/) have their Parent Run's Priority, unless you set one on a Child Task.
+
+A running Step is never stopped. Between two Steps, though, a Run gives its place up to a waiting Run of higher Priority that can use it. It says Queued meanwhile, and goes on by itself. A Run that can't start, such as a Blocked one, or one waiting at a Gate, holds no other back. The order is strict, so a Low Run waits for as long as higher ones keep coming.
 
 ## Find the work
 

@@ -4,18 +4,20 @@ from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from sqlmodel import col, select
 
 from cdeck.board import (
     merging,
     opening_worktrees,
     projects,
+    routing,
     sync,
     track_workflow,
     workflow_listing,
 )
 from cdeck.board.models import Task
+from cdeck.board.priority import DEFAULT, Priority
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     ChangedDep,
@@ -61,11 +63,22 @@ class TrackBody(BaseModel):
     # Whether a Run on a Task of this Track may merge without you, where the Project's
     # `merge_without_you` is on too (ADR-0088). Left out it is off, and `human` never has it.
     merge_without_you: bool | None = None
+    # A level of Priority (ADR-0087). Left out it is Normal. The fixed first Track has none. A
+    # plain string here, so that an unknown one is refused at its Track's place.
+    priority: str | None = None
 
 
 class TrackRead(TrackBody):
     start_when_taken_on: bool = False
     merge_without_you: bool = False
+    priority: Priority | None = None  # None only for the fixed first Track
+
+    @model_validator(mode="after")
+    def _say_the_default(self) -> "TrackRead":
+        """A stored list leaves Normal out."""
+        if self.name != routing.HUMAN and self.priority is None:
+            self.priority = DEFAULT
+        return self
 
 
 class NeverMatchesRead(BaseModel):
@@ -115,7 +128,7 @@ class ProjectUpdate(BaseModel):
     merge_method: str | None = None  # merge, squash or rebase; needs a GitHub repo
     # Whether a Merge step of a Run may merge; turning it on needs a GitHub repo.
     merge_without_you: bool | None = None
-    # Whether a Merge step waits for checks; needs a GitHub repo to be changed.
+    # Whether a Merge step, and your Merge, wait for checks; needs a GitHub repo to be changed.
     wait_for_checks: bool | None = None
     colour: str | None = None
     # The Workflow picked for Triage; null clears it, and leaving it out keeps it.

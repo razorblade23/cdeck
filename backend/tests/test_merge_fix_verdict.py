@@ -13,7 +13,7 @@ from test_merge_fixing import CANNOT, fail_the_checks
 from test_merge_retest_commits import fixing_steps
 from test_merge_steps import Scene
 from test_merge_verdict import BUILT, CLEAN, PASSED, start, verdict
-from test_merge_waiting import Clock, app_clock, clock, waits
+from test_merge_waiting import REPO, Clock, app_clock, clock, waits
 from test_readiness import notes_of, press, run_readiness
 
 pytestmark = [
@@ -55,5 +55,8 @@ def test_the_commit_is_judged_and_a_later_one_ends_the_verdict(
     ran.git.commit(ran.worktree)  # as in a Session
     shown = run_readiness(client, ran)
     assert (shown["ready"], shown["reason"], shown["moved"]) == (None, None, True)
+    # As GitHub shows it once the press has pushed: the press waits for that commit's checks.
+    later = ran.git.branch_head(str(ran.worktree), scene.branch)
+    github.open_pull_request_on(REPO, scene.branch, head=later)
     press(client, ran)
     assert notes_of(client, ran) == []

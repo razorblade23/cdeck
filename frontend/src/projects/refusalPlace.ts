@@ -23,7 +23,7 @@ export function refusalPlace(
 /**
  * The key of the item the refusal is about. `sentKeys` are the keys of the list's items as they
  * were when it was sent, in order, so that an item moved or removed since is still found, or not
- * found (null) once it is gone, and the refusal then stays under Save.
+ * found (null) once it is gone, and the refusal then shows over Save.
  */
 export function refusedKey(
   refusal: RefusalPlace | null,

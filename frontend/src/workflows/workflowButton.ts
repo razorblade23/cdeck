@@ -1,3 +1,4 @@
+import type { Project } from '../projects/api'
 import type { Task } from '../tasks/api'
 
 /**
@@ -6,6 +7,18 @@ import type { Task } from '../tasks/api'
  */
 export function offersWorkflow(task: Pick<Task, 'column' | 'has_unfinished_run'>): boolean {
   return task.column !== 'done' && !task.has_unfinished_run
+}
+
+/**
+ * Whether the Task's Track runs no Workflow: its rule in the Project has the Workflow `human`,
+ * whatever the Track is called. False while that isn't known: the Task is untriaged, the Project
+ * isn't loaded, or it has no such Track.
+ */
+export function trackRunsNoWorkflow(
+  track: Task['track'],
+  tracks: Pick<Project['tracks'][number], 'name' | 'workflow'>[] | undefined,
+): boolean {
+  return tracks?.find((rule) => rule.name === track)?.workflow === 'human'
 }
 
 /**

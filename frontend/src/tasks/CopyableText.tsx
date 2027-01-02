@@ -1,23 +1,13 @@
 import { useRef, useState } from 'react'
+import { copyText, type CopyOutcome } from '../copyText'
 
 /** Text to take elsewhere, such as a command or a path, with a button to copy it. */
 export function CopyableText({ text, copyLabel }: { text: string; copyLabel: string }) {
   const code = useRef<HTMLElement>(null)
-  const [outcome, setOutcome] = useState<'copied' | 'failed' | null>(null)
+  const [outcome, setOutcome] = useState<CopyOutcome | null>(null)
 
   function copy() {
-    // Selected first: the fallback copies the selection, and so can the user should copying fail.
-    if (code.current) window.getSelection()?.selectAllChildren(code.current)
-    // Only a secure context (https or localhost) has navigator.clipboard. Over plain http, as on
-    // a Tailscale address, the older copy command still works.
-    if (!window.isSecureContext) {
-      setOutcome(document.execCommand('copy') ? 'copied' : 'failed')
-      return
-    }
-    void navigator.clipboard.writeText(text).then(
-      () => setOutcome('copied'),
-      () => setOutcome('failed'),
-    )
+    void copyText(text, code.current).then(setOutcome)
   }
 
   return (

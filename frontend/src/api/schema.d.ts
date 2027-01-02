@@ -538,6 +538,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/priority": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Priority
+         * @description Set the Task's own Priority, or take it off with null. It changes neither the Assessment nor
+         *     the Track, and it is allowed while the Task has an unfinished Run.
+         */
+        put: operations["set_priority_api_tasks__task_id__priority_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/worktree": {
         parameters: {
             query?: never;
@@ -2025,6 +2046,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/merge/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Waiting
+         * @description **Stop waiting**: end a merge that waits for checks, merging nothing. The Pull request stays
+         *     open. Refused once the merge itself has begun.
+         */
+        post: operations["stop_waiting_api_tasks__task_id__merge_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/runs": {
         parameters: {
             query?: never;
@@ -3222,6 +3264,8 @@ export interface components {
             start_when_taken_on?: boolean | null;
             /** Merge Without You */
             merge_without_you?: boolean | null;
+            /** Priority */
+            priority?: string | null;
         };
         /**
          * EmptyField
@@ -3780,6 +3824,8 @@ export interface components {
             refusal: string | null;
             /** Local */
             local: boolean;
+            /** Waits For Checks */
+            waits_for_checks: boolean;
             /** Target Branch */
             target_branch: string | null;
             /** Pushes */
@@ -3820,6 +3866,8 @@ export interface components {
              * @default 0
              */
             seconds: number;
+            /** Waiting Seconds */
+            waiting_seconds?: number | null;
             /** Mode */
             mode?: ("finish" | "merge-local" | "merge-open" | "merge-new") | null;
             /**
@@ -3883,6 +3931,8 @@ export interface components {
              * @default false
              */
             new_pull_request: boolean;
+            /** Skip Checks */
+            skip_checks?: boolean | null;
         };
         /**
          * MergeUnavailableRead
@@ -4333,6 +4383,11 @@ export interface components {
              * @default false
              */
             has_unfinished_run: boolean;
+            priority: components["schemas"]["Priority"];
+            priority_source: components["schemas"]["PrioritySource"];
+            /** Priority Parent Number */
+            priority_parent_number?: number | null;
+            own_priority: components["schemas"]["Priority"] | null;
             /** Project Name */
             project_name: string;
         };
@@ -4479,6 +4534,22 @@ export interface components {
             /** Waits */
             waits: boolean;
         };
+        /**
+         * Priority
+         * @description The levels, highest first.
+         * @enum {string}
+         */
+        Priority: "urgent" | "high" | "normal" | "low";
+        /** PrioritySet */
+        PrioritySet: {
+            priority: components["schemas"]["Priority"] | null;
+        };
+        /**
+         * PrioritySource
+         * @description Where a Priority comes from.
+         * @enum {string}
+         */
+        PrioritySource: "task" | "parent" | "track" | "default";
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -4548,6 +4619,8 @@ export interface components {
             merges_on: string[];
             /** Merges Off */
             merges_off: string[];
+            /** Priorities Changed */
+            priorities_changed: string[];
         };
         /** ProjectRead */
         ProjectRead: {
@@ -4615,6 +4688,7 @@ export interface components {
              * @enum {string}
              */
             state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
+            priority: components["schemas"]["Priority"];
             /** Step Key */
             step_key: string | null;
             /**
@@ -5904,6 +5978,11 @@ export interface components {
              * @default false
              */
             has_unfinished_run: boolean;
+            priority: components["schemas"]["Priority"];
+            priority_source: components["schemas"]["PrioritySource"];
+            /** Priority Parent Number */
+            priority_parent_number?: number | null;
+            own_priority: components["schemas"]["Priority"] | null;
         };
         /**
          * TaskStart
@@ -6014,6 +6093,8 @@ export interface components {
             start_when_taken_on?: boolean | null;
             /** Merge Without You */
             merge_without_you?: boolean | null;
+            /** Priority */
+            priority?: string | null;
         };
         /**
          * TrackChangeRead
@@ -6073,6 +6154,7 @@ export interface components {
              * @default false
              */
             merge_without_you: boolean;
+            priority?: components["schemas"]["Priority"] | null;
         };
         /** TrackRunDispatch */
         TrackRunDispatch: {
@@ -7593,6 +7675,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_priority_api_tasks__task_id__priority_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrioritySet"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -10375,6 +10494,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolveRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_waiting_api_tasks__task_id__merge_stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeProgressRead"];
                 };
             };
             /** @description Validation Error */

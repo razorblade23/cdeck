@@ -2,9 +2,9 @@
 
 A Project's Tracks are an ordered list of rules, and the first rule that matches a Task's
 Assessment is its Track. The list always begins with the fixed rule `Kind is human -> human` and
-ends in a catch-all, which takes no condition. This module also checks such a list and finds the
-rules that can never match. It reads no database and no files: the caller passes in the Kinds and
-Areas that exist.
+ends in a catch-all, whose name and conditions can't change. This module also checks such a
+list and finds the rules that can never match. It reads no database and no files: the caller
+passes in the Kinds and Areas that exist.
 """
 
 from collections.abc import Callable, Collection, Iterable
@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from cdeck.board.errors import InvalidInput
+from cdeck.board.priority import DEFAULT, Priority
 from cdeck.board.tracks import MAX_NAME, NAME, RESERVED_NAMES
 
 EFFORTS = ("trivial", "small", "large")  # the Effort order, smallest first
@@ -72,6 +73,9 @@ class TrackRule:
     # Whether a Run on a Task of this Track may merge without you, where the Project lets Runs do
     # so (ADR-0088). Never for `human`. It is no condition.
     merge_without_you: bool = False
+    # The Priority of the Track's Tasks (ADR-0087), None where the list gives none, which is
+    # Normal. Never given for the fixed first rule. It is no condition either.
+    priority: str | None = None
 
     @property
     def is_catch_all(self) -> bool:
@@ -117,6 +121,8 @@ def rules_to_json(tracks: list[TrackRule]) -> list[dict[str, Any]]:
         # Written only when on, so that a list from before a switch keeps its `lists_version`.
         | ({"start_when_taken_on": True} if rule.start_when_taken_on else {})
         | ({"merge_without_you": True} if rule.merge_without_you else {})
+        # As is a Priority that isn't Normal.
+        | ({"priority": rule.priority} if rule.priority not in (None, DEFAULT) else {})
         | {
             part.name: None
             if getattr(rule, part.name) is None
@@ -136,6 +142,7 @@ def rules_from_json(items: list[dict[str, Any]]) -> list[TrackRule]:
             start_when_taken_on=bool(item.get("start_when_taken_on"))
             and item.get("workflow") != HUMAN,
             merge_without_you=bool(item.get("merge_without_you")) and item.get("workflow") != HUMAN,
+            priority=item.get("priority"),
             **{
                 part.name: None if item.get(part.name) is None else frozenset(item[part.name])
                 for part in PARTS
@@ -165,15 +172,14 @@ def validate_tracks(
         raise InvalidInput(
             "tracks_first_rule",
             "The first Track is fixed: Kind is human, then the human Track. It can't be "
-            "removed, moved or changed.",
+            "removed, moved or changed, and has no Priority.",
         ).at("tracks", 0)
     last = tracks[-1]
     if last.name != CATCH_ALL_NAME or not last.is_catch_all:
         raise InvalidInput(
             "tracks_catch_all",
             f"The last Track is the catch-all, called {CATCH_ALL_NAME}, with no Kind, Effort "
-            "or Area. It can't be removed, moved or given a condition, and only its Workflow "
-            "can change.",
+            "or Area. It can't be removed, moved, renamed or given a condition.",
         ).at("tracks", len(tracks) - 1)
     seen: set[str] = set()
     known = {"kinds": set(kinds), "areas": set(areas)}
@@ -181,6 +187,11 @@ def validate_tracks(
         try:
             _check_name(rule.name, seen)
             _check_rule(rule, known)
+        except InvalidInput as refusal:
+            raise refusal.at("tracks", place) from None
+    for place, rule in enumerate(tracks[1:], start=1):
+        try:
+            _check_priority(rule)
         except InvalidInput as refusal:
             raise refusal.at("tracks", place) from None
 
@@ -246,6 +257,15 @@ def _check_rule(rule: TrackRule, known: dict[str, set[str]]) -> None:
                 f"The {rule.name} Track names a {part.label} that doesn't exist: "
                 f"{', '.join(unknown)}.",
             )
+
+
+def _check_priority(rule: TrackRule) -> None:
+    if rule.priority is not None and rule.priority not in list(Priority):
+        raise InvalidInput(
+            "track_priority_unknown",
+            f"The {rule.name} Track has a Priority that doesn't exist: {rule.priority}. It is "
+            f"one of {', '.join(Priority)}.",
+        )
 
 
 def _unknown(part: Iterable[str], known: set[str]) -> set[str]:

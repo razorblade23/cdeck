@@ -11,7 +11,8 @@ asks GitHub and git and says what the step comes to, `Skipped`, `Failed`, `Merge
 A step that waits for checks does so between `merging.prepare` and `merging.complete`: the branch
 is pushed and its Pull request ready once, when the wait begins. A later look pushes and opens
 nothing; it reads the checks and, once they allow it, assesses everything afresh just before
-merging (a Merge step that waits looks at checks at most every `LOOK_EVERY`).
+merging (a Merge step that waits looks at checks at most every `LOOK_EVERY`). A press of Merge
+waits by the same rules (`judge`, which `board.merge_waiting` asks).
 """
 
 from collections.abc import Callable
@@ -406,7 +407,7 @@ def carry_out(
             fixes=facts.fixes,
             resolved=facts.resolved,
         )
-        verdict = _judge(github, found.repo, began, now(), facts.fix_checks, facts.may_fix)
+        verdict = judge(github, found.repo, began, now(), facts.fix_checks, facts.may_fix)
         if not isinstance(verdict, Go):
             return verdict
         return _merge(git, github, facts, found, prepared, recheck, verdict.passed)
@@ -514,7 +515,7 @@ def failed_checks_message(failed: tuple[FailedCheck, ...]) -> str:
     return "\n".join(["Failed:", *lines])
 
 
-def _judge(
+def judge(
     github: GitHub,
     repo: str,
     wait: Wait,
@@ -575,7 +576,7 @@ def _look_again(
     assert facts.repo is not None and facts.branch is not None
     if (by_hand := _merged_by_hand(github, facts, wait)) is not None:
         return by_hand
-    verdict = _judge(github, facts.repo, wait, now(), facts.fix_checks, facts.may_fix)
+    verdict = judge(github, facts.repo, wait, now(), facts.fix_checks, facts.may_fix)
     if not isinstance(verdict, Go):
         return verdict
     found = _assess(db, git, github, facts, run_id)

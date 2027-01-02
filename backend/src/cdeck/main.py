@@ -20,6 +20,7 @@ from cdeck.board import (
     file_cleanup,
     handoff_pickup,
     merge_progress,
+    merge_waiting,
     session_notifications,
     sync,
     watch,
@@ -318,12 +319,14 @@ def create_app(
     agents: Mapping[str, Agent] | None = None,
     runtime_paths: Sequence[str] = RUNTIME_PATHS,
     now: Callable[[], datetime] = utcnow,
+    merge_pacing: merge_waiting.Pacing | None = None,
 ) -> FastAPI:
     """The app, wired to what it is given. `agents` are the Agents by key, Claude Code and Codex
     if none are given. Starting needs the launcher of the Agent it opens, and Claude Code's
     condenser and step adapter, and listing an Agent's skills its skill lister. `runtime_paths` are
     the runtime directories no Grant may read, which only a test whose files are under one of them
     has reason to change. `now` is the clock a Merge step asks the time of, which only a test moves.
+    `merge_pacing` is the time a press of Merge goes by while it waits for checks, likewise.
     """
     settings = settings or get_settings()
     stopping = Event()  # set once the app is to stop
@@ -351,13 +354,15 @@ def create_app(
             # server has set it already, but the app can be stopped without one.
             app.state.stopping.set()
             # A merge under way is let finish: the server stops waiting for its request after a
-            # few seconds, and then ends the process once the app has shut down.
+            # few seconds, and then ends the process once the app has shut down. One that waits for
+            # checks has seen `stopping`, and ends without merging.
             merges = merge_progress.of(app.state.engine)
             if not await to_thread.run_sync(merges.wait_until_idle, MERGE_WAIT_SECONDS):
                 logger.error("Stopping while a merge is still working")
 
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.stopping = stopping
+    app.state.merge_pacing = merge_pacing or merge_waiting.RealPacing()
     app.state.wip_limit = settings.wip_limit
     app.state.backup_dir = settings.backup_dir
     app.state.backup_status = database_backups.BackupStatus()

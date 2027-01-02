@@ -20,6 +20,7 @@ import {
   mergeOutcome,
   mergeRefusal,
   mergeRequest,
+  offersSkip,
   mergingLine,
   needsLookingAgain,
   openingDraftLine,
@@ -107,6 +108,7 @@ const assessment = (changes: Record<string, unknown> = {}) => ({
   remote_host: null,
   resolve: null,
   resolution_tested: null,
+  waits_for_checks: false,
   readiness: null,
   ...changes,
 })
@@ -388,6 +390,7 @@ test('a head that changes while the dialog is open is said', () => {
 const progress = (changes: Partial<MergeProgress> = {}): MergeProgress => ({
   state: 'working',
   seconds: 0,
+  waiting_seconds: null,
   mode: null,
   draft: false,
   target_branch: null,
@@ -456,4 +459,29 @@ test('what a merge came to is said, with what is wrong as a warning', () => {
     text: 'The next Sync will finish the Task.',
     warning: true,
   })
+})
+
+test('a press may skip the checks only where it would wait for them', () => {
+  const waits = { waits_for_checks: true }
+  assert.equal(offersSkip(assessment(waits)), true)
+  assert.equal(offersSkip(assessment()), false)
+  assert.equal(offersSkip(assessment({ ...waits, refusal: 'No.' })), false)
+  assert.equal(offersSkip(assessment({ ...waits, merged_url: 'https://example.test/1' })), false)
+  assert.equal(offersSkip(assessment({ ...waits, local: true })), false)
+})
+
+test('a press asks to skip the checks only when told to', () => {
+  assert.equal('skip_checks' in mergeRequest(assessment(), 't', '', null), false)
+  assert.equal(mergeRequest(assessment(), 't', '', null, true).skip_checks, true)
+})
+
+test('a waiting merge is timed from when it began to wait', () => {
+  const line = (waited: number) => {
+    const found = progress({ state: 'working', seconds: 999, waiting_seconds: waited })
+    return workingLine(found, secondsSoFar(found, 1_000, 1_000))
+  }
+
+  assert.equal(line(0), 'Waiting for checks…')
+  assert.equal(line(14), 'Waiting for checks… · 14 s')
+  assert.equal(line(600), 'Waiting for checks… · 10 min')
 })

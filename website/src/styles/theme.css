@@ -191,3 +191,16 @@ site-search .pagefind-ui__search-input {
 .sl-markdown-content td:first-child:not(:where(.not-content *)) > code {
   white-space: nowrap;
 }
+
+/* A table of long names, such as skills, lets them wrap so that it fits a phone. */
+.sl-markdown-content .wrap-names td:first-child > code {
+  white-space: normal;
+}
+
+/* Below 360 px a table scrolls sideways inside itself; it never widens the page. */
+@media (max-width: 22.5rem) {
+  .sl-markdown-content table:not(:where(.not-content *)) {
+    display: block;
+    overflow-x: auto;
+  }
+}

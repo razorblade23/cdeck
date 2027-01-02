@@ -14,7 +14,7 @@ A Merge step brings the Task's branch into the default branch, through a Pull re
 
 ## When to use one
 
-Use it at the end of a Workflow whose checks you trust. If you want to look first, leave it out: a Completed Run has a **Merge** button that does the same when you press it. If you want to be asked during the Run, put a [Gate](/cdeck/steps/gate/) before the Merge step.
+Use it at the end of a Workflow whose checks you trust. If you want to look first, leave it out: a Completed Run has a **Merge** button that does the same when you press it, [checks included](/cdeck/merging/#it-waits-for-the-checks). If you want to be asked during the Run, put a [Gate](/cdeck/steps/gate/) before the Merge step.
 
 To gather the branches of Child Runs, use a [Combine](/cdeck/steps/combine/). It doesn't touch the default branch.
 
@@ -73,7 +73,7 @@ cdeck pushes the branch and opens a Pull request, or takes the one that is open.
 - **One fails:** the Step fails and names the check.
 - **They still run after 60 minutes:** the Step fails.
 
-**Wait for checks**, next to the other switch, turns the waiting off. GitHub can then still refuse the merge.
+**Wait for checks**, next to the other switch, turns the waiting off, for this Step and for your own **Merge**. GitHub can then still refuse the merge.
 
 When the Run has ended, cdeck moves the Task to Done.
 

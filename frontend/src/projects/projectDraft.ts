@@ -5,6 +5,7 @@
  */
 
 // The `.ts` extension lets node's test runner load this file.
+import { DEFAULT_PRIORITY, PRIORITY_WORDS } from '../tasks/priority.ts'
 import { namedTask } from '../tasks/taskNumber.ts'
 import type { components } from '../api/schema'
 import { NEWER_DRAFT_NOTICE, saveThenDiscard, type DraftSaved } from '../workflows/draftSave.ts'
@@ -12,7 +13,6 @@ import { areasChanged, draftsFromAreas, type AreaBody, type AreaDraft } from './
 import { draftsFromKinds, kindsChanged, type KindBody, type KindDraft } from './kinds.ts'
 import { nextKey } from './orderedList.ts'
 import {
-  afterSave,
   draftsFromTracks,
   neverMatchLines,
   ruleText,
@@ -105,9 +105,16 @@ const changeText = (before: string, after: string) =>
 
 function trackText(track: TrackBody): string {
   const [rule] = draftsFromTracks([track])
+  const priority =
+    rule.priority === DEFAULT_PRIORITY ? '' : `, Priority ${PRIORITY_WORDS[rule.priority]}`
   const starts = rule.startWhenTakenOn ? ', starts when taken on' : ''
   const merges = rule.mergeWithoutYou ? ', may merge without you' : ''
-  return `${ruleText(rule)} → ${workflowText(rule.workflow)}${starts}${merges}`
+  return `${ruleText(rule)} → ${workflowText(rule.workflow)}${priority}${starts}${merges}`
+}
+
+/** The Priority of the Track of that name: Normal where the list has no such Track or gives none. */
+function priorityOf(tracks: TrackBody[], name: string): string {
+  return PRIORITY_WORDS[tracks.find((track) => track.name === name)?.priority ?? DEFAULT_PRIORITY]
 }
 
 /** The changed entries of a list, each as it was and as it becomes. */
@@ -154,6 +161,12 @@ export function draftSummaryView(
   )
   tracks.lines.push(
     ...[
+      {
+        label: 'Priority changed',
+        items: summary.priorities_changed.map(
+          (name) => `${name}: ${priorityOf(saved.tracks, name)} → ${priorityOf(draft.tracks, name)}`,
+        ),
+      },
       { label: 'Start when taken on, turned on', items: summary.starts_on },
       { label: 'Start when taken on, turned off', items: summary.starts_off },
       { label: 'May merge without you, turned on', items: summary.merges_on },
@@ -251,10 +264,10 @@ export async function saveOpened<T extends SavedProject>(
   })
 }
 
-/** What keeps Edit project open after a save, each to be shown; with none, it closes. */
+/** What a save of Edit project leaves to say, each to be shown. */
 export function savedOutcome(outcome: DraftSaved<SavedProject>): string[] {
   return [
-    afterSave(outcome.written) === 'stay' &&
+    outcome.written.tracks_never_match.length > 0 &&
       'Saved, but some Tracks can never match. See the warning under Tracks.',
     outcome.newerDraft && NEWER_DRAFT_NOTICE,
     outcome.discardFailure !== null &&

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import {
   useAddBackend,
   useBackends,
@@ -11,7 +11,12 @@ import {
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { Panel } from '../page'
-import { backendBody, EMPTY_BACKEND, type BackendFields } from './backendForm'
+import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import { backendBody, EMPTY_BACKEND, isBackendChanged, type BackendFields } from './backendForm'
+import { Mark } from './MarkArea'
+import { localCapRefusal } from './numberField'
+import { useNumberField } from './useNumberField'
+import { useMarking, useSavedMark } from './useSavedMark'
 
 /**
  * The Backends section of Settings: the local model servers a Model step may name, each with an
@@ -70,9 +75,13 @@ export function Backends() {
   )
 }
 
+/** A Backend as a control of the page, whose row says it was saved. */
+const backendControl = (name: string) => ({ id: `backend:${name}`, name: `Backend ${name}` })
+
 function BackendRow({ backend }: { backend: Backend }) {
   const [editing, setEditing] = useState(false)
   const remove = useRemoveBackend()
+  const mark = useSavedMark(backendControl(backend.name))
   if (editing) {
     return (
       <li className="row-editing">
@@ -93,7 +102,10 @@ function BackendRow({ backend }: { backend: Backend }) {
   return (
     <li className="backend-row">
       <div className="backend-text">
-        <span className="setting-label">{backend.name}</span>
+        <span className="setting-name setting-name-tight">
+          <span className="setting-label">{backend.name}</span>
+          <Mark saved={mark.saved} />
+        </span>
         <span className="backend-meta">
           <span className="field-data">{backend.address}</span>
           <span className="field-data">{backend.model}</span>
@@ -113,6 +125,7 @@ function BackendRow({ backend }: { backend: Backend }) {
               `Remove the Backend ${backend.name}? Workflows that name it become invalid.`,
             )
           ) {
+            mark.begin() // its row goes, so there is nowhere to say it was saved
             remove.mutate(backend.name)
           }
           }}
@@ -134,23 +147,40 @@ function BackendForm(props: {
   submitLabel: string
   onDone: () => void
 }) {
-  const [fields, setFields] = useState(props.initial)
+  const [opened] = useState(props.initial)
+  const [fields, setFields] = useState(opened)
   const [problem, setProblem] = useState<string | null>(null)
   const add = useAddBackend()
   const edit = useEditBackend()
   const saving = add.isPending || edit.isPending
+  const marking = useMarking()
+  const changed = isBackendChanged(fields, opened)
+  useLeaveGuard(changed)
   const error = problem ?? add.error?.message ?? edit.error?.message
   const set = (key: keyof BackendFields) => (e: React.ChangeEvent<HTMLInputElement>) =>
+{
     setFields({ ...fields, [key]: e.target.value })
+    marking.clear()
+  }
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     const body = backendBody(fields)
     if (typeof body === 'string') return setProblem(body)
     setProblem(null)
-    const options = { onSuccess: props.onDone }
-    if (props.original === undefined) add.mutate(body, options)
-    else edit.mutate({ name: props.original, body }, options)
+    const saved = marking.begin()
+    const save =
+      props.original === undefined
+        ? add.mutateAsync(body)
+        : edit.mutateAsync({ name: props.original, body })
+    // Not `onSuccess`, which a form gone by then is never told of: a renamed Backend gets a new row.
+    save.then(
+      () => {
+        props.onDone()
+        saved(backendControl(body.name))
+      },
+      () => {}, // refused: the mutation holds why
+    )
   }
 
   return (
@@ -182,35 +212,44 @@ function BackendForm(props: {
         <button type="button" onClick={props.onDone}>
           Cancel
         </button>
+        <span className="form-words" role="status">
+          {changed && !saving && 'Unsaved changes'}
+        </span>
       </div>
     </form>
   )
 }
 
-/** How many Attempts on local Backends may run at once. It is saved at once. */
+/** How many Attempts on local Backends may run at once. Saved as you leave the field or press Enter. */
 function LocalCap({ cap }: { cap: number }) {
-  const set = useSetLocalCap()
-  const value = set.isPending && set.variables !== undefined ? set.variables : cap
+  const label = 'Local Attempts at once'
+  const markId = useId()
+  const field = useNumberField({
+    control: { id: 'local-cap', name: label },
+    saved: cap,
+    set: useSetLocalCap(),
+    refusal: localCapRefusal,
+  })
   return (
-    <div className="setting-item">
+    <form className="setting-item" {...field.form}>
       <label className="setting-row">
         <span className="setting-text">
-          <span className="setting-label">Local Attempts at once</span>
+          <span className="setting-name">
+            <span className="setting-label">{label}</span>
+            <Mark id={markId} {...field.mark} />
+          </span>
         </span>
         <input
-          type="number"
-          aria-label="Local Attempts at once"
+          {...field.input}
+          aria-label={label}
+          aria-describedby={field.mark.unsaved ? markId : undefined}
+          aria-invalid={field.error ? true : undefined}
           min={1}
-          value={value}
           className="number-field"
-          onChange={(e) => {
-            const next = Number(e.target.value)
-            if (Number.isInteger(next) && next >= 1) set.mutate(next)
-          }}
         />
       </label>
-      {set.error && <p role="alert">Could not save it: {set.error.message}</p>}
-    </div>
+      {field.error && <p role="alert">Could not save it: {field.error}</p>}
+    </form>
   )
 }
 
@@ -220,12 +259,16 @@ function LocalCap({ cap }: { cap: number }) {
  */
 function ActivityLines({ chosen, names }: { chosen: string | null; names: string[] }) {
   const set = useSetActivityBackend()
+  const mark = useSavedMark({ id: 'activity-lines', name: 'Activity lines' })
   const value = set.isPending && set.variables !== undefined ? set.variables : chosen
   return (
     <div className="setting-item">
       <label className="setting-row">
         <span className="setting-text">
-          <span className="setting-label">Activity lines</span>
+          <span className="setting-name">
+            <span className="setting-label">Activity lines</span>
+            <Mark saved={mark.saved} />
+          </span>
           <span className="setting-description">
             A one-line summary of what a running Agent step is doing, shown on the Run page and the
             Desk. It is made by this Backend, at most once a minute for each step, and never on
@@ -235,7 +278,9 @@ function ActivityLines({ chosen, names }: { chosen: string | null; names: string
         <select
           aria-label="Activity lines"
           value={value ?? ''}
-          onChange={(e) => set.mutate(e.target.value === '' ? null : e.target.value)}
+          onChange={(e) =>
+            set.mutate(e.target.value === '' ? null : e.target.value, { onSuccess: mark.begin() })
+          }
         >
           <option value="">Off</option>
           {names.map((name) => (

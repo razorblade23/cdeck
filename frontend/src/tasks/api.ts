@@ -1,3 +1,4 @@
+import type { Priority } from './priority'
 import { applyMove } from './applyMove'
 import {
   keepPreviousData,
@@ -430,6 +431,16 @@ export function useClearAssessment(taskId: number) {
   })
 }
 
+/** Set a Task's own Priority, or take it off with null, which an unfinished Run doesn't stop. */
+export function useSetPriority(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (priority: Priority | null) =>
+      apiPut<Task>(`/tasks/${taskId}/priority`, { priority }),
+    onSuccess: (task) => saveTask(queryClient, task),
+  })
+}
+
 /**
  * Where a Task's Pull request stands, which asks GitHub whether its branch has one. It is read
  * afresh whenever the view using it appears, and again when `unfinishedRun` changes, which the
@@ -526,6 +537,16 @@ export function useMergeTask(taskId: number) {
       // may have ended meanwhile.
       void queryClient.invalidateQueries({ queryKey: mergeProgressKey(taskId) })
     },
+  })
+}
+
+/** **Stop waiting**: end a merge that waits for checks, merging nothing. */
+export function useStopWaiting(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<MergeProgress>(`/tasks/${taskId}/merge/stop`, {}),
+    // Also after a refusal: the merge has gone on, which the progress says.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: mergeProgressKey(taskId) }),
   })
 }
 

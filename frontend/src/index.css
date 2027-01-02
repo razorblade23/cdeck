@@ -1034,8 +1034,8 @@ a.panel-primary {
   font-weight: 600;
 }
 
-/* The Child Tasks: the one part that folds with a heading as strong as the others, and how many
-   are done as a bar in it. */
+/* The Child Tasks: the one part that folds with a heading as strong as the others, and in it how
+   many are done as a bar, or their Runs by state. */
 .child-tasks {
   display: grid;
   gap: 0.25rem;
@@ -2364,6 +2364,37 @@ a.panel-primary {
   overflow-wrap: anywhere;
 }
 
+/* The level set on a Task itself, on its Card: a word, in no state's colour. */
+.card-priority {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* The Task panel's Priority. Its row says where the level comes from, by a Track's name at times,
+   which wraps rather than being cut. */
+section[aria-label='Priority'] .fold-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Going back and the levels, as toggles that wrap. */
+.priority-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.priority-choices button[aria-disabled='true'] {
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .priority-choices button {
+    min-height: 2.75rem;
+  }
+}
+
 /* A control shown as an icon alone (IconButton), quiet until hovered, which names itself in a
    tooltip. After the base button and link styles, whose looks it replaces. */
 .icon-button {
@@ -2856,6 +2887,26 @@ form.fits-phone,
   gap: 4px;
 }
 
+/* The other way to merge: after its button for Tab, and below the row to the eye. */
+.merge-skip {
+  order: 1;
+  flex-basis: 100%;
+}
+
+/* A button joined to the one that opens other ways to do the same. */
+.merge-split {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.merge-split > :first-child:not(:only-child) {
+  border-radius: var(--control-radius) 0 0 var(--control-radius);
+}
+
+.merge-split > :last-child:not(:only-child) {
+  border-radius: 0 var(--control-radius) var(--control-radius) 0;
+}
+
 .merge-field {
   display: grid;
   gap: 2px;
@@ -2947,18 +2998,251 @@ header:has(.phone-sessions-menu) {
   position: relative;
 }
 
-/* The Sessions list of the phone layout: controls as easy to tap as those on a Card. */
-.phone-sessions :is(button, a) {
-  display: inline-flex;
+.phone-sessions-menu {
+  flex-shrink: 0;
+}
+
+.sessions-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+/* The Sessions list, under its button: the heading stays, and the rows scroll under it. */
+.sessions-panel {
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: 24rem;
+  max-width: 90vw;
+  max-height: 70vh;
+  overflow: hidden; /* so that a lit row keeps to the rounded corners */
+  overflow-wrap: anywhere;
+}
+
+.sessions-panel.phone-sessions {
+  right: 8px;
+  left: 8px;
+  width: auto;
+  max-width: none;
+}
+
+.sessions-head {
+  display: flex;
+  flex: none;
   align-items: center;
-  justify-content: center;
-  min-width: 2.75rem;
+  gap: 0.5rem;
+  padding: 0.375rem 0.375rem 0.375rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.sessions-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.sessions-head .icon-button {
+  margin-left: auto;
+}
+
+.sessions-note {
+  margin: 0;
+  padding: 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.sessions-note[role='alert'] {
+  color: var(--danger);
+}
+
+.sessions-list {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+/* A row: the link to the Terminal lies under the whole of it, with its icons over the top right
+   corner, where its text leaves them room (session-room) and runs on below. Messages take a line
+   of their own under them (card-expand). */
+.session-row {
+  --session-icon: 1.875rem;
+  --session-icon-top: 0.1875rem;
+
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  padding-right: 0.375rem;
+}
+
+.session-row + .session-row {
+  border-top: 1px solid var(--line);
+}
+
+.session-row[data-added],
+.session-copy[data-copied] .icon {
+  animation: session-appear 140ms var(--ease-out);
+}
+
+@keyframes session-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.session-link {
+  position: relative;
+  display: block;
+  grid-area: 1 / 1 / 2 / -1;
+  margin-right: -0.375rem;
+  padding: 0.5rem 0.75rem 0.5rem 2.3125rem;
+  font-size: 0.95rem;
+  line-height: 1.3;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.session-room {
+  float: right;
+  width: calc(2 * var(--session-icon));
+  height: calc(var(--session-icon) + var(--session-icon-top) - 0.5rem);
+}
+
+.session-row:not(:has(> .session-copy)) .session-room {
+  width: var(--session-icon);
+}
+
+/* Inside the row, as the list would cut off a ring around it. */
+.session-link:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .session-row:has(> .session-link:hover) {
+    background-color: var(--selected-bg);
+  }
+}
+
+.session-link > .icon {
+  position: absolute;
+  left: 0.75rem;
+  margin-top: calc((1.3em - 1.0625rem) / 2);
+  color: var(--muted);
+}
+
+.session-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.session-meta {
+  display: block;
+  margin-top: 0.125rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.session-age,
+.session-meta .session-state {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The filled label of Needs input is as tall as the line. */
+.session-meta .session-state {
+  display: inline-block;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.session-copy {
+  display: contents;
+}
+
+.session-row > .icon-button,
+.session-copy > .icon-button {
+  grid-row: 1;
+  grid-column: 3;
+  margin-top: var(--session-icon-top);
+}
+
+.session-copy > .icon-button {
+  grid-column: 2;
+}
+
+.sessions-panel .sessions-list .session-row > .card-expand {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0 0.375rem 0.625rem 2.3125rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.session-row > .card-expand[role='alert'] {
+  color: var(--danger);
+}
+
+.session-blocked {
+  color: var(--muted);
+}
+
+.session-uncopied code {
+  display: block;
+  width: fit-content;
+  margin-top: 0.25rem;
+  white-space: pre-wrap;
+  user-select: all;
+}
+
+/* The phone layout: rows and icons as easy to tap as those on a Card. */
+.phone-sessions .session-row {
+  --session-icon: 2.75rem;
+  --session-icon-top: 0rem;
+}
+
+.phone-sessions .session-link {
   min-height: 2.75rem;
+  padding-block: 0.625rem;
   font-size: 1rem;
 }
 
-.phone-sessions li > * + * {
-  margin-top: 0.4rem;
+.phone-sessions .session-room {
+  height: calc(var(--session-icon) - 0.625rem);
+}
+
+.phone-sessions .session-meta {
+  font-size: 0.875rem;
+}
+
+.phone-sessions.sessions-panel .icon-button {
+  min-width: 2.75rem;
+  height: 2.75rem;
+}
+
+.phone-sessions.sessions-panel .icon-button .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.phone-sessions .sessions-head {
+  padding-block: 0.125rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-row[data-added],
+  .session-copy[data-copied] .icon {
+    animation: none;
+  }
 }
 
 /* Runs: the Dispatch sheet, the Run page and the line a Card shows of its Task's Run. */
@@ -4601,8 +4885,9 @@ button.run-track-reason[aria-expanded='true'] {
   min-width: 6rem;
 }
 
-/* Save and what is unsaved, kept in reach at the foot of the window while the Steps scroll. */
-.workflow-save {
+/* Save and what is unsaved, kept in reach at the foot of the window while the page scrolls
+   (SaveBar.tsx): the Workflow editor's and Edit project's. */
+.save-bar {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -4616,17 +4901,17 @@ button.run-track-reason[aria-expanded='true'] {
   border-top: 1px solid var(--line);
 }
 
-.workflow-save > button {
+.save-bar > button {
   min-width: 5.5rem;
 }
 
-.workflow-save-failure {
+.save-bar-message {
   flex: 1 0 100%;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.workflow-save[data-dirty] > .muted {
+.save-bar[data-words='unsaved'] > .muted {
   color: var(--warning);
 }
 
@@ -5217,7 +5502,7 @@ button.run-track-reason[aria-expanded='true'] {
   }
 
   /* Above the bottom tabs, which cover the foot of the window. */
-  .has-bottom-tabs .workflow-save {
+  .has-bottom-tabs .save-bar {
     bottom: calc(4rem + env(safe-area-inset-bottom));
   }
 
@@ -6838,6 +7123,17 @@ button.run-track-reason[aria-expanded='true'] {
   text-wrap: balance;
 }
 
+/* A line about the whole page, close under its heading. */
+.page-head:has(+ .page-note) {
+  margin-bottom: 0.25rem;
+}
+
+.page-note {
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 /* The link to the public docs, at the far end of the heading. */
 .page-head-docs {
   display: inline-flex;
@@ -7216,6 +7512,59 @@ button.run-track-reason[aria-expanded='true'] {
   overflow-wrap: anywhere;
 }
 
+/* A setting's name with its "Saved" after it. Where that has no room it hangs under the name, in the
+   row's own room: it has no height, so that no row is ever taller for it. */
+.setting-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.6rem;
+  min-width: 0;
+}
+
+.setting-name > .saved-mark {
+  height: 0;
+}
+
+/* With more text under the name, the name wraps to leave room instead. */
+.setting-name-tight {
+  flex-wrap: nowrap;
+}
+
+/* "Saved" or "Unsaved changes" beside a control of Settings (settings/MarkArea.tsx). */
+.saved-mark {
+  display: inline-block; /* so that its baseline is its text's, whatever its height */
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.saved-mark[data-state='away'] {
+  visibility: hidden;
+}
+
+.saved-mark[data-state='unsaved'],
+.form-words {
+  color: var(--warning);
+}
+
+.saved-mark > .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: 0.25rem;
+  vertical-align: -0.125rem;
+}
+
+.panel-select-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
 .setting-description {
   color: var(--muted);
   font-size: 0.8125rem;
@@ -7429,6 +7778,69 @@ input.switch:disabled {
 
 .page-form > .form-actions {
   padding-top: 0.25rem;
+}
+
+/* "Unsaved changes" beside the buttons of a form inside a page, with its room kept on a phone,
+   where it takes a row of its own. */
+.form-words {
+  align-self: center;
+  margin-left: 0.25rem;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .form-words {
+    flex: 1 0 100%;
+    min-height: 1.5em;
+    margin-left: 0;
+  }
+}
+
+/* Edit project's: Cancel drops the changes, so it stands away from Save. A long message scrolls
+   rather than cover the form. */
+.page-form > .save-bar > button:not([type='submit']) {
+  min-width: 5rem;
+  margin-left: auto;
+}
+
+/* Small enough that all three stand in one row on a phone 360px wide. */
+.page-form > .save-bar {
+  column-gap: 0.5rem;
+}
+
+.page-form > .save-bar > [role='status'] {
+  font-size: 0.875rem;
+}
+
+.page-form > .save-bar > button[type='submit'] {
+  min-width: 7rem; /* as wide as Saving… needs, so that nothing moves beside it */
+}
+
+.page-form > .save-bar > .save-bar-message {
+  display: grid;
+  gap: 0.5rem;
+  max-height: min(11rem, 30dvh);
+  overflow-y: auto;
+}
+
+/* What is scrolled to, as by Tab or for a missing value, stops above the bar: one row of it, or
+   with a message over that. On a phone the bottom tabs are under it too. */
+.page-form {
+  --save-bar-room: 5rem;
+}
+
+.page-form:has(> .save-bar > .save-bar-message) {
+  --save-bar-room: calc(5.5rem + min(11rem, 30dvh));
+}
+
+.page-form:has(> .save-bar) > :not(.save-bar) :is(a, button, input, select, summary, textarea):not(dialog *) {
+  scroll-margin-bottom: var(--save-bar-room);
+}
+
+@media (max-width: 600px) {
+  .has-bottom-tabs .page-form:has(> .save-bar) > :not(.save-bar) :is(a, button, input, select, summary, textarea):not(dialog *) {
+    scroll-margin-bottom: calc(var(--save-bar-room) + 4rem + env(safe-area-inset-bottom));
+  }
 }
 
 /* Renumber: what it did, and the dialog that shows what it would do, which scrolls if long. */
@@ -8419,9 +8831,9 @@ input.switch:disabled {
   white-space: nowrap;
 }
 
-/* A Task's state markers (Claimed, Child Tasks done, what is going on below), one wrapping row on
-   its Card and in its panel. Blocked is one in the panel only, as a Card has the lock by its title.
-   They are not Labels: no pill, and Blocked has an icon and its own colour. */
+/* A Task's state markers (Claimed, Child Tasks done or their Runs, what is going on below), one
+   wrapping row on its Card and in its panel. Blocked is one in the panel only, as a Card has the
+   lock by its title. They are not Labels: no pill, and Blocked has an icon and its own colour. */
 .state-markers {
   display: flex;
   flex-wrap: wrap;
@@ -8478,6 +8890,15 @@ input.switch:disabled {
   display: block;
   height: 100%;
   background: var(--state-ready);
+}
+
+/* A count and its state stay on one line; the list wraps between them, in the panel's heading too. */
+.run-state-counts {
+  white-space: normal;
+}
+
+.run-state-counts > .desk-state {
+  white-space: nowrap;
 }
 
 .card-parent-note {

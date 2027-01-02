@@ -30,6 +30,7 @@ export function QueueTab({ projectId }: { projectId: number }) {
               <span className="run-card-position">{row.position}.</span> {row.taskTitle}
             </span>
             <small className="run-card-meta">{row.workflowName}</small>
+            {row.priority && <small className="run-card-meta">{row.priority}</small>}
             <small className="run-card-meta">{row.reason ?? 'Waiting its turn'}</small>
             <small className="run-card-meta">Waiting {row.waited}</small>
           </button>
