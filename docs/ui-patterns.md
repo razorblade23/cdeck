@@ -21,7 +21,7 @@ Rules for choosing:
 
 1. **If it waits on you, it goes on the Desk**, under Needs you, and opens in one press the place where you answer it. Never only a badge, a menu entry or a colour on a Card.
 2. **If it is about one Task, it goes in the Task panel** first. It earns a place on the Card only if it helps you choose among Cards without opening them.
-3. **A Card keeps to its title, its Run's line, one row of controls, a line for its Assessment and its Labels.** While the Run is unfinished, its line is in that row, in the place of **Start**. A new control there must matter often enough to push another into the panel.
+3. **A Card keeps to its title, the Priority set on it, its Run's line, one row of controls, a line for its Assessment and its Labels.** While the Run is unfinished, its line is in that row, in the place of **Start**. A new control there must matter often enough to push another into the panel.
 4. **If you choose it once, it is a setting.** If you choose it each time, it is an option where you start the work, with the last or default choice already made.
 5. **Extend a place before adding one.** A new page needs a question that no place in the table answers.
 

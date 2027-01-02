@@ -2364,6 +2364,37 @@ a.panel-primary {
   overflow-wrap: anywhere;
 }
 
+/* The level set on a Task itself, on its Card: a word, in no state's colour. */
+.card-priority {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* The Task panel's Priority. Its row says where the level comes from, by a Track's name at times,
+   which wraps rather than being cut. */
+section[aria-label='Priority'] .fold-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Going back and the levels, as toggles that wrap. */
+.priority-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.priority-choices button[aria-disabled='true'] {
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .priority-choices button {
+    min-height: 2.75rem;
+  }
+}
+
 /* A control shown as an icon alone (IconButton), quiet until hovered, which names itself in a
    tooltip. After the base button and link styles, whose looks it replaces. */
 .icon-button {
