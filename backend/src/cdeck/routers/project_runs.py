@@ -6,8 +6,9 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlmodel import col, select
 
-from cdeck.board import blockers
+from cdeck.board import blockers, priority
 from cdeck.board.models import Task
+from cdeck.board.priority import Priority
 from cdeck.board.projects import get_project
 from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import SessionDep
@@ -39,6 +40,7 @@ class ProjectRun(BaseModel):
     workflow_id: str
     workflow_name: str
     state: RunState
+    priority: Priority  # its Task's, as the Queue is ordered by it (ADR-0087)
     step_key: str | None  # the Step it has reached last
     created_at: datetime
     finished_at: datetime | None
@@ -81,6 +83,7 @@ def list_project_runs(project_id: int, session: SessionDep):
         latest[step.run_id] = step
     loaded = blockers.Blockers.load(session, [project_id])
     numbers = numbers_of(session, [run.task_id for run in runs])
+    given = priority.of_runs(session, runs)
     position = 0
     reads = []
     for run in runs:
@@ -97,6 +100,7 @@ def list_project_runs(project_id: int, session: SessionDep):
                 workflow_id=run.workflow_id,
                 workflow_name=run.workflow_name,
                 state=run.state,
+                priority=given[run.id].priority,
                 step_key=step.key if step else None,
                 created_at=run.created_at,
                 finished_at=run.finished_at,

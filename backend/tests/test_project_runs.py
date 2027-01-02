@@ -10,10 +10,12 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import attempt_directory, dispatched, finished
 from test_agent_step_runs import succeeds
+from test_board_reads import queries_of
 from test_gate_steps import GATE
 from test_plan_hold import LOOK, hold, reporting_session
 from test_projects import make_project
 from test_tasks import make_task
+from track_helpers import add_kinds, assess, project_of, rule
 from workflow_helpers import write_workflow
 
 from cdeck.routers.project_runs import FINISHED_LIMIT
@@ -153,3 +155,34 @@ def test_the_queue_position_follows_the_order_the_scheduler_starts_runs_in(
         (second["id"], 2),
     ]
     assert first["id"] < second["id"]  # Run.id is the start order (in_start_order)
+
+
+def test_each_run_has_its_priority_in_the_same_queries_however_many_there_are(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    (tmp_path / "a").mkdir()
+    project = make_project(client, tmp_path / "a", "mine")
+    write_workflow(workflows, "gated", GATE)
+    add_kinds(client, project["id"], recall="A product to call back.")
+    rules = project_of(client, project["id"])["tracks"]
+    hotline = rule("hotline", "human", kinds=["recall"], priority="urgent")
+    body = {"tracks": [rules[0], hotline, rules[-1]]}
+    assert client.patch(f"/api/projects/{project['id']}", json=body).status_code == 200
+
+    def waiting(title: str, kind: str | None) -> int:
+        task_id = make_task(client, project["id"], title)["id"]
+        if kind is not None:
+            assert assess(client, task_id, kind).status_code == 200
+        return dispatched(client, task_id, "gated")["id"]
+
+    urgent, untriaged = waiting("a", "recall"), waiting("b", None)
+    path = f"/api/projects/{project['id']}/runs"
+    queries = queries_of(client, path)
+
+    assert {r["run_id"]: r["priority"] for r in project_runs(client, project["id"])} == {
+        urgent: "urgent",
+        untriaged: "normal",
+    }
+    for title in "cde":
+        waiting(title, "recall")
+    assert queries_of(client, path) == queries

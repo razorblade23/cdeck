@@ -255,8 +255,8 @@ While it waits, the Card and the Desk say "waiting for T-4", "waiting for T-4 an
 The blockers are read afresh until its first Step begins: one you add holds it, one you remove or delete no longer does, and one that leaves Done holds it again.
 
 **When it starts.**
-When the last blocker is in Done and merged, the Run takes its turn by when it was begun, as any Queued Run does, and the limits, the Plan threshold and a live Session hold it then as they hold any Run.
-Until cdeck's next look it shows Queued with no reason, and a younger Run begun meanwhile doesn't take the place it could use.
+When the last blocker is in Done and merged, the Run takes its turn by its Priority and when it was begun, as any Queued Run does, and the limits, the Plan threshold and a live Session hold it then as they hold any Run.
+Until cdeck's next look it shows Queued with no reason, and a Run behind it in the Queue, begun meanwhile, doesn't take the place it could use.
 No Notification is sent when it starts.
 Once its first Step has begun no blocker stops the Run, and a Retry never looks at them.
 
@@ -324,22 +324,26 @@ It then starts by itself.
 A Run never stops a Session.
 While a Step is running, you can't open a Session on its Task or remove the Task's Worktree.
 
-Queued Runs start oldest first, across all Projects, where they compete for a place: the oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
+Queued Runs start by [Priority](tracks.md#priority), highest first, and oldest first within one, across all Projects, where they compete for a place.
+A Run has the Priority its Task's Track has now, and `normal` while the Task is untriaged, so a Project whose Tracks set none runs oldest first.
+The oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
+The order is strict: a Low Run waits for as long as higher ones keep coming.
 
-- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that older Queued Runs could use: it leaves one for each of them that competes with it, and starts only if one is left over.
+- A Run ahead of another is one of a higher Priority, or an older one of the same.
+- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that Queued Runs ahead of it could use: it leaves one for each of them that competes with it, and starts only if one is left over.
   They compete in their shared Project under the same limit (both read-only, or both changing files), under the ceiling, or both on local Backends.
-  An older Run on another Project never holds a newer one back while the ceiling has room for both, nor does an older read-only Run hold back a newer file-changing one, or the other way round.
-  A Run held back for an older one shows what its own step waits for, `a free place` or `a free place for read-only steps`.
+  A Run on another Project never holds one back while the ceiling has room for both, nor does a read-only Run hold back a file-changing one, or the other way round.
+  A Run held back for one ahead of it shows what its own step waits for, `a free place` or `a free place for read-only steps`.
   It is Queued, waiting for a free place, even while one is free for a moment.
-  So with two free places and two such older Runs, the newer one waits, and with three it starts.
+  So with two free places and two such Runs ahead, it waits, and with three it starts.
   This holds for the Project's limits, the ceiling and the local limit.
-- With no such older Run and nothing else to wait for, the Step starts at once.
+- With no such Run ahead and nothing else to wait for, the Step starts at once.
   Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run.
   After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
-- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of older Queued Runs, but only where its next step counts under the same limit as the step it just finished (changing files, read-only, or local); a step of another kind queues by age.
-  An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when an older Queued Run may have the place.
-  If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by age.
-- An older Queued Run that can't start for a reason of its own (a cancelled step still stopping, its Task's Session, or a Worktree that can't be made while its Project is busy, such as while a Session is being opened) holds up no other.
+- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of Queued Runs, whatever their Priority, but only where its next step counts under the same limit as the step it just finished (changing files, read-only, or local); a step of another kind queues by Priority and age.
+  An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when a Queued Run ahead of it may have the place.
+  If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by Priority and age.
+- A Queued Run that can't start for a reason of its own (a cancelled step still stopping, its Task's Session, or a Worktree that can't be made while its Project is busy, such as while a Session is being opened) holds up no other.
 
 Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it.
 Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk).
@@ -915,7 +919,7 @@ In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom ta
 | Tab | What it lists |
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), At a Join, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
-| **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
+| **Queue** | One Project's Queued Runs in the order they will run, each with its place, its [Priority](tracks.md#priority) where that isn't Normal, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project, [grouped by Project](#the-workflows-tab): its name (the file's `name:`, or else its id) with the file name under it, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
 Each group on the Runs tab carries the number of its Runs.

@@ -4617,6 +4617,7 @@ export interface components {
              * @enum {string}
              */
             state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
+            priority: components["schemas"]["Priority"];
             /** Step Key */
             step_key: string | null;
             /**

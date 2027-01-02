@@ -71,9 +71,9 @@ def try_to_start(ctx: AgentSteps, db: Session, run_id: int) -> None:
 
 def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """Start the Attempt that the Agent step or Model step waits to start, as soon as nothing
-    holds it up: its Task has no Session, there is room under the cap that no older Queued
-    Run could use and a step that changes files has its Task's Worktree, which is made now if
-    it has none.
+    holds it up: its Task has no Session, there is room under the cap that no Queued Run
+    ahead of it could use and a step that changes files has its Task's Worktree, which is made
+    now if it has none.
     Whether anything changed.
     """
 
@@ -224,8 +224,8 @@ def _free_places(ctx: AgentSteps, db: Session, places: Places) -> int:
 def _coming_definition(ctx: AgentSteps, db: Session, run: Run) -> dict[str, Any] | None:
     """The definition of the Agent step or Model step a Queued Run waits to start. For a Run
     freed from its Task's blockers that has not reached a Step yet, that is its first Step if
-    it is one, so that a younger Run begun before the observer's next look does not take the
-    place it could use.
+    it is one, so that a Run behind it, begun before the observer's next look, does not take
+    the place it could use.
     """
     step = ctx.waiting_step(db, run)
     if step is not None:

@@ -93,7 +93,9 @@ A Queued Run starts by itself. The Run page says what it waits for. The usual re
 - **The Task has a Session open.** cdeck never stops your Session for a Run.
 - **The Task is Blocked.** The Run waits until the Tasks it depends on are done and merged.
 
-The **Queue** tab on the **Workflows** page shows a Project's waiting Runs, oldest first.
+The **Queue** tab on the **Workflows** page shows a Project's waiting Runs in the order they will run: oldest first, unless you've given a Track a higher or lower **Priority**.
+
+To have some work go first, open **Edit project** and set the Priority of its Track to **Urgent**, **High**, **Normal** or **Low**. A free place goes to the highest Priority that can use it. A Step that is already running isn't stopped.
 
 ## Find the work
 

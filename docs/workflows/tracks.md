@@ -118,8 +118,12 @@ ran under, the place of the matching rule and the Assessment then.
 Each Track but `human` has a **Priority**
 ([ADR-0087](../adr/0087-a-tasks-priority-comes-from-its-track-and-orders-the-queue.md)): `urgent`,
 `high`, `normal` or `low`. `normal` is the default, and what a Track saved without one has. It is
-no condition: it changes neither what the Track matches nor which rules can never match. The
-Queue does not yet order Runs by it.
+no condition: it changes neither what the Track matches nor which rules can never match.
+
+A Task has its Track's Priority, and an untriaged Task is `normal`. The
+[Queue](using.md#queued-runs) is ordered by it: a free place goes to the highest Priority that can
+use it, and to the oldest Run within one. It is worked out when the Queue is read and not kept on
+the Run, so a changed Track, Assessment or rule list moves Runs that are already Queued.
 
 The Project API reads it as `priority` on each of `tracks`, null for `human` alone, and saves it
 with the list. A level that doesn't exist is refused (`track_priority_unknown`) at that Track's

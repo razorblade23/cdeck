@@ -1401,11 +1401,7 @@ class Runs:
         except Exception:
             logger.exception("Looking at the cancelled steps")
         with Session(self._engine) as db:
-            open_runs = db.exec(
-                select(Run).where(col(Run.state).in_(("queued", "running", "at_join")))
-            )
-            ordered = queue_order.in_start_order(db, open_runs)
-            run_ids = [run.id for run in ordered if run.id is not None]
+            run_ids = queue_order.ids_in_start_order(db, ("queued", "running", "at_join"))
         for run_id in run_ids:
             try:
                 changed |= self._look_at(run_id)
@@ -1736,7 +1732,7 @@ class Runs:
     ) -> None:
         """Reach the Run's next Step, or complete it if there is none. `continuing` says that an
         step has just succeeded and the Run goes straight on by itself, so the next one it
-        reaches may take the free place ahead of older Queued Runs.
+        reaches may take the free place ahead of the Queued Runs.
         """
         assert run.id is not None
         steps = list(
@@ -1844,8 +1840,8 @@ class Runs:
         if db.info.get(_START_AFTER_SAVE):  # see `begin_approved`
             run.state = "queued"
             return
-        # A Run going straight on passes older Queued Runs only to a step under the limit of the
-        # one it just finished; any other step queues by age (ADR-0035).
+        # A Run going straight on passes the Queued Runs only to a step under the limit of the
+        # one it just finished; any other step queues by Priority and age (ADR-0035, ADR-0087).
         continuing = continuing and self._same_limit_as_before(db, run, steps, step, definition)
         waiting = admission.waits_for(self, db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):
