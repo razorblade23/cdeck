@@ -33,6 +33,7 @@ Verification — run what the slice touched:
 - Backend: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest -q <affected test files>`
   - Fix formatting with `uv run ruff format .`; lint autofixes with `uv run ruff check --fix .`.
 - Frontend: `cd frontend && npm run lint && npm test && npm run build` (build includes `tsc -b`).
+- Browser, if you changed a page or a daily flow: `cd frontend && npm run test:browser -- <test files that cover it>` (`docs/testing.md#browser-tests`). Never the whole set.
 
 ## Running tests
 
