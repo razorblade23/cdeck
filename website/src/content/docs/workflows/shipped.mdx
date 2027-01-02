@@ -18,7 +18,7 @@ cdeck comes with six Workflows, called **Starting points**, and three skills of 
 
 `triage-local` needs a Backend named `local` in **Settings**. The [Model step](/cdeck/steps/model/) page says how to add one.
 
-After `triage`, the Track's Workflow starts by itself. After `triage-local` it waits for you to [start it](/cdeck/workflows/run/), also when Claude answered because the local call failed.
+After `triage`, the Track's Workflow [normally starts by itself](/cdeck/workflows/triage/#run-it). After `triage-local` it waits for you to [start it](/cdeck/workflows/run/), also when Claude answered because the local call failed.
 
 A new Project has no Workflow picked. Open **More**, then **Edit project**, pick your Triage Workflow and the Workflow of each [Track](/cdeck/workflows/tracks/) under **Tracks**, and press **Save**.
 
@@ -76,7 +76,7 @@ Before the first Run, fit the copy to your Project:
 - **Parallel Sessions.** `trivial`, `small`, `implement` and `breakdown` change files, so [turn them on](/cdeck/sessions/parallel/) for the Project.
 - **Grants.** The `python` and `node` [Grants](/cdeck/workflows/grants/) are examples. Keep what your Project uses, and correct the path to Node.
 - **Verify commands.** Where a file holds a commented `verify` block, put in your lint and format commands and uncomment it.
-- **Interface and tests.** If your Project has no interface or no tests, the head of `trivial`, `small` and `breakdown` says which Steps to take out. If it has an interface, fill in the `browser` Grant that the file holds as a comment, and add it to the Steps the comment names. Without it the Page check can't see your pages.
+- **Interface and tests.** If your Project has no interface or no tests, the head of `trivial`, `small` and `breakdown` says which Steps to take out. If it has an interface, fill in the `browser` Grant that the file holds as a comment, and add it to the Steps the comment names. For `breakdown`, that includes `build` in your copy of `implement`, which needs the same Grant in its own `grants:`. Without it the Page check can't see your pages.
 
 The copy is yours. A newer cdeck doesn't rewrite it. To bring it up to date, [have an Agent update your copy](/cdeck/workflows/update-copies/).
 
