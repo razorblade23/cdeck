@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import stand_in_claude
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run
+from run_helpers import dispatched, finished, get_run, retry_run
 from sqlmodel import Session
 from test_track_gate import answer, held
 from test_track_handover import TRIAGE, described, returns, triaging
@@ -108,6 +108,27 @@ def test_the_notes_of_two_runs_in_a_row_add_up(
         ("cdeck", "Brief Fix it."),
         ("cdeck", "Second Fix it."),
     ]
+
+
+def test_a_note_the_run_wrote_before_a_retry_is_held_once(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "triage", BRIEFING)
+    failure = stand_in_claude.result(None, subtype="error_during_execution", is_error=True)
+    routed = stand_in_claude.result({**DESCRIBED_SMALL, "outcome": "routed", "why": "One file."})
+    stand_in_claude.script(
+        claude,
+        sequence=[{"lines": [stand_in_claude.init(), end]} for end in (failure, routed)],
+    )
+    failed = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert failed["state"] == "failed", failed
+
+    retried = retry_run(client, failed["id"])
+    assert retried.status_code == 200, retried.text
+    ended = finished(client, failed["id"])
+
+    assert task_step_notes(client, ended["follow_on"]["run_id"]) == [("cdeck", "Brief Fix it.")]
 
 
 def test_a_note_of_a_deleted_run_with_the_same_id_is_not_held(
