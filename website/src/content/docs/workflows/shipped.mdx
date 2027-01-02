@@ -1,0 +1,79 @@
+---
+title: Workflows and skills that come with cdeck
+description: The six ready-made Workflows, the skills they call and how to start using them.
+---
+
+cdeck comes with six Workflows, called **Starting points**, and three skills of its own for the largest one. None of them is active by itself. You make your own copy of a Workflow, and your Project runs it once you pick it.
+
+## The Workflows
+
+| Starting point | What it does | You pick it for |
+| --- | --- | --- |
+| `triage` | An Agent reads the Task and says what it is: its Kind, Effort and Areas. It changes no files. | **Triage** |
+| `triage-local` | The same job, done by a model on your own machine, with Claude following if that call fails. | **Triage** |
+| `trivial` | An Agent builds the Task at once. The work is reviewed, fixed and tested. | A [Track](/cdeck/workflows/tracks/), such as Effort `trivial` |
+| `small` | An Agent writes a brief and you approve it at a [Gate](/cdeck/steps/gate/). Then the same as `trivial`. | A Track, such as Effort `small` |
+| `breakdown` | Asks you questions, writes a spec, splits it into Child Tasks, builds each and reviews the whole. | A Track, such as Effort `large` |
+| `implement` | Builds one Child Task and commits it. | Nothing. `breakdown` runs it. |
+
+`triage-local` needs a Backend named `local` in **Settings**. The [Model step](/cdeck/steps/model/) page says how to add one.
+
+A new Project has no Workflow picked. Pick **Triage** and the Workflow of each [Track](/cdeck/workflows/tracks/) under **More**, then **Edit project**.
+
+[Triage](/cdeck/workflows/triage/), [how a Run reviews its work](/cdeck/workflows/review/) and [Breaking down big Tasks](/cdeck/workflows/breakdown/) explain what happens in them.
+
+## The skills they call
+
+A skill is a set of instructions your Agent loads by name. The Starting points are written for Claude Code and call these:
+
+| Skill | Comes from | Called by |
+| --- | --- | --- |
+| `breakdown-grill` | cdeck | `breakdown`, to ask you rounds of questions until the design is settled |
+| `breakdown-spec` | cdeck | `breakdown`, to write the spec from your answers |
+| `breakdown-tickets` | cdeck | `breakdown`, to split the spec into Child Tasks |
+| `mattpocock-skills:triage` | The plugin | `triage`, and `small` for its brief |
+| `mattpocock-skills:implement` | The plugin | `trivial`, `small` and `implement` |
+| `mattpocock-skills:code-review` | The plugin | `breakdown`, in its review |
+| `mattpocock-skills:pr` | The plugin | `trivial`, `small` and `breakdown`, for the Pull request's description |
+
+The three `breakdown-*` skills are cdeck's versions of skills from [mattpocock-skills](https://github.com/mattpocock/skills), changed to run without anyone to talk to. They change no files: they return their questions, spec or list to the Run. You can [read them on GitHub](https://github.com/razorblade23/cdeck/tree/main/docs/workflows/skills).
+
+## Install the skills
+
+Install the plugin in Claude Code:
+
+```text
+/plugin install mattpocock-skills@claude-plugins-official
+```
+
+Then run `/setup-matt-pocock-skills` once in a Claude Code session in your repository. The `triage` skill reads from it how your issues and labels are set up.
+
+For `breakdown`, also copy cdeck's three skills. Run this in the directory you cloned cdeck into:
+
+```sh
+mkdir -p ~/.claude/skills
+cp -r docs/workflows/skills/breakdown-* ~/.claude/skills/
+```
+
+cdeck's setup wizard also offers to install the plugin and to copy the three skills.
+
+## Make your copy
+
+Open **Workflows**, then the **Workflows** tab, and press **New Workflow**. Type a file name, tick your Projects, choose the Starting point and press **Create**. If the file has Grants, cdeck lists what they let Agents reach, and you press **Confirm and create**.
+
+In a terminal, `cdeck workflow templates` lists the Starting points and what each needs, and `cdeck workflow templates small` prints one.
+
+Before the first Run, fit the copy to your Project:
+
+- **Parallel Sessions.** `trivial`, `small`, `implement` and `breakdown` change files, so [turn them on](/cdeck/sessions/parallel/) for the Project.
+- **Grants.** The `python` and `node` [Grants](/cdeck/workflows/grants/) are examples. Keep what your Project uses, and correct the path to Node.
+- **Verify commands.** Where a file holds a commented `verify` block, put in your lint and format commands and uncomment it.
+- **Interface and tests.** The head of `trivial`, `small` and `breakdown` says which Steps to take out if your Project has neither, and the file holds a `browser` Grant as a comment for the Page check.
+
+The copy is yours. A newer cdeck doesn't rewrite it. To bring it up to date, [have an Agent update your copy](/cdeck/workflows/update-copies/).
+
+## Where to go next
+
+- Change what a copy does: [The Workflow file](/cdeck/workflows/file/).
+- Let the Project pick between your copies: [Tracks](/cdeck/workflows/tracks/).
+- Start one on a Task: [Start a Run](/cdeck/workflows/run/).
