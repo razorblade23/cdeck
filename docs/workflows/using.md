@@ -715,7 +715,7 @@ The Parent Run goes on once they are Queued.
 
 The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and reviews that branch against the spec, which stays a Note on the Task, in a [Repeat that ends](README.md#the-review-repeat), before it Notifies you.
 Where every child Completed, what blocks goes to an Agent step that fixes it on that branch and commits, at most twice.
-Its Merge step, where the review and the Page check were `clean` (or overruled by you) and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it; otherwise that stays yours (with **Merge**).
+Its Merge step, where the review and the Page check were `clean` (or overruled by you) and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it and the Task's Track, and the Track of each Task whose work is on the branch, [does too](tracks.md#may-merge-without-you); otherwise that stays yours (with **Merge**).
 
 ### Merging blockers (`cdeck:blockers`)
 
