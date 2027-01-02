@@ -72,7 +72,8 @@
 #            `github_down` makes every read of the stand-in GitHub fail until `github_up`
 #   merge_sample   adds the Project Orchard, with a GitHub repo of the stand-in `gh`, a bare
 #            `origin` and a Task ($MERGE) whose Worktree branch ($MERGE_HEAD) can be merged. The
-#            stand-in opens and merges its Pull request, by moving `main` of $MERGE_ORIGIN
+#            stand-in opens and merges its Pull request, by moving `main` of $MERGE_ORIGIN. The check of
+#            its commit has passed, so a press merges after about a minute (ADR-0086)
 #   queued_run     Dispatches the blocked Task $BLOCKED, so that its Run is Queued until the blocker
 #            is gone
 #   idea_sample    adds an Idea of the Sample Project to the Inbox
@@ -276,7 +277,11 @@ cat > "$S/bin/gh" <<GH
 #!/bin/sh
 # What merge_sample adds is answered apart, once it has been called.
 if [ -f "$S/pulls.json" ]; then
-  case "\$*" in "pr "*|"repo "*|*"pullRequests("*) exec "$PY" "$S/pulls.py" "$S/pulls.json" "\$@" ;; esac
+  case "\$*" in
+    "pr "*|"repo "*|*"pullRequests("*|*repos/sample/orchard/commits/*/check-runs|\\
+    *repos/sample/orchard/commits/*/status|*repos/sample/orchard/commits/*/check-suites)
+      exec "$PY" "$S/pulls.py" "$S/pulls.json" "\$@" ;;
+  esac
 fi
 exec "$PY" "$S/gh.py" "\$@"
 GH
@@ -1318,6 +1323,8 @@ task = post(f"projects/{project}/tasks", {"title": "Write down when to prune", "
 db = sqlite3.connect(root / "cdeck.db")
 db.execute("pragma busy_timeout = 10000")
 db.execute("update task set worktree_branch = ?, worktree_path = ? where id = ?", (branch, str(worktree), task))
+# GitHub dates a Pull request in whole seconds: one of the second the Task was made in would count as older.
+db.execute("update task set created_at = datetime(created_at, '-1 minute') where id = ?", (task,))
 db.commit()
 print(f"export MERGE={task} MERGE_ORIGIN={origin} MERGE_HEAD={git(worktree, 'rev-parse', 'HEAD')}")
 PYTHON
@@ -1386,6 +1393,14 @@ match arguments[:2]:
                 for p in pulls if p["head"] == json.loads(branch) and "merged" in p
             ]}
         print(json.dumps({"data": {"repository": repository}}))
+    case ["api", _] if asked := re.fullmatch(
+        rf"repos/{state['repo']}/commits/(\w+)/(check-runs|status|check-suites)", arguments[-1]
+    ):
+        commit, kind = asked.groups()
+        git("cat-file", "-e", f"{commit}^{{commit}}")  # GitHub fails for a commit it does not have
+        listed = {"check-runs": "check_runs", "status": "statuses", "check-suites": "check_suites"}[kind]
+        found = [{"name": "build", "status": "completed", "conclusion": "success"}] if kind == "check-runs" else []
+        print(json.dumps({"total_count": len(found), listed: found}))
     case _:
         sys.exit(f"The stand-in gh does not know: {' '.join(arguments[:2])}")
 PYTHON
