@@ -112,7 +112,9 @@ def _taken_in(db: Session, task_id: int) -> list[int | None]:
     ):
         for record in (output, combining):
             if isinstance(record, dict):
-                found += [entry.get("task_id") for entry in entries(record.get("combined"))]
+                # `held`: of a step whose merges may have stayed on a branch not put back.
+                for key in ("combined", "held"):
+                    found += [entry.get("task_id") for entry in entries(record.get(key))]
     blockers = {first for _, first in runs if first is not None}
     blockers |= set(
         db.exec(select(RunBlocker.blocked_by_run_id).where(col(RunBlocker.run_id).in_(run_ids)))

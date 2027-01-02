@@ -434,8 +434,8 @@ def kept_on_rerun(step: "Step") -> dict[str, Any] | None:
     """The output of a Step that is to run again: None, but for a Combine step whose earlier try
     may have left its merges on the branch, whose Tasks' Tracks `merge_permission` still asks.
     """
-    combined = (step.output or {}).get("combined") if step.type == "combine" else None
-    return {"combined": combined} if combined else None
+    held = (step.output or {}).get("held") if step.type == "combine" else None
+    return {"held": held} if held else None
 
 
 def task_deleted_or_done(step: "Step", *, deleted: bool, done_at_gate: bool) -> None:

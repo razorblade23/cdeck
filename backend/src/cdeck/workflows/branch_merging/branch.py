@@ -326,7 +326,8 @@ def _put_back(git: Git, step: Step) -> _PutBack:
     assert at is not None
     back = _restore(git, step)
     if back.state != "back" or at.floor:
-        step.output = {**(step.output or {}), "combined": at.combined}
+        # Not `combined`, which the Run page and `history` tell: some may not have been merged.
+        step.output = {**(step.output or {}), "held": at.combined}
     return back
 
 

@@ -166,7 +166,7 @@ def _step(
     if output is not None and not isinstance(output, dict):
         output = {"output": output}
     for name, value in (output or {}).items():
-        if step.type == "combine" and name in ("branch", "tip"):
+        if step.type == "combine" and name in ("branch", "tip", "held"):
             continue
         if step.type in _ENTRY_STEPS and name in ("combined", "left_out", "resolved"):
             told(_short(name), _entries(name, value))
