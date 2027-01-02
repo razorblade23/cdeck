@@ -241,7 +241,7 @@ The `resolve`, `fix_checks` and `verify` blocks don't take the key; a `verify.mo
 
 A Task step with a `note` may say what the Note is for ([ADR-0084](../adr/0084-a-note-has-a-category-and-can-be-superseded.md)):
 
-- `category`: one of `spec`, `brief`, `decision`, `research` or `report` ([Categories](../comments.md#categories-and-superseded-notes)). `continuation` and `carry-over` are cdeck's own and are refused, as is any other word. Without it the Note is plain.
+- `category`: one of `spec`, `brief`, `decision`, `research`, `report` or `triage` ([Categories](../comments.md#categories-and-superseded-notes)). `continuation` and `carry-over` are cdeck's own and are refused, as is any other word. Without it the Note is plain.
 - `supersedes: true`: marks the Task's earlier current Notes of the same Category by Agents or cdeck as Superseded by the new one, as a mark by cdeck. Your Notes are never marked. It needs a `category`.
 
 The marks are made with the Note, in one go with the step's success.
@@ -1365,9 +1365,10 @@ A `notes` on a step whose prompt never writes `{{ task }}` is allowed and matter
 
 - Your Notes and Carry-over Notes are always shown, whatever the list says, so `notes: []` leaves only those.
 - Superseded Notes are never shown.
+- A `triage` Note is headed as Triage's first look, to be checked, not fact.
 - The text ends with how many Notes were left out, of each Category, such as `Not shown: 1 spec, 2 reports, 1 superseded`.
 
-The shipped steps that implement, review or fix, the Page check and the step that writes the Pull request's description have `notes: [spec, brief, decision, research, plain]`.
+The shipped steps that implement, review or fix, the Page check and the step that writes the Pull request's description have `notes: [spec, brief, decision, research, triage, plain]`.
 Triage and the steps that write a brief or a spec have none.
 
 ### MCP servers (ADR-0058)

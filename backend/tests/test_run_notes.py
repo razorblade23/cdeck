@@ -148,6 +148,38 @@ def test_a_filter_keeps_your_notes_and_carry_over_notes_and_counts_the_rest() ->
     assert text.endswith("Not shown: 1 spec, 2 reports, 1 plain Note, 1 superseded")
 
 
+TRIAGE_NOTES = [
+    {"id": 1, "author": "cdeck", "text": "Looks like the parser.", "category": "triage"},
+    {"id": 2, "author": "agent", "text": "Built.", "category": "report"},
+]
+
+
+def test_a_triage_note_is_headed_as_a_first_look_to_be_checked() -> None:
+    text = rendering.task_text("Task T-1", "t", None, TRIAGE_NOTES, None)
+
+    assert (
+        "Note 1 (triage) by cdeck. Triage's first look, to be checked, not fact:\n"
+        "Looks like the parser." in text
+    )
+    assert "Note 2 (report) by an Agent:\nBuilt." in text
+
+
+@pytest.mark.parametrize(
+    ("categories", "given", "not_shown"),
+    [
+        (["triage"], True, "Not shown: 1 report"),
+        (["report"], False, "Not shown: 1 triage Note"),
+    ],
+)
+def test_a_filter_passes_triage_notes_or_leaves_them_out(
+    categories: list[str], given: bool, not_shown: str
+) -> None:
+    text = rendering.task_text("Task T-1", "t", None, TRIAGE_NOTES, None, categories=categories)
+
+    assert ("Looks like the parser." in text) is given
+    assert text.endswith(not_shown)
+
+
 def test_a_filter_may_name_plain() -> None:
     text = rendering.task_text("Task T-1", "t", None, NOTES, None, categories=["plain", "spec"])
 
@@ -180,6 +212,7 @@ steps:
     [
         ("[brief, plain]", ["a brief", "a plain one", "yours"], "Not shown: 1 spec"),
         ("[]", ["yours"], "Not shown: 1 spec, 1 brief, 1 plain Note"),
+        ("[triage]", ["yours"], "Not shown: 1 spec, 1 brief, 1 plain Note"),
     ],
 )
 def test_the_notes_setting_narrows_the_task_of_that_step_only(
@@ -236,7 +269,7 @@ def test_the_schema_lists_the_categories_of_note_category() -> None:
     assert defs["model"]["properties"]["notes"] == {"$ref": "#/$defs/agent/properties/notes"}
 
 
-GIVEN = ["spec", "brief", "decision", "research", "plain"]
+GIVEN = ["spec", "brief", "decision", "research", "triage", "plain"]
 
 
 @pytest.mark.parametrize(

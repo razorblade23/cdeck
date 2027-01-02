@@ -62,6 +62,17 @@ def test_note_with_a_category_and_what_it_supersedes(client: TestClient, cli, ta
     assert "task_id" not in old["superseded"] and old["superseded"]["task_number"]
 
 
+def test_an_agent_gives_the_category_triage(client: TestClient, cli, task: str) -> None:
+    ok(cli("note", task, "a look", "--category", "triage"))
+    ok(cli("note", task, "plain"))
+    _, plain = ids(client, cli, task)
+
+    ok(cli("mark", str(plain), "--category", "triage"))
+
+    notes = cli("show", task, "--json").json()["notes"]
+    assert [n["category"] for n in notes] == ["triage", "triage"]
+
+
 def test_a_refused_supersedes_adds_nothing(client: TestClient, cli, task: str) -> None:
     mine = user_note(client, cli, task)
 

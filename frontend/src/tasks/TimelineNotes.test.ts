@@ -365,7 +365,7 @@ test('a new Note is plain by default, and may be given a Category', async (t) =>
   const select = shown.fields('SELECT')[0]
   assert.deepEqual(
     select.childNodes.map((option) => option.textContent),
-    ['Plain', 'Spec', 'Brief', 'Decision', 'Research', 'Report'],
+    ['Plain', 'Spec', 'Brief', 'Decision', 'Research', 'Report', 'Triage'],
   )
   await shown.fill('TEXTAREA', 'second')
   await shown.fill('SELECT', 'brief')

@@ -184,7 +184,7 @@
         "notes": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["spec", "brief", "decision", "research", "report", "continuation", "carry-over", "plain"] },
+          "items": { "enum": ["spec", "brief", "decision", "research", "report", "triage", "continuation", "carry-over", "plain"] },
           "description": "The Categories of the Notes that `{{ task }}` shows in this step, `plain` for those without one. The user's own Notes and Carry-over Notes are always shown, and Superseded Notes never. Left out, every current Note is shown."
         },
         "changes_files": { "type": "boolean", "description": "True unless said." },
@@ -429,7 +429,7 @@
         "remove": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Labels to take off the Task." },
         "note": { "type": "string", "minLength": 1, "description": "A Note to add to the Task, which may name values of earlier steps. Added once, however often the step is carried out." },
         "category": {
-          "enum": ["spec", "brief", "decision", "research", "report"],
+          "enum": ["spec", "brief", "decision", "research", "report", "triage"],
           "description": "The Category of the step's Note. Left out, it is a plain Note. Needs a `note`."
         },
         "supersedes": {
