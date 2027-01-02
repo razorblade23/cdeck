@@ -126,14 +126,23 @@ test('a Child Task with a Run that is unfinished or Failed says its state, with 
   assert.deepEqual(says('failed'), { text: 'Failed', tone: 'failed' })
 })
 
+// T-1247: its work is not merged yet, so it is still open, but it must not read as not worked on.
+test('an open Child Task whose Run Completed says so', () => {
+  assert.deepEqual(childPlace({ column: 'later', latest_run_state: 'completed' }, 1), {
+    text: 'Completed',
+    tone: 'done',
+  })
+})
+
 test('a Child Task says where it is with no Run to say, and Done whatever its Run', () => {
-  for (const latest_run_state of [null, 'completed', 'cancelled'] as const) {
+  for (const latest_run_state of [null, 'cancelled'] as const) {
     assert.deepEqual(childPlace({ column: 'later', latest_run_state }, 1), {
       text: 'Open',
       tone: null,
     })
     assert.equal(childPlace({ column: 'now', latest_run_state }, 1).text, 'Now')
   }
+  assert.equal(childPlace({ column: 'now', latest_run_state: 'completed' }, 1).text, 'Now')
   assert.deepEqual(childPlace({ column: 'done', latest_run_state: 'failed' }, 1), {
     text: 'Done',
     tone: null,

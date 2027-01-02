@@ -25,3 +25,16 @@ test('the Child Tasks heading counts those in Intake apart where none counts', (
   assert.equal(progressWords({ child_progress: { done: 1, total: 2 }, children: [] }), '1/2 done')
   assert.equal(progressWords({ child_progress: null, children: [inIntake, inIntake] as never }), '2 in Intake')
 })
+
+// T-1247: a Completed Child Run leaves its Child Task open until the merge, so `0/3 done` alone hid it.
+test('how far a Parent Task is counts its open Child Tasks whose Run Completed', () => {
+  const child = (column: string, latest_run_state: string) => ({ column, latest_run_state })
+  const children = [
+    child('later', 'completed'),
+    child('later', 'completed'),
+    child('now', 'completed'),
+    child('later', 'running'),
+  ]
+  const words = progressWords({ child_progress: { done: 0, total: 4 }, children: children as never })
+  assert.match(words, /\b3 completed\b/i)
+})
