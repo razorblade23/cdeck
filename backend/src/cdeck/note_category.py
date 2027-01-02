@@ -4,7 +4,9 @@ the server and the `cdeck task` command, which share no other code, can both use
 
 from typing import Literal, get_args
 
-Category = Literal["spec", "brief", "decision", "research", "report", "continuation", "carry-over"]
+Category = Literal[
+    "spec", "brief", "decision", "research", "report", "triage", "continuation", "carry-over"
+]
 CATEGORIES: tuple[str, ...] = get_args(Category)
 # The two only cdeck gives: its own features go by them.
 CDECK_CATEGORIES: tuple[str, ...] = ("continuation", "carry-over")

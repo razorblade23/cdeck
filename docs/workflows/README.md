@@ -200,7 +200,7 @@ Where it changed a page, it then looks at it at phone and desktop size, the way 
 
 ## What a step reads of the Task's Notes
 
-The steps of `small`, `trivial`, `breakdown` and `implement` that implement, review or fix, the Page check and `describe` have [`notes: [spec, brief, decision, research, plain]`](spec.md#the-notes-a-step-is-given-adr-0084), so a report of finished work doesn't reach them. Your own Notes and Carry-over Notes always do. Triage and the steps that write a brief or a spec get every current Note.
+The steps of `small`, `trivial`, `breakdown` and `implement` that implement, review or fix, the Page check and `describe` have [`notes: [spec, brief, decision, research, triage, plain]`](spec.md#the-notes-a-step-is-given-adr-0084), so a report of finished work doesn't reach them. Your own Notes and Carry-over Notes always do. Triage and the steps that write a brief or a spec get every current Note.
 
 ## triage.yaml
 

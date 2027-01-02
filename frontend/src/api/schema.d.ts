@@ -2653,7 +2653,7 @@ export interface components {
             /** Id */
             id?: number | null;
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | null;
             /** Superseded By */
             superseded_by?: string | null;
         };
@@ -4144,12 +4144,12 @@ export interface components {
             /** Text From */
             text_from?: string | null;
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | "plain" | null;
         };
         /** NoteMarkWrite */
         NoteMarkWrite: {
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | "plain" | null;
             /** Superseded By Note Id */
             superseded_by_note_id?: number | null;
             /** Superseded By Task Id */
@@ -4182,7 +4182,7 @@ export interface components {
             /** Run Id */
             run_id?: number | null;
             /** Category */
-            category: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | null;
+            category: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | null;
             superseded: components["schemas"]["SupersededRead"] | null;
             /** Supersedes */
             supersedes: components["schemas"]["NoteRef"][];
@@ -4201,7 +4201,7 @@ export interface components {
             /** Text */
             text: string;
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | "plain" | null;
             /** Supersedes */
             supersedes?: number[] | null;
         };
