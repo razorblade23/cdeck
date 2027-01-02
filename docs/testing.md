@@ -72,6 +72,18 @@ await cdeck.sh('reply "Done."')
 
 A state that no sample has belongs in `preview.sh`, as a variable or a function, not in a test's own seeding.
 
+### Page rules
+
+`pageRules.spec.ts` checks the rules of [UI patterns](ui-patterns.md) that every main page and drawer must keep:
+
+| Rule | A fault is |
+| --- | --- |
+| `focus` | The keyboard focus on the page's body after a press that opens, closes or changes something. |
+| `tab` | A control Tab or Shift+Tab never reaches, one that keeps the key, or one reached while a layer hides it. A live Terminal that takes your typing keeps Tab by design. |
+| `size` | At the phone's width, a button, link or fold under 44px tall. A link within a sentence, and what [UI patterns](ui-patterns.md#known-gaps) calls lower on purpose, are not. |
+
+The pages and drawers are listed in `pages.ts`: a new one is added there, with how to open and close it by the keyboard. The faults that exist now are listed in `knownFailures.ts`, each with its page, rule, controls and the Task that is to fix it. Only a fault that isn't listed fails the tests, and so does a listed one that is gone: the Task that fixes a fault takes it off the list. A new entry needs an open Task. The message names the page, the rule and the control as the list does, so it can be copied from there. `rules.spec.ts` shows that each rule fails on a page that breaks it.
+
 ### In an Agent's Sandbox
 
 Chromium can't use its own sandbox there; Playwright already starts it with `--no-sandbox`. It needs Unix sockets, and read access to `~/.cache/ms-playwright`: in a Workflow, give the step a Grant with `unix_sockets: true` and `read: [~/.cache/ms-playwright]`. The step can't download Chromium, so install it on the machine beforehand. `npm run test:browser` finds it there although a step has a [cache of its own](workflows/spec.md).
