@@ -1780,7 +1780,7 @@ The Note.
 ```
 
 The `state` is `open`, `intake` (also a Task below one in Intake), `done` or `wontfix` (in Done with that Label).
-A Linked Task that was never taken on has only its number, title and `state`, whatever its Column: a stranger wrote the rest, and it must not steer how your own Task is assessed.
+A Task made of an Issue and never taken on has only its number, title and `state`, whatever its Column and also once it is Unlinked: a stranger wrote the rest, and it must not steer how your own Task is assessed.
 
 The folder is made for the Attempt in its private temporary directory, and removed with it.
 Both Agents may read it, through both layers of the Sandbox, and write nothing in it. It needs no Grant.

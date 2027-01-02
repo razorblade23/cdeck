@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from sqlmodel import Session, col, or_, select
 
-from cdeck.board import blockers, task_numbers
+from cdeck.board import blockers, task_numbers, task_source
 from cdeck.board.label_table import WONTFIX, TaskLabel
 from cdeck.board.models import Note, Task, utcnow
 from cdeck.board.task_tree import TaskTree
@@ -71,8 +71,11 @@ def folder_files(db: Session, task: Task) -> dict[str, str]:
     found = list(db.exec(query))
     tree = TaskTree.load(db, [task.project_id])
     dropped = set(db.exec(wontfix.where(col(TaskLabel.task_id).in_([t.id for t in found]))))
-    # A stranger wrote the text of a Linked Task that was never taken on: only its title goes in.
-    unread = {t.id for t in found if t.issue_number is not None and t.taken_on_at is None}
+    # A stranger wrote the text of an Issue's Task that was never taken on: only its title goes in.
+    # One Unlinked since has no Issue any more, but no Agent or finding it came from either.
+    waiting = [t for t in found if t.taken_on_at is None]
+    source = task_source.of(db, waiting)
+    unread = {t.id for t in waiting if t.issue_number is not None or t.id not in source}
     notes = _current_notes(db, [t.id for t in found if t.id not in unread])
     files = {}
     for other in found:
