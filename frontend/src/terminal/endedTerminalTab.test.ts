@@ -315,9 +315,13 @@ test('while it is connecting, Tab does not take the focus away from who is typin
 })
 
 test('while it is reconnecting, Tab does not take the focus away from who is typing', async (t) => {
-  const { socket, focused } = await showLive(t)
+  const { before, socket, focused } = await showLive(t)
   socket.onclose?.()
   await settle()
+  pressTab()
+  assert.equal(focused(), 'Terminal input')
+  // It stays a Tab stop, for the Session that comes back.
+  before.focus()
   pressTab()
   assert.equal(focused(), 'Terminal input')
 })
@@ -363,9 +367,12 @@ test('once the Session has ended, Tab leaves a Terminal that was given the focus
 
 for (const reason of ['no_session', 'task_not_found']) {
   test(`with nothing to connect to (${reason}), Tab leaves the Terminal`, async (t) => {
-    const { input, statuses, close, focused } = await show(t)
+    const { before, input, statuses, close, focused } = await show(t)
     await close({ type: 'error', reason, message: 'Nothing to show' })
     assert.deepEqual(statuses, [{ kind: reason }])
+    before.focus()
+    pressTab()
+    assert.equal(focused(), 'after')
     input.focus()
     pressTab()
     assert.equal(focused(), 'after')
