@@ -872,7 +872,7 @@ Where Child Runs were cancelled with the Parent but none comes back, a warning s
 If any text or the set of returning children changed since the form was read, nothing is restored: the form reads the list again and you Retry again once you've looked it over.
 A Parent cancelled before this existed has no child to bring back and isn't offered a Retry: it shows no Retry button, and its note says to Dispatch the Workflow again.
 A Failed Child Run can't be retried while its Parent Run is Cancelled; once the Parent is back At its Join, it can.
-A Cancelled Run that has begun Child Runs at any other Step, a Cancelled Child Run on its own and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried either: Dispatch the Workflow again.
+A Cancelled Run that has begun Child Runs at any other Step, a Cancelled Child Run on its own and a Run Cancelled at the Gate cdeck adds for a Track change or for a [Close suggestion](tracks.md#a-close-suggestion-adr-0089) can't be retried either: Dispatch the Workflow again.
 A Failed or Cancelled Run can be retried or accepted only while it is its Task's latest Run: after a later Run, the older one shows no Retry and takes no Accept.
 What **Retry from** does depends on where the Run was:
 

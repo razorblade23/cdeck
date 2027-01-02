@@ -21,6 +21,7 @@ from cdeck.board import (
 )
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import AssessmentSource, Task, Track
+from cdeck.board.parent_rules import ChildrenAnswer
 from cdeck.board.projects import get_project
 from cdeck.board.sessions import resume_refusal
 from cdeck.board.task_lookup import get_task
@@ -61,6 +62,7 @@ from cdeck.workflows import (
     records,
     repeating,
     retry_plan,
+    suggestion,
     task_text,
 )
 from cdeck.workflows.delegating import delegations_at
@@ -78,6 +80,7 @@ from cdeck.workflows.runs import (
 )
 from cdeck.workflows.step_facts import is_superseded
 from cdeck.workflows.step_kinds import holds_at_gate_types
+from cdeck.workflows.suggestion import SuggestionRead
 
 router = APIRouter(tags=["runs"])
 
@@ -467,6 +470,11 @@ class FindingMark(BaseModel):
 class RunAnswer(BaseModel):
     answer: str
     note: str | None = Field(default=None, max_length=2000)
+    # Accepting a Close suggestion finishes the Task, and may be refused with that finish's
+    # questions (ADR-0089): what to do with open Child Tasks, and the Queued Runs you agreed to
+    # start or Cancel. Nothing else reads them.
+    children: ChildrenAnswer | None = None
+    runs_answered: list[int] | None = None
     # The Gate's Step, as a Notification was told: refused if the Run waits at another Gate now.
     expected_step: int | None = None
     # The marks on single findings, which count only with an Answer that has `findings`.
@@ -637,6 +645,8 @@ class RunRead(BaseModel):
     dropped_blocker_title: str | None
     steps: list[StepRead]
     gate: GateRead | None
+    # The Close suggestion this Run waits at, or had your Answer on (ADR-0089).
+    suggestion: SuggestionRead | None = None
     asking: AskingRead | None
     # Of a Child Run, the Run that began it and the Answer that approved it; None for any other.
     parent: RunLinkRead | None
@@ -803,6 +813,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         held_by=held,
         steps=reads,
         gate=gate,
+        suggestion=suggestion.of_run(db, run),
         asking=asking,
         outline=outline(run.workflow["steps"]),
         retry=_read_retry(db, run, runs.git),
@@ -1165,7 +1176,16 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
     marks = {(m.step_key, m.number): m.state for m in body.findings or []}
-    runs.answer(session, run_id, body.answer, body.note, body.expected_step, marks)
+    runs.answer(
+        session,
+        run_id,
+        body.answer,
+        body.note,
+        body.expected_step,
+        marks,
+        children=body.children,
+        runs_answered=body.runs_answered,
+    )
     return read_run(session, _get_run(session, run_id), runs)
 
 

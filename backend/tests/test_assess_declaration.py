@@ -282,6 +282,7 @@ def test_the_published_schema_describes_assess() -> None:
         "areas",
         "reason",
         "note",
+        "suggest",
         "overlaps",
     }
     assert assess["description"] and all(p["description"] for p in assess["properties"].values())
@@ -375,3 +376,72 @@ def test_the_sentence_of_a_step_says_that_it_leaves_a_note() -> None:
 
     for sentence in said.values():
         assert sentence.endswith("Leaves what it found, its `found`, as a Note on the Task.")
+
+
+def suggesting(value: str, reason: str, related: str) -> str:
+    named = f"suggest: {{value: {value}, reason: {reason}, related: {related}}}"
+    return "{" + WHEN + ", kind: kind, reason: why, " + named + "}"
+
+
+def with_suggestion(value: str = "verdict", reason: str = "why", related: str = "tasks") -> str:
+    return (
+        assessing(suggesting(value, reason, related))
+        .replace(
+            "areas: {type: array, items: {type: string}}",
+            "areas: {type: array, items: {type: string}}\n"
+            "        tasks: {type: array, items: {type: integer}}\n"
+            "        verdict: {type: string, enum: [none, duplicate]}",
+        )
+        .replace("required: [", "required: [verdict, ")
+    )
+
+
+def test_an_assess_may_declare_a_suggestion(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    entry = only_entry(client, tmp_path, workflows, with_suggestion())
+
+    assert entry["unusable_reason"] is None
+
+
+@pytest.mark.parametrize(
+    ("named", "said"),
+    [
+        ({"value": "why"}, "`assess.suggest.value` names 'why', which must be a required `enum`"),
+        ({"reason": "tasks"}, "`assess.suggest.reason` names 'tasks', which must be a text"),
+        ({"related": "areas"}, "`assess.suggest.related` names 'areas', which must be a list"),
+        ({"related": "nope"}, "`assess.suggest.related` names 'nope', which must be a list"),
+    ],
+)
+def test_a_suggestion_naming_the_wrong_field_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path, named: dict, said: str
+) -> None:
+    entry = only_entry(client, tmp_path, workflows, with_suggestion(**named))
+
+    assert said in entry["unusable_reason"]
+
+
+def test_a_suggestion_on_a_model_step_with_a_backend_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    add_backend(client, name="local")
+    text = with_suggestion().replace(
+        "    type: agent\n    changes_files: false\n",
+        "    type: model\n    prompt: Triage it.\n    backend: local\n",
+    )
+
+    entry = only_entry(client, tmp_path, workflows, text)
+
+    assert "`assess.suggest` is not for a Model step with a `backend`" in entry["unusable_reason"]
+
+
+def test_the_sentence_of_a_step_says_that_it_may_wait_over_a_suggestion() -> None:
+    suggest = {"value": "verdict", "reason": "why", "related": "tasks"}
+    step = {"id": "triage", "type": "agent", "assess": {"suggest": suggest}}
+
+    [sentence] = step_sentences.sentences({"steps": [step]}).values()
+
+    assert sentence.endswith(
+        "Where its `verdict` says that the Task should not be done, the Run waits at a Gate "
+        "for you."
+    )

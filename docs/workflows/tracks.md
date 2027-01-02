@@ -335,6 +335,50 @@ A Run begun by a carried-over Approval has no Approval of its own, and under the
 move but to `human` goes through the Gate anyway, so a move to `human` from such a Run still only
 notifies. The Desk lists a Run At this Gate with the old and new Track (`track_from`, `track_to`).
 
+### A Close suggestion (ADR-0089)
+
+A Triage step's `assess:` may name `suggest:` ([spec](spec.md#a-suggestion-adr-0089)). Where the
+output suggests that a Task is a duplicate (`duplicate`), already done (`already_done`) or not
+worth doing (`not_worth_doing`), a **Close suggestion**, its Run waits At a Gate that cdeck adds,
+in no file, and only you close the Task.
+
+It counts only for the Task's first Assessment: an Escalate ignores it. The related Tasks are read
+as numbers of the Run's Project; the Task itself, numbers no Task has and repeats are dropped.
+
+| Suggested | With related Tasks | What happens |
+|---|---|---|
+| `duplicate` | a Task that is open, in Done or `wontfix` | Gate, listing those |
+| `duplicate` | only Tasks in Intake, or below one there | no Gate: each gets a Note, once per Run, that it looks like a duplicate of this Task, and this Task goes on |
+| `duplicate` | none left | no Gate: the Task goes on |
+| `already_done`, `not_worth_doing` | any | Gate |
+
+With both an open Task and one in Intake, only the open one counts, and the one in Intake gets no
+Note. "Goes on" is what happens without a suggestion.
+
+While the Gate waits, the Assessment is not saved and the Task stays untriaged; `assess.note` is
+written as the Gate opens. A waiting Gate holds up no other Run. The Gate's record holds the
+suggestion, the reason, the related Tasks and the Assessment. The Run read and the Desk give it as
+`suggestion` (`value`, `reason`, `related` with each Task's number, title and Column, `assessment`,
+`track` as the rules give it now, and `answer`, null while it waits). A Task read gives it while it
+waits, and, for a Task in Done, once you accepted it. Only you answer, never an Agent, and the
+Notification has no buttons.
+
+- **`accept`.** The Run ends as Completed, and then the Task is finished as `wontfix` exactly as by
+  your own press, with the same questions about open Child Tasks and Queued Runs (409
+  `children_open` or `queued_runs`, with nothing changed; answer again with `children` or
+  `runs_answered`). A live Session on the Task refuses it too. Nothing is written to GitHub, and
+  the Task stays untriaged. Each open Task it duplicates gets a Note by cdeck with the closed one's
+  number, title and text. A related Task that was deleted meanwhile is left out; a `duplicate` with
+  none left is refused (`suggestion_related_gone`) and the Gate stays.
+- **`refuse`.** The Assessment is saved, and the Run ends as Triage's Run does without a
+  suggestion: the Track is worked out by the rules as they are then, and the Approval is the Triage
+  Run's own, with the same rule for a Track that
+  [starts when taken on](#start-when-taken-on). Your Answer is not an Approval of its own. A Kind
+  or Area removed meanwhile leaves the Gate waiting and says which (`assessment_value_removed`).
+  A note you write with the Answer is in the [Carry-over Note](#the-carry-over-note).
+
+A Run cancelled at this Gate is not retried.
+
 ### The Carry-over Note
 
 When Triage's Run ends by setting the Assessment, cdeck writes a Note on the Task, by `cdeck`

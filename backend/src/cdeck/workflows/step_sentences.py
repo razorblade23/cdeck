@@ -68,10 +68,18 @@ def _model(step: dict) -> str:
 
 
 def _noting(step: dict) -> str:
-    """What a Step's `assess.note` adds to its sentence (ADR-0089)."""
+    """What a Step's `assess.note` and `assess.suggest` add to its sentence (ADR-0089)."""
     assess = step.get("assess")
     field = _text(assess, "note") if isinstance(assess, dict) else None
-    return "" if field is None else f" Leaves what it found, its `{field}`, as a Note on the Task."
+    noted = "" if field is None else f" Leaves what it found, its `{field}`, as a Note on the Task."
+    suggest = assess.get("suggest") if isinstance(assess, dict) else None
+    value = _text(suggest, "value") if isinstance(suggest, dict) else None
+    if value is None:
+        return noted
+    return (
+        f"{noted} Where its `{value}` says that the Task should not be done, the Run waits at a "
+        "Gate for you."
+    )
 
 
 def _condition(step: dict) -> str:

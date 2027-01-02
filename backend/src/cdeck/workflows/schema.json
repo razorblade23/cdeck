@@ -324,6 +324,29 @@
               "minLength": 1,
               "description": "Optional. A text field (`type: string`) of `output` that cdeck writes on the Task as a Note of the Category `triage` once the Assessment is accepted, superseding the earlier ones (ADR-0089). An empty one writes none. Not on a Model step with a `backend`."
             },
+            "suggest": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["value", "reason", "related"],
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The required `enum` field of `output` that holds what is suggested: duplicate, already_done or not_worth_doing. Any other value suggests nothing."
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The text field (`type: string`) of `output` that holds why."
+                },
+                "related": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The field of `output` that lists the numbers of the Tasks the suggestion rests on (`type: array`, `items: {type: integer}`)."
+                }
+              },
+              "description": "Optional. Where the output of the Task's first Assessment suggests that it should not be done, the Run waits for your Answer at a Gate cdeck adds (ADR-0089). Not on a Model step with a `backend`."
+            },
             "overlaps": {
               "type": "string",
               "minLength": 1,
