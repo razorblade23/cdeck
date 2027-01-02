@@ -185,9 +185,7 @@ def test_a_note_edited_since_it_was_held_is_left_out_once_the_chain_supersedes_i
         ending.task_notes = [HELD]
         ids = {"task_id": ending.task_id, "author": "cdeck", "run_id": ending.id}
         db.add(Note(id=901, text="Newer.", **ids))
-        db.add(
-            Note(id=900, text="Edited.", edited_at=utcnow(), superseded_by_note_id=901, **ids)
-        )
+        db.add(Note(id=900, text="Edited.", edited_at=utcnow(), superseded_by_note_id=901, **ids))
         db.commit()
 
         held_texts = [n["text"] for n in follow_on_notes.held_by_follow_on(db, ending)]
