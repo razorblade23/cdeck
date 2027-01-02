@@ -124,12 +124,16 @@ def test_a_note_the_run_wrote_before_a_retry_is_held_once(
     )
     failed = finished(client, dispatched(client, task["id"], "triage")["id"])
     assert failed["state"] == "failed", failed
+    add_note(client, task["id"], "Before the Retry.", "user")
 
     retried = retry_run(client, failed["id"])
     assert retried.status_code == 200, retried.text
     ended = finished(client, failed["id"])
 
-    assert task_step_notes(client, ended["follow_on"]["run_id"]) == [("cdeck", "Brief Fix it.")]
+    assert task_step_notes(client, ended["follow_on"]["run_id"]) == [
+        ("cdeck", "Brief Fix it."),
+        ("user", "Before the Retry."),
+    ]
 
 
 HELD = {"id": 900, "author": "cdeck", "text": "Held."}
