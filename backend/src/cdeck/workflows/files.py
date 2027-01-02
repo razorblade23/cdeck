@@ -1536,6 +1536,8 @@ def _assess_problem(
                 "(`type: string`) of the step's `output`.",
                 at,
             )
+    if "suggest" in assess and (problem := _suggest_problem(step, path, fields)):
+        return problem
     if "overlaps" in assess:
         overlaps = assess["overlaps"]
         schema_of_field = fields.get(overlaps, {})
@@ -1552,6 +1554,46 @@ def _assess_problem(
                 "of the step's `output`.",
                 (*path, "assess", "overlaps"),
             )
+    return None
+
+
+def _suggest_problem(step: dict, path: _Path, fields: dict[str, Any]) -> _Problem | None:
+    """What is wrong with `assess.suggest` (ADR-0089): `value` names a required `enum`, `reason`
+    a text field and `related` an array of Task numbers, on no Model step with a `backend`.
+    """
+    named, at = step["assess"]["suggest"], (*path, "assess", "suggest")
+    if "backend" in step:
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest` is not for a Model step with a `backend`, "
+            "whose Assessment waits for your Dispatch.",
+            at,
+        )
+    value = fields.get(named["value"], {})
+    if not value.get("_required") or not isinstance(value.get("enum"), list):
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest.value` names {named['value']!r}, which must be "
+            "a required `enum` of the step's `output`.",
+            (*at, "value"),
+        )
+    if fields.get(named["reason"], {}).get("type") != "string":
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest.reason` names {named['reason']!r}, which must "
+            "be a text field (`type: string`) of the step's `output`.",
+            (*at, "reason"),
+        )
+    related = fields.get(named["related"], {})
+    items = related.get("items")
+    if (
+        related.get("type") != "array"
+        or not isinstance(items, dict)
+        or items.get("type") != "integer"
+    ):
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest.related` names {named['related']!r}, which must "
+            "be a list of Task numbers (`type: array` with `items: {type: integer}`) of the "
+            "step's `output`.",
+            (*at, "related"),
+        )
     return None
 
 

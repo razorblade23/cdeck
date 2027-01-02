@@ -20,6 +20,7 @@ import {
   setQuestions,
   setRequired,
   setAssessField,
+  setSuggestField,
   typedNumber,
 } from './agentStep.ts'
 import { setText, typed } from './fieldEdits.ts'
@@ -355,6 +356,8 @@ const ASSESSED =
 
 const T = ['steps', 0]
 
+const NO_SUGGESTION = { value: null, reason: null, related: null }
+
 test('an assessment is added empty, filled in, changed and removed, the rest staying', () => {
   assert.equal(readAgent(ASSESSED, T).assess, null)
   const added = edited(ASSESSED, ...addAssess(T))
@@ -370,6 +373,7 @@ test('an assessment is added empty, filled in, changed and removed, the rest sta
     reason: '',
     note: null,
     overlaps: null,
+    suggest: NO_SUGGESTION,
   })
   let text = added
   text = edited(text, ...chooseValue(text, T, 'assessWhen', 'outcome', 'a', true))
@@ -384,6 +388,7 @@ test('an assessment is added empty, filled in, changed and removed, the rest sta
     reason: 'why',
     note: null,
     overlaps: 'near',
+    suggest: NO_SUGGESTION,
   })
   assert.ok(
     text.startsWith('# kept\n') && text.includes('# the step') && text.includes('custom: kept'),
@@ -397,6 +402,22 @@ test('an assessment is added empty, filled in, changed and removed, the rest sta
   assert.equal(readAgent(noted, T).assess!.note, 'found')
   assert.ok(!edited(noted, ...setAssessField(noted, T, 'note', '')).includes('note:'))
   assert.equal(edited(text, ...removeAssess(T)), ASSESSED)
+})
+
+test('the fields of a suggestion are named, renamed and taken out with it', () => {
+  const added = edited(ASSESSED, ...addAssess(T))
+  let text = edited(added, ...setSuggestField(added, T, 'value', 'outcome'))
+  text = edited(text, ...setSuggestField(text, T, 'reason', 'why'))
+  assert.deepEqual(readAgent(text, T).assess!.suggest, {
+    value: 'outcome',
+    reason: 'why',
+    related: null,
+  })
+  const renamed = edited(text, ...renameOutputField(text, T, 'why', 'because'))
+  assert.equal(readAgent(renamed, T).assess!.suggest.reason, 'because')
+  const one = edited(text, ...setSuggestField(text, T, 'value', ''))
+  assert.equal(edited(one, ...setSuggestField(one, T, 'reason', '')), added)
+  assert.deepEqual(setSuggestField(added, T, 'related', ''), [])
 })
 
 test('the last value of an assessment keeps its when, which is required', () => {

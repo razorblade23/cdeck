@@ -71,7 +71,13 @@ export type Assess = {
   reason: string | null
   note: string | null
   overlaps: string | null
+  /** The output fields `suggest:` names, each null where none is named. */
+  suggest: Record<SuggestField, string | null>
 }
+
+export const SUGGEST_FIELDS = ['value', 'reason', 'related'] as const
+
+export type SuggestField = (typeof SUGGEST_FIELDS)[number]
 
 export const ASSESS_FIELDS = ['kind', 'effort', 'areas', 'reason', 'note', 'overlaps'] as const
 
@@ -147,6 +153,11 @@ function readAssess(assess: Mapping): Assess {
     reason: textOr(assess.reason),
     note: textOr(assess.note),
     overlaps: textOr(assess.overlaps),
+    suggest: {
+      value: textOr(mapping(assess.suggest).value),
+      reason: textOr(mapping(assess.suggest).reason),
+      related: textOr(mapping(assess.suggest).related),
+    },
   }
 }
 
@@ -276,6 +287,11 @@ export function renameOutputField(text: string, path: Path, from: string, to: st
     ...rename('assess', 'when'),
     ...ASSESS_FIELDS.flatMap((key) =>
       textOr(get(step, ['assess', key])) === from ? [set(['assess', key])] : [],
+    ),
+    ...SUGGEST_FIELDS.flatMap((key) =>
+      textOr(get(step, ['assess', 'suggest', key])) === from
+        ? [set(['assess', 'suggest', key])]
+        : [],
     ),
   ]
 }
@@ -419,4 +435,20 @@ export function setAssessField(text: string, path: Path, key: AssessField, field
   }
   const { step } = read(text, path)
   return key in mapping(step.assess) ? [{ op: 'remove', path: [...path, 'assess', key] }] : []
+}
+
+/**
+ * Name the output field that is `suggest`'s `value`, `reason` or `related`. None takes the key out,
+ * and `suggest:` with it once it names nothing.
+ */
+export function setSuggestField(
+  text: string,
+  path: Path,
+  key: SuggestField,
+  field: string,
+): Edit[] {
+  const keys = ['assess', 'suggest', key]
+  if (field !== '') return [{ op: 'set', path: [...path, ...keys], value: field }]
+  const { step } = read(text, path)
+  return key in mapping(get(step, ['assess', 'suggest'])) ? [drop(step, path, keys)] : []
 }

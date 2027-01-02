@@ -8,7 +8,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
 from cdeck.workflows.models import MERGE_STEP_TYPE, RESOLVE_STEP_TYPE, Run, Step
-from cdeck.workflows.run_lookup import TRACK_GATE_KEY, definition_of
+from cdeck.workflows.run_lookup import SUGGESTION_GATE_KEY, TRACK_GATE_KEY, definition_of
 
 
 def merged_record(task: Task) -> dict[str, Any] | None:
@@ -38,6 +38,11 @@ def resolves(run: Run, step: Step) -> bool:
 def is_track_gate(step: Step) -> bool:
     """Whether the Step is the Gate cdeck added for a Track change, which a Retry refuses."""
     return step.key == TRACK_GATE_KEY
+
+
+def is_suggestion_gate(step: Step) -> bool:
+    """Whether the Step is the Gate cdeck added for a Close suggestion, which a Retry refuses."""
+    return step.key == SUGGESTION_GATE_KEY
 
 
 def merge_made(step: Step) -> bool:

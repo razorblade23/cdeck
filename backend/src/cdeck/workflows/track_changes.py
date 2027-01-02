@@ -27,6 +27,7 @@ from cdeck.workflows import (
     follow_on_notes,
     merge_verdict,
     rendering,
+    suggestion,
 )
 from cdeck.workflows.models import Run, Step, live
 from cdeck.workflows.run_context import AgentSteps, RunContext
@@ -37,6 +38,7 @@ from cdeck.workflows.run_lookup import (
     last_attempt,
     matching_field,
 )
+from cdeck.workflows.suggestion import Suggestion
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,7 @@ class AssessmentChange:
     areas: list[str] | None
     reason: str
     note: str | None = None  # the text of the field `assess.note` names
+    suggestion: Suggestion | None = None  # what `assess.suggest` says (ADR-0089)
 
 
 def assessment_change(assess: dict[str, Any] | None, output: Any) -> AssessmentChange | None:
@@ -76,6 +79,7 @@ def assessment_change(assess: dict[str, Any] | None, output: Any) -> AssessmentC
         areas=[rendering.as_text(a) for a in areas] if isinstance(areas, list) else None,
         reason=reason,
         note=text("note"),
+        suggestion=suggestion.read(assess, output),
     )
 
 
@@ -131,11 +135,12 @@ def change_assessment(
     """Apply the Assessment the output of the Step the Run is at gave; True where the Run goes on
     to its next Step (an Escalate that leaves the Track as it was).
 
-    For an untriaged Task it is the first Assessment: it is saved, routing works out the Track,
-    the Run ends Completed at once with every later Step Skipped, and the Workflow of the Track
-    begins as a new Run on the ending Run's Approval. Where a Step had an Attempt on a local
-    Backend (`local`), the Assessment is saved but the Approval does not pass on and no Run begins
-    (ADR-0028).
+    For an untriaged Task it is the first Assessment. A Close suggestion that counts holds the
+    Run At a Gate first, with nothing saved (ADR-0089). Otherwise it is saved, routing works out
+    the Track, the Run ends Completed at once with every later Step Skipped, and the Workflow of
+    the Track begins as a new Run on the ending Run's Approval. Where a Step had an Attempt on a
+    local Backend (`local`), the Assessment is saved but the Approval does not pass on and no Run
+    begins (ADR-0028).
 
     For a Task already triaged (an Escalate) the parts the Step gave replace those of its
     Assessment (the `areas` replace the list) and routing works out the Track again. The same
@@ -153,14 +158,10 @@ def change_assessment(
         ctx.fail(run, step, "assessment_incomplete", message)
         return False
     project = get_project(db, task.project_id)
-    known_areas = [area["name"] for area in project.areas]
     kind = change.kind or (before.kind if before else "")
     effort = change.effort or (before.effort if before else "")
     areas = list(dict.fromkeys(change.areas if change.areas is not None else task.areas))
-    removed = [f"the Area {a}" for a in areas if a not in known_areas]
-    if kind not in kinds.names(project):
-        removed.insert(0, f"the Kind {kind}")
-    if removed:
+    if removed := removed_values(project, kind, areas):
         # Removed from the Project while the step worked: the step can be retried.
         assert step.id is not None
         if (last := last_attempt(db, step.id)) is not None:
@@ -172,17 +173,23 @@ def change_assessment(
     assert task.id is not None
     assessment_note.write(db, run.id, task.id, step.key, change.note)
     after = routing.Assessment(kind, effort, frozenset(areas))
-    found = routing.route(after, project.track_rules)
     if before is None:
-        _save_assessment(task, after, areas, "triage", run, change.reason)
-        run.track_to, run.track_to_reason = found.track.name, change.reason
-        _end_run_at_step(ctx, db, run)
-        # A carried Approval is not passed on twice. (Normally unreachable: a Run begun by a
-        # carried Approval is on a triaged Task, and an Assessment is not cleared while a Run is
-        # unfinished.)
-        carried = run.carried_from_run_id is not None and run.approved_by_gate is None
-        _begin_follow_on(ctx, db, run, task, project, found, local=local, carried=carried)
+        if change.suggestion is None or not suggestion.hold(
+            ctx,
+            db,
+            run,
+            step,
+            task,
+            project,
+            change.suggestion,
+            after,
+            areas,
+            change.reason,
+            local,
+        ):
+            first_assessment(ctx, db, run, task, project, after, areas, change.reason, local=local)
         return False
+    found = routing.route(after, project.track_rules)
     # The Track the Run is on is the one it recorded as it began, not what today's rules give
     # the old Assessment.
     if run.track is not None:
@@ -205,11 +212,46 @@ def change_assessment(
     moved = _Move(was, before, after)
     if found.track.workflow == routing.HUMAN:
         _save_assessment(task, after, areas, "escalation", run, change.reason)
-        _end_run_at_step(ctx, db, run)
+        end_run_at_step(ctx, db, run)
         _begin_follow_on(ctx, db, run, task, project, found, moved=moved)
     else:
         _wait_for_go(ctx, db, run, task, project, found, moved)
     return False
+
+
+def removed_values(project: Project, kind: str, areas: list[str]) -> list[str]:
+    """What of an Assessment the Project no longer has, as a message names each."""
+    known = {area["name"] for area in project.areas}
+    removed = [f"the Area {a}" for a in areas if a not in known]
+    if kind not in kinds.names(project):
+        removed.insert(0, f"the Kind {kind}")
+    return removed
+
+
+def first_assessment(
+    ctx: AgentSteps,
+    db: Session,
+    run: Run,
+    task: Task,
+    project: Project,
+    after: routing.Assessment,
+    areas: list[str],
+    reason: str,
+    *,
+    local: bool,
+    by_answer: bool = False,
+) -> None:
+    """Save the Task's first Assessment, end the Run and begin the Workflow of its Track, as
+    Triage's Run does, whether it did so at once or after you refused its Close suggestion.
+    """
+    found = routing.route(after, project.track_rules)
+    _save_assessment(task, after, areas, "triage", run, reason)
+    run.track_to, run.track_to_reason = found.track.name, reason
+    end_run_at_step(ctx, db, run, by_answer=by_answer)
+    # A carried Approval is not passed on twice. (Normally unreachable: a Run begun by a carried
+    # Approval is on a triaged Task, and an Assessment is not cleared while a Run is unfinished.)
+    carried = run.carried_from_run_id is not None and run.approved_by_gate is None
+    _begin_follow_on(ctx, db, run, task, project, found, local=local, carried=carried)
 
 
 @dataclass(frozen=True)
@@ -237,7 +279,7 @@ def _save_assessment(
     task.track_awaits_dispatch = False
 
 
-def _end_run_at_step(ctx: RunContext, db: Session, run: Run, *, by_answer: bool = False) -> None:
+def end_run_at_step(ctx: RunContext, db: Session, run: Run, *, by_answer: bool = False) -> None:
     """Complete the Run where it is, with every Step it has not reached Skipped."""
     assert run.id is not None
     rows = list(db.exec(select(Step).where(Step.run_id == run.id)))
@@ -329,7 +371,7 @@ def settle_track_gate(ctx: AgentSteps, db: Session, run: Run, step: Step) -> Non
     Dispatch.
     """
     change = (step.definition or {}).get("track_change") or {}
-    _end_run_at_step(ctx, db, run, by_answer=True)
+    end_run_at_step(ctx, db, run, by_answer=True)
     if "assessment_after" not in change:
         run.track_note = "This Gate was added before Assessments, so its Answer changed nothing."
         return

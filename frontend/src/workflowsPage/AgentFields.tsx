@@ -30,6 +30,9 @@ import {
   typedNumber,
   ASSESS_FIELDS,
   type AssessField,
+  SUGGEST_FIELDS,
+  type SuggestField,
+  setSuggestField,
   type ValueList,
   valuesPath,
 } from '../workflows/agentStep'
@@ -550,6 +553,12 @@ const ASSESS_NAMES: Record<AssessField, string> = {
   overlaps: 'Overlaps field',
 }
 
+const SUGGEST_NAMES: Record<SuggestField, string> = {
+  value: 'Suggestion field',
+  reason: 'Suggestion reason field',
+  related: 'Related Tasks field',
+}
+
 /** The Step's `assess:`: what it says of the Task's Assessment, in terms of its output fields. */
 export function AssessFields({ source, path, agent }: Part) {
   const edits = useFieldEdits(source)
@@ -573,7 +582,10 @@ export function AssessFields({ source, path, agent }: Part) {
             trivial, small and large; the areas a list of text, which cdeck gives every Area of the
             Project. It takes a required text field for the reason and, optionally, a required
             list of whole numbers for the Tasks it overlaps. It can also name a text field that is left on
-            the Task as a Note of the Category triage; a Model step with a Backend can't.
+            the Task as a Note of the Category triage; a Model step with a Backend can't. Nor can
+            it name the three fields of a suggestion: a required choice field whose duplicate,
+            already_done or not_worth_doing holds the Run at a Gate, a text field for why, and a
+            list of whole numbers for the related Tasks.
           </small>
           <span>Assess when</span>
           <WhenValues source={source} path={path} agent={agent} list="assessWhen" />
@@ -585,6 +597,17 @@ export function AssessFields({ source, path, agent }: Part) {
               agent={agent}
               field={key}
               label={ASSESS_NAMES[key]}
+            />
+          ))}
+          {SUGGEST_FIELDS.map((key) => (
+            <AssessPicker
+              key={key}
+              source={source}
+              path={path}
+              agent={agent}
+              field={key}
+              label={SUGGEST_NAMES[key]}
+              suggested
             />
           ))}
           <button
@@ -602,17 +625,27 @@ export function AssessFields({ source, path, agent }: Part) {
   )
 }
 
-/** A picker of the output field that one of the assessment's keys names, among all of them. */
-function AssessPicker({
-  source,
-  path,
-  agent,
-  field,
-  label,
-}: Part & { field: AssessField; label: string }) {
+/**
+ * A picker of the output field that one of the assessment's keys, or with `suggested` one of its
+ * `suggest:` keys, names among all of them.
+ */
+function AssessPicker(
+  props: Part & { label: string } & (
+      | { field: AssessField; suggested?: false }
+      | { field: SuggestField; suggested: true }
+    ),
+) {
+  const { source, path, agent, label } = props
   const id = useId()
-  const { edits, disabled, problem } = useControl(source, [...path, 'assess', field])
-  const chosen = agent.assess?.[field] ?? null
+  const at = props.suggested ? ['assess', 'suggest', props.field] : ['assess', props.field]
+  const { edits, disabled, problem } = useControl(source, [...path, ...at])
+  const chosen = props.suggested
+    ? (agent.assess?.suggest[props.field] ?? null)
+    : (agent.assess?.[props.field] ?? null)
+  const name = (value: string) =>
+    props.suggested
+      ? setSuggestField(source.text, path, props.field, value)
+      : setAssessField(source.text, path, props.field, value)
   const names = [
     ...new Set([...agent.output.map((output) => output.name), ...(chosen ? [chosen] : [])]),
   ]
@@ -623,7 +656,7 @@ function AssessPicker({
         id={id}
         value={chosen ?? ''}
         disabled={disabled}
-        onChange={(e) => edits.make(...setAssessField(source.text, path, field, e.target.value))}
+        onChange={(e) => edits.make(...name(e.target.value))}
       >
         <option value="">None</option>
         {names.map((name) => (
@@ -632,7 +665,7 @@ function AssessPicker({
           </option>
         ))}
       </select>
-      <ErrorAt source={source} path={[...path, 'assess', field]} />
+      <ErrorAt source={source} path={[...path, ...at]} />
       <FieldProblem reason={problem} />
     </div>
   )

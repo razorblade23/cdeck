@@ -7,7 +7,7 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 
 import logging
 import threading
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import datetime
@@ -38,6 +38,7 @@ from cdeck.board import (
 )
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, utcnow
+from cdeck.board.parent_rules import ChildrenAnswer
 from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
@@ -85,6 +86,7 @@ from cdeck.workflows import (
     run_blockers,
     stacking,
     step_values,
+    suggestion_gate,
     task_text,
     track_changes,
     triggered_runs,
@@ -116,6 +118,9 @@ from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.run_context import AttemptToStart, Look, RunEnded, _Due
 from cdeck.workflows.run_lookup import (
+    SUGGESTION_ACCEPT,
+    SUGGESTION_GATE_KEY,
+    SUGGESTION_REFUSE,
     TRACK_GATE_KEY,
     TRACK_GO,
     TRACK_NO,
@@ -1258,13 +1263,16 @@ class Runs:
         note: str | None,
         expected_step: int | None = None,
         marks: dict[tuple[str, int], str] | None = None,
+        children: ChildrenAnswer | None = None,
+        runs_answered: Collection[int] | None = None,
     ) -> None:
         """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
         does this, in cdeck or, for an eligible Gate (`notification_answers`), from its
         Notification (ADR-0051): there is no other way for a Gate to be passed. A Notification
         gives the id of the Gate's Step as `expected_step`, so that one left from an earlier Gate
         can't answer a later one. `marks` are what you said of single findings the Gate lists, by
-        step and number (ADR-0075).
+        step and number (ADR-0075). `children` and `runs_answered` answer the questions of the
+        finish that accepting a Close suggestion makes (ADR-0089).
 
         Raises NotFound, RuleViolation or InvalidInput for what stops it.
         """
@@ -1296,6 +1304,10 @@ class Runs:
             step.output = output
             step.state, step.finished_at = "succeeded", utcnow()
             track_changes.settle_track_gate(self, db, run, step)
+        elif step.key == SUGGESTION_GATE_KEY:
+            suggestion_gate.answered(
+                self, db, run, step, output, self._changed, children, runs_answered
+            )
         elif branch_merging.is_gate_key(step.key):
             step.output = output
             step.state, step.finished_at = "succeeded", utcnow()
@@ -2586,6 +2598,10 @@ def answer_effects(
         saves = "Saves the new Assessment and changes" if new_assessment else "Changes"
         effects[TRACK_GO] = f"{saves} the Track from {old} to {new}{then}."
         effects[TRACK_NO] = f"Keeps the Assessment and leaves the Track at {old}, and ends the Run."
+        return list(effects.items())
+    if gate_key == SUGGESTION_GATE_KEY:
+        effects[SUGGESTION_ACCEPT] = "Ends the Run, and finishes the Task as wontfix."
+        effects[SUGGESTION_REFUSE] = "Saves the Assessment, and the Task goes on to its Track."
         return list(effects.items())
     stopped = guards.stopped_answers(definition, names)
     for name in stopped:
