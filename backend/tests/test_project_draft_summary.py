@@ -54,6 +54,8 @@ def test_the_same_lists_change_nothing(client: TestClient, almanac: dict) -> Non
         "stale": False,
         "starts_on": [],
         "starts_off": [],
+        "merges_on": [],
+        "merges_off": [],
     }
 
 
@@ -278,3 +280,26 @@ def test_a_track_that_becomes_human_is_switched_off(client: TestClient, almanac:
     submitted(client, almanac, tracks=tracks)
 
     assert summary_of(client, almanac)["starts_off"] == ["research"]
+
+
+def test_a_draft_names_each_track_it_would_let_merge_or_no_longer(
+    client: TestClient, almanac: dict
+) -> None:
+    human, research, index, catch_all = almanac["tracks"]
+    saved = [human, research | {"merge_without_you": True}, index, catch_all]
+    assert client.patch(f"/api/projects/{almanac['id']}", json={"tracks": saved}).status_code == 200
+
+    # `research` left without the key, as a Draft may, and `index` with it on.
+    without = {k: v for k, v in research.items() if k != "merge_without_you"}
+    indexing = index | {"workflow": "dig", "merge_without_you": True}
+    proposed = [human, without, indexing, catch_all]
+    submitted(client, almanac, tracks=proposed)
+
+    found = summary_of(client, almanac)
+    assert (found["merges_on"], found["merges_off"]) == ([index["name"]], ["research"])
+    assert [t["merge_without_you"] for t in current(client, almanac)["tracks"]] == [
+        False,
+        True,
+        False,
+        False,
+    ]

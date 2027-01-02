@@ -94,6 +94,14 @@ def add_kinds(client: TestClient, project_id: int, **added: str):
     return response
 
 
+def tick_all(client: TestClient, project_id: int):
+    """Let Runs on every Track of the Project but a `human` one merge without you."""
+    tracks = project_of(client, project_id)["tracks"]
+    ticked = [track | {"merge_without_you": True} for track in tracks]
+    response = client.patch(f"/api/projects/{project_id}", json={"tracks": ticked})
+    assert response.status_code == 200, response.text
+
+
 def lanes(client: TestClient, project_id: int):
     """Two Tracks above the catch-all, none but the first letting a Run merge without you:
     `express` (Effort small) and `hold` (Kind technical), which has the large technical work.

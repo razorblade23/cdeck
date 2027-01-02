@@ -5,11 +5,14 @@ of a Run that may merge: through the HTTP API.
 from pathlib import Path
 
 import pytest
+from fake_git import FakeGit
 from fastapi.testclient import TestClient
 from test_agent_rules import AGENT
 from test_dispatch_sheet import sheet
+from test_intake import into_intake
 from test_projects import make_project
 from test_tasks import make_task
+from track_helpers import assess, lanes, project_of
 from workflow_helpers import write_workflow
 
 pytestmark = pytest.mark.usefixtures("tracks_may_merge")
@@ -121,6 +124,102 @@ def test_the_dispatch_sheet_says_when_the_run_may_merge_without_you(
         "agent",
         *(["merge"] if text == MERGING else []),
     ]
+
+
+# --- The Tracks (ADR-0086) --------------------------------------------------------------------
+
+TRIAGING = """\
+version: 1
+projects: [alpha]
+steps:
+  - id: triage
+    type: agent
+    changes_files: false
+    prompt: Triage it.
+    assess: {when: {outcome: [ready]}, kind: kind, effort: effort, reason: why}
+    output:
+      type: object
+      required: [outcome, kind, effort, why]
+      properties:
+        outcome: {type: string, enum: [ready, needs_info]}
+        kind: {type: string}
+        effort: {type: string, enum: [trivial, small, large]}
+        why: {type: string}
+  - {id: craft, type: agent, prompt: Craft it.}
+  - {id: merge, type: merge}
+"""
+
+
+def lets_merge(client: TestClient, tmp_path: Path) -> dict:
+    project = make_project(client, tmp_path, "alpha", github_repo=REPOSITORY)
+    patch(client, project, merge_without_you=True)
+    lanes(client, project["id"])
+    return project
+
+
+def tick_none(client: TestClient, project: dict) -> None:
+    tracks = project_of(client, project["id"])["tracks"]
+    off = [track | {"merge_without_you": False} for track in tracks]
+    assert patch(client, project, tracks=off).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("text", "effort", "ticked", "says"),
+    [
+        (MERGING, "small", True, True),
+        (MERGING, "large", True, False),  # on a Track that may not
+        (MERGING, None, True, False),  # untriaged
+        (TRIAGING, None, True, True),  # which will assess it, and a Track may
+        (TRIAGING, None, False, False),
+        (TRIAGING, "large", True, False),  # it has its Track already
+    ],
+    ids=["allowed", "hold", "untriaged", "will-assess", "none-ticked", "assessed-hold"],
+)
+def test_the_dispatch_sheet_goes_by_the_tasks_track(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    text: str,
+    effort: str | None,
+    ticked: bool,
+    says: bool,
+) -> None:
+    project = lets_merge(client, tmp_path)
+    if not ticked:
+        tick_none(client, project)
+    write_workflow(workflows, "flow", text)
+    task = make_task(client, project["id"], "work")
+    if effort is None:
+        assert client.delete(f"/api/tasks/{task['id']}/assessment").status_code == 200
+    else:
+        assert assess(client, task["id"], effort=effort).status_code == 200
+
+    found = sheet(client, task["id"], "flow")
+
+    assert found.status_code == 200, found.text
+    assert found.json()["merges_without_you"] is says
+
+
+@pytest.mark.parametrize("ticked", [True, False])
+def test_the_take_on_sheet_of_an_untriaged_task_goes_by_any_track(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, ticked: bool
+) -> None:
+    git.make_repository(tmp_path)
+    project = lets_merge(client, tmp_path)
+    patch(client, project, parallel_sessions=True)
+    if not ticked:
+        tick_none(client, project)
+    write_workflow(workflows, "flow", TRIAGING)
+    assert patch(client, project, triage_workflow="flow").status_code == 200
+    task = make_task(client, project["id"], "work")
+    assert client.delete(f"/api/tasks/{task['id']}/assessment").status_code == 200
+    into_intake(client, task["id"])
+
+    found = client.get(f"/api/tasks/{task['id']}/take-on")
+
+    assert found.status_code == 200, found.text
+    assert found.json()["workflow_id"] == "flow", found.text
+    assert found.json()["merges_without_you"] is ticked
 
 
 # --- Wait for checks (ADR-0042) ---------------------------------------------------------------
