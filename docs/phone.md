@@ -83,7 +83,7 @@ Resizing across 600 or 900 px keeps the panel open with its unsaved drafts. Wher
 
 ## Back button
 
-In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list, [Select text](terminal.md#select-text) or the browser's own confirmation questions.
+In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel, dialog or Sessions list instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, [Select text](terminal.md#select-text) or the browser's own confirmation questions.
 
 Above 900 px, where an open Task takes the Board's place, back closes it, after any dialog or quick capture over it: see [In a wide window](board.md#in-a-wide-window). Otherwise in a wider window, a phone held sideways included, back moves between pages: close the panel and dialogs with their buttons.
 
@@ -107,7 +107,7 @@ You manage them in the phone layout as on a wider window, with each screen fitti
 
 - **Ideas**: choose **Inbox** in the **Menu**, or tap **Ideas** beside the Project's name on its board. Filter by Project, and **Edit**, **Promote** or **Drop** an Idea.
 - **Projects**: **New project**, **Edit project** and **Archived projects**, where **Unarchive** is, are in the **Menu**. **Archive project** and **Sync now** are above the board.
-- **Sessions**: tap **Sessions** in the header for the [Sessions](sessions.md#sessions) list, with **Open terminal**, **Stop** and the attach command with its **Copy** button. Should copying fail, the command is left selected, to copy by hand.
+- **Sessions**: tap **Sessions** in the header for the [Sessions](sessions.md#sessions) list. Tap a Session to open its Terminal; the icons beside it copy its attach command and **Stop** it. Copying works over plain http too; should it fail, the command shows in the row, selected, to copy by hand.
 
 ## The Focus view and the Terminal page
 

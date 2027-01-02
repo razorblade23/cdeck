@@ -17,6 +17,6 @@ Its bar also [offers Continue fresh](sessions.md#the-offer-in-the-bars) for the 
 
 **Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal. It [opens at once](phone.md#quick-capture), and the Project is chosen once it is known.
 
-**Sessions** in its bar opens the same [list](sessions.md#sessions) as elsewhere, and shows no count. **Open terminal** on another Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](terminal.md#terminal) page.
+**Sessions** in its bar opens the same [list](sessions.md#sessions) as elsewhere, and shows no count on the button. Pressing another Task in Now there switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](terminal.md#terminal) page.
 
-The cursor goes to the Terminal as you enter, switch Task, **Start** or **Resume**, and closing capture, the Sessions list or the question **Done** asks puts it back there. A Terminal that appears because of a change made elsewhere leaves the keyboard alone, as does any Terminal while you are typing in a field.
+The cursor goes to the Terminal as you enter, switch Task, **Start** or **Resume**, and closing capture, the Sessions list (other than by a press elsewhere) or the question **Done** asks puts it back there. A Terminal that appears because of a change made elsewhere leaves the keyboard alone, as does any Terminal while you are typing in a field.
