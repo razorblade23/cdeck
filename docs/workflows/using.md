@@ -326,6 +326,7 @@ While a Step is running, you can't open a Session on its Task or remove the Task
 
 Queued Runs start by [Priority](tracks.md#priority), highest first, and oldest first within one, across all Projects, where they compete for a place.
 A Run has the Priority its Task's Track has now, and `normal` while the Task is untriaged, so a Project whose Tracks set none runs oldest first.
+A [Child Run](#child-runs) has its Parent Run's instead.
 The oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
 The order is strict: a Low Run waits for as long as higher ones keep coming.
 
@@ -682,6 +683,8 @@ The Parent Run goes on once they are Queued.
   The Gate says "one at a time", or "up to N at a time", N being the Agent step limit, or the ceiling if that is lower.
   A child that builds on another waits for it.
   Each shows as Queued, with what it waits for, until its turn.
+- Each child has the [Priority](tracks.md#priority) of the Parent Run's Task, whatever its own Task's Track says, so the whole set moves through the Queue together.
+  A child waiting for the one it builds on holds back no other Run, whatever its Priority.
 - A child holds the title and body cdeck wrote.
   If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended.

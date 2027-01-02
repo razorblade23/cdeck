@@ -120,7 +120,11 @@ Each Track but `human` has a **Priority**
 `high`, `normal` or `low`. `normal` is the default, and what a Track saved without one has. It is
 no condition: it changes neither what the Track matches nor which rules can never match.
 
-A Task has its Track's Priority, and an untriaged Task is `normal`. The
+A Task has its Track's Priority, and an untriaged Task is `normal`. A
+[Child Run](using.md#child-runs) has its Parent Run's Priority instead, which is that of the Parent
+Run's Task, whatever the Child Task's own Track says, so a Breakdown moves together. A Run you
+begin on a Child Task yourself is no Child Run. Where the Parent Run or its Task can't be read any
+more, the Child Task's own Track decides. The
 [Queue](using.md#queued-runs) is ordered by it: a free place goes to the highest Priority that can
 use it, and to the oldest Run within one. It is worked out when the Queue is read and not kept on
 the Run, so a changed Track, Assessment or rule list moves Runs that are already Queued.

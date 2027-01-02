@@ -1,9 +1,10 @@
 """Priority (ADR-0087): which Queued Run gets a free place first, and the rule that gives a Task
-and its Run theirs. Nothing is stored: it is worked out from the Task and the Project's Tracks as
-they are now, and only here.
+and its Run theirs. Nothing is stored: it is worked out from the Task, the Project's Tracks and,
+for a Child Run, its Parent Run, as they are now, and only here.
 
 `board.routing` takes the levels from here and `board.models` takes routing, so this module
-imports the models only where it reads them.
+imports the models only where it reads them, and `workflows.models`, which is a layer above,
+likewise.
 """
 
 from collections.abc import Iterable
@@ -32,6 +33,7 @@ DEFAULT = Priority.NORMAL
 class PrioritySource(StrEnum):
     """Where a Priority comes from."""
 
+    PARENT = "parent"  # the Priority of the Parent Run, for a Child Run
     TRACK = "track"  # the Priority of the Task's Track
     DEFAULT = "default"  # the Task is untriaged
 
@@ -57,12 +59,38 @@ class RunRef(Protocol):
     @property
     def task_id(self) -> int: ...
 
+    @property
+    def parent_run_id(self) -> int | None: ...
+
 
 def of_runs(db: Session, runs: Iterable[RunRef]) -> dict[int, Given]:
-    """The Priority of each Run, by its id, in two queries however many there are: its Task's."""
+    """The Priority of each Run, by its id, in three queries at most however many there are: a
+    Child Run has its Parent Run's, which is that of the Parent Run's Task, and any other Run its
+    own Task's. So has a Child Run whose Parent Run or that Run's Task can't be read.
+    """
+    from cdeck.workflows.models import Run
+
     runs = list(runs)
-    tasks = of_tasks(db, {run.task_id for run in runs})
-    return {run.id: tasks.get(run.task_id, _UNTRIAGED) for run in runs if run.id is not None}
+    parent_ids = {run.parent_run_id for run in runs if run.parent_run_id is not None}
+    # A Parent Run is no Child Run itself, as a Child Run's Workflow has no Delegate step, so its
+    # Priority is its Task's.
+    parent_tasks: dict[int | None, int] = (
+        dict(db.exec(select(Run.id, Run.task_id).where(col(Run.id).in_(parent_ids))).all())
+        if parent_ids
+        else {}
+    )
+    tasks = of_tasks(db, {run.task_id for run in runs} | set(parent_tasks.values()))
+    given: dict[int, Given] = {}
+    for run in runs:
+        if run.id is None:
+            continue
+        parent = tasks.get(parent_tasks.get(run.parent_run_id))
+        given[run.id] = (
+            Given(parent.priority, PrioritySource.PARENT)
+            if parent is not None
+            else tasks.get(run.task_id, _UNTRIAGED)
+        )
+    return given
 
 
 def of_tasks(db: Session, task_ids: Iterable[int]) -> dict[int, Given]:

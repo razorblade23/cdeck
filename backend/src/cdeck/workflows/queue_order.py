@@ -20,6 +20,7 @@ class _Row(NamedTuple):
 
     id: int
     task_id: int
+    parent_run_id: int | None
 
 
 def in_start_order[R: priority.RunRef](db: Session, runs: Iterable[R]) -> list[R]:
@@ -37,7 +38,7 @@ def ids_in_start_order(db: Session, states: Collection[str]) -> list[int]:
     """The ids of the Runs in these states, in the order they start. It loads no more of each Run
     than the order reads: a Run keeps its whole Workflow file.
     """
-    rows = db.exec(select(Run.id, Run.task_id).where(col(Run.state).in_(states)))
+    rows = db.exec(select(Run.id, Run.task_id, Run.parent_run_id).where(col(Run.state).in_(states)))
     return [row.id for row in in_start_order(db, [_Row(*row) for row in rows])]
 
 
