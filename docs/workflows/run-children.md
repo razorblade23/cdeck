@@ -86,7 +86,7 @@ Unticked, a Conflict fails the Combine step with `combine_conflict`.
 - **The Parent Task has an Unfinished Run** (`run_unfinished`), or is in Done (`task_done`) or Blocked (`task_blocked`) by a blocker not in Done. Dispatch queues a Blocked Task's Run instead; Run children is refused, and a blocker in Done whose branch isn't merged yet doesn't refuse it.
 - **Nothing can be carried out** (`nothing_to_run`). The dialog shows why for each Child Task.
 - **No Workflow can run on every Child Task** (`no_workflow`), or the one sent is not among those offered (`workflow_not_offered`).
-- **Merge was chosen where it can't be** (`merge_unavailable`): the switch is off, the Project has no GitHub repo, or a Child Task is left out. Nothing begins.
+- **Merge was chosen where it can't be** (`merge_unavailable`): the switch is off, the Project has no GitHub repo, a Child Task is left out, or a Track may not merge without you. Nothing begins.
 - **The plan changed** (`plan_changed`): the Child Tasks, their text, Labels or blockers are not what the dialog showed. Nothing begins, and the dialog reads the plan again. The plan is checked with other changes locked out, against a digest of everything shown.
 
 ## The calls

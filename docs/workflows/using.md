@@ -723,8 +723,8 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
 
 - A Merge step can name the steps that say the work is good, `reviewed:` and `tested:`. It then merges only work that they passed, the very commit that was tested, and each Run is stored as [ready to merge or not](spec.md#ready-to-merge-adr-0073), also where it merges nothing.
   In the editor the Step's card says what they name; you change them in the file.
-- While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button.
-  Turning the switch off while a Run is under way stops the merge at once.
+- While the switch is off, the Tracks don't allow it, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button.
+  Turning the switch off, or clearing a Track's box, while a Run is under way stops the merge at once.
 - A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off.
   The Run stays Running, and its page says "waiting for checks" and since when.
   It merges once they passed, but no sooner than 60 seconds after it began to wait, so that every check has time to appear; it Fails if one failed, and gives up after 60 minutes (the Run is listed under Needs you; Retry starts a fresh wait).
@@ -748,7 +748,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before.
   A Failed one shows its text as other Steps do, with Retry.
 - In the editor a file with a Merge step opens in the tree, as a card, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
-  **Add Step** offers a **Merge step** among the kinds: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off, and has the switches for [resolving Conflicts](#a-merge-steps-conflicts) and [fixing failed checks](#a-merge-steps-failed-checks).
+  **Add Step** offers a **Merge step** among the kinds: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off or the Task's Track may not merge, and has the switches for [resolving Conflicts](#a-merge-steps-conflicts) and [fixing failed checks](#a-merge-steps-failed-checks).
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
@@ -756,7 +756,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
-- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done or in Intake).
+- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, a Task's Track may not merge, the Project has no repo, or a Child Task is left out for another reason than being in Done or in Intake).
   One confirmation then carries the children through to the merge.
   A Child Task cancelled or left out makes the Merge step Skipped, and the set stays one Pull request for you to Merge.
   See [Run children](run-children.md#merging-when-all-children-are-done).

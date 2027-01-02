@@ -713,9 +713,9 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   A file where it isn't is invalid, with the reason, and the error is put at the offending step (the Merge step's `type`, or the later step's).
 - **`reviewed` and `tested`** are optional and name the steps whose word says that the work is good ([Ready to merge](#ready-to-merge-adr-0073)).
 - **Skipped.**
-  The step is Skipped, the Run goes on, and the Task waits To review with its Merge button, when: the Project's switch is off, the Project has no GitHub repo, the Run is a Child Run (its work reaches the default branch through its Parent Run), or a Combine step before it in the same Run left a Child Task out (its `left_out` is not empty).
+  The step is Skipped, the Run goes on, and the Task waits To review with its Merge button, when: the Project's switch is off, the [Tracks don't allow it](tracks.md#may-merge-without-you), the Project has no GitHub repo, the Run is a Child Run (its work reaches the default branch through its Parent Run), or a Combine step before it in the same Run left a Child Task out (its `left_out` is not empty).
   The Run page shows a Skipped Merge step with its reason (`skip_reason`).
-  The Run and the switch are read as the step begins and asked again right before cdeck merges, however the step waits (the push and the checks take time): a Cancel, or the switch turned off, while a Run is under way stops the merge, and nothing is merged after that.
+  The Run, the switch and the Tracks are read as the step begins and asked again right before cdeck merges, however the step waits (the push and the checks take time): a Cancel, the switch turned off, or a Track that no longer allows it, while a Run is under way stops the merge, and nothing is merged after that.
   If the Pull request was opened or marked ready by then, it stays so.
   Where it is Skipped, cdeck still makes its checks and [judges the Run](#ready-to-merge-adr-0073).
 - **It holds back rather than guesses.**
@@ -743,7 +743,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   The wait is stored with its start (the moment the commit was prepared), so it survives a restart of cdeck with the same start.
   The Run observer looks again on its usual round, but GitHub is asked at most once in 15 seconds for each waiting step, and nothing is asked while it waits between those looks, so other Runs are not slowed.
   A waiting step takes no place under any step limit.
-  At a look, in this order: the Run is still unfinished and the Project's switch still on (else Stopped, or Skipped with nothing merged); the Task's branch is not already merged (you may merge by hand meanwhile: the step then succeeds without merging); the checks are read.
+  At a look, in this order: the Run is still unfinished and the Project's switch and the Tracks still allow it (else Stopped, or Skipped with nothing merged); the Task's branch is not already merged (you may merge by hand meanwhile: the step then succeeds without merging); the checks are read.
   A failed check Fails the step (`merge_check_failed`).
   Its message names each failing check, the step that failed where GitHub Actions reports one, and the URL of the check's page, one line per check.
   Checks that passed count at a look made 60 seconds or more after the wait began, as a quick check passes before a slower one has appeared, and while a suite with a check in it is unfinished they are still running, as a job that waits for another is listed only once that one ended.
@@ -900,7 +900,7 @@ A default branch that moved without a Conflict begins none.
   Files you edit while a Verify round waits for a place fail it with `merge_worktree_dirty`, and a Cancel leaves them and the branch as they are.
   While an Attempt runs, what is in the Worktree counts as its own, as for a Combine step.
 - **Cancel** puts the branch back, at once or once the Agent or the commands have stopped. A restart of cdeck carries the round on.
-- **The switch** turned off, noticed while a round waits, Skips the step with nothing merged: a finished Resolution stays on the branch, and an unfinished one is put back.
+- **The switch** turned off, or a Track that no longer allows it, noticed while a round waits, Skips the step with nothing merged: a finished Resolution stays on the branch, and an unfinished one is put back.
 - **Retry** begins the step afresh, with every round. What the branch still holds stays, and is merged only if tested.
   Limits raised on the Retry are those of every resolving Attempt from then on, its Verify rounds included (as for a press). With `fix_checks:` too they are not those of the Attempts that fix checks, and where the last Attempt was one of those a Retry offers no limits and refuses any sent (`limit_not_taken`).
 - **Accept** is offered for a round that failed only because other branches or tags changed (`refs_changed`): it puts what the Agent resolved back onto the branch, then runs the Verify commands again.
