@@ -20,7 +20,7 @@ test('Merge brings the Task’s branch into main on GitHub and finishes the Task
   await expect(dialog).toContainText('opens a Pull request ready for review and merges it')
   await dialog.getByRole('button', { name: 'Merge', exact: true }).click()
 
-  // The Pull request the stand-in GitHub opened and merged.
+  // The Pull request the stand-in GitHub opened. It is merged only after the wait for checks.
   await expect(page.getByRole('link', { name: 'Pull request' }).first()).toHaveAttribute(
     'href',
     'https://github.com/sample/orchard/pull/1',
