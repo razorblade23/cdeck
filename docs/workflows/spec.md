@@ -1509,7 +1509,9 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   One ahead counts only if it could start after those before it.
   The observer's look, admission and the queue position take the order from one place (`workflows/queue_order.py`).
   With no such Run ahead and nothing else to wait for, its step starts at once, except that a step still needing a Worktree after a Gate's Answer, carrying on without an Answer, a Retry or an Accept stays Queued until the next look.
-  Only a Run going straight on by itself to its next Agent step may go ahead, and only if that step counts under the same limit as the step it just finished (changing files, read-only, or local; Condition and Notify steps between don't matter).
+  A Run going straight on by itself to its next Agent step passes the Queued Runs of its own Priority or lower, and only if that step counts under the same limit as the step it just finished (changing files, read-only, or local; Condition and Notify steps between don't matter).
+  A Queued Run of higher Priority that competes with it for the place still goes first: the Run becomes Queued, waiting for the limit as any other, and from then on passes none. A running step is never stopped.
+  The Verify rounds of a step and the Agents of Merge and Combine steps never go straight on: they leave places for all Runs ahead of them, the older ones of their own Priority among them.
   A Queued Run holds back one behind it only where they compete: the same Project and the same limit, the ceiling, or both local.
   A Queued Run that cannot start for a reason of its own holds up no other ([Queued Runs](using.md#queued-runs)).
 - Cancel marks the Run, its Step and its Attempt Cancelled at once, while the supervisor may still be ending the Agent.

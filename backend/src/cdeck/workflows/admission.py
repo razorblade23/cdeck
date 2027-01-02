@@ -154,7 +154,8 @@ def waits_for(
     """What the Run's step (an Agent step or a Model step) waits for before it takes a place, as
     `held_up_by` gives it; None if it may take one now. The free places that Queued Runs ahead
     of it could use are theirs, so this one waits for the limit of its own kind when none is
-    left over, unless it is `continuing` straight on from its last step.
+    left over. Which are ahead of it is less for a Run `continuing` straight on from its last step
+    (`queue_order.ahead_of`).
     """
 
     waiting = held_up_by(ctx, db, run, task, definition)

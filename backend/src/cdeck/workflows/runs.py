@@ -1732,7 +1732,7 @@ class Runs:
     ) -> None:
         """Reach the Run's next Step, or complete it if there is none. `continuing` says that an
         step has just succeeded and the Run goes straight on by itself, so the next one it
-        reaches may take the free place ahead of the Queued Runs.
+        reaches may take the free place ahead of the Queued Runs of its Priority or lower.
         """
         assert run.id is not None
         steps = list(
@@ -1840,8 +1840,9 @@ class Runs:
         if db.info.get(_START_AFTER_SAVE):  # see `begin_approved`
             run.state = "queued"
             return
-        # A Run going straight on passes the Queued Runs only to a step under the limit of the
-        # one it just finished; any other step queues by Priority and age (ADR-0035, ADR-0087).
+        # A Run going straight on passes the Queued Runs of its Priority or lower only to a step
+        # under the limit of the one it just finished; any other step queues by Priority and age
+        # (ADR-0035, ADR-0087).
         continuing = continuing and self._same_limit_as_before(db, run, steps, step, definition)
         waiting = admission.waits_for(self, db, run, task, definition, continuing=continuing)
         if waiting is None and changes_files and needs_new_worktree(project, task):

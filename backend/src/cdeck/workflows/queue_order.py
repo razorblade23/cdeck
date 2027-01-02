@@ -24,13 +24,18 @@ class _Row(NamedTuple):
 
 def in_start_order[R: priority.RunRef](db: Session, runs: Iterable[R]) -> list[R]:
     """The Runs in the order they start: the highest Priority first, and the oldest within one. Only
-    a Run going straight on to its next Agent step may take a free place ahead of that, and a
-    Queued Run that can't start for a reason of its own holds up no other, which is for admission
-    to say.
+    a Run going straight on to its next Agent step may take a free place ahead of an older one of
+    its Priority, and a Queued Run that can't start for a reason of its own holds up no other,
+    which is for admission to say.
     """
     runs = list(runs)
+    rank = _ranks(db, runs)
+    return sorted(runs, key=lambda run: (rank[run.id], run.id))
+
+
+def _ranks(db: Session, runs: Iterable[priority.RunRef]) -> dict[int, int]:
     given = priority.of_runs(db, runs)
-    return sorted(runs, key=lambda run: (priority.rank(given[run.id].priority), run.id))
+    return {run_id: priority.rank(found.priority) for run_id, found in given.items()}
 
 
 def ids_in_start_order(db: Session, states: Collection[str]) -> list[int]:
@@ -42,12 +47,14 @@ def ids_in_start_order(db: Session, states: Collection[str]) -> list[int]:
 
 
 def ahead_of(db: Session, run: Run, *, continuing: bool = False) -> list[Run]:
-    """The Queued Runs that have a claim on a free place before this one, in start order: none if
-    it is `continuing` straight on from its last step. Whether each competes with it for the
+    """The Queued Runs that have a claim on a free place before this one, in start order: those of
+    a higher Priority and the older ones of its own, or, if it is `continuing` straight on from its
+    last step, only those of a higher Priority (ADR-0087). Whether each competes with it for the
     place is for admission to say.
     """
-    if continuing:
-        return []
-    others = db.exec(select(Run).where(Run.state == "queued", col(Run.id) != run.id))
-    ordered = in_start_order(db, [*others, run])
-    return ordered[: ordered.index(run)]
+    others = list(db.exec(select(Run).where(Run.state == "queued", col(Run.id) != run.id)))
+    rank = _ranks(db, [*others, run])
+    # Going straight on, it counts as older than every Run of its Priority.
+    mine = (rank[run.id], 0 if continuing else run.id)
+    ahead = [other for other in others if (rank[other.id], other.id) < mine]
+    return sorted(ahead, key=lambda other: (rank[other.id], other.id))

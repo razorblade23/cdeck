@@ -1,10 +1,12 @@
-"""Queued Runs start in the order the Queue shows: oldest first, across Projects. Only a Run going
-straight on to its next Agent step may go ahead, and one that can't start holds up no other.
+"""Queued Runs start in the order the Queue shows: by Priority, then oldest first, across Projects.
+A Run going straight on to its next Agent step may go ahead of those of its own Priority or lower,
+and one that can't start holds up no other.
 
 An older Queued Run beside a free place is had by lowering the cap to 0 while it is Dispatched, or
 by a Session on its Task that then ends, and by not looking at the Runs after.
 """
 
+import time
 from pathlib import Path
 
 import pytest
@@ -806,3 +808,192 @@ def test_a_lower_run_leaves_a_free_place_for_each_higher_one_newer_or_not(
     lower = dispatched(client, task_of_kind(client, project["id"], "order"), "look")
 
     assert lower["state"] == state
+
+
+TWO_LOOKS = (
+    LOOK
+    + """\
+    output:
+      type: object
+      required: [comment]
+      properties:
+        comment:
+          type: string
+  - id: again
+    type: agent
+    changes_files: false
+    prompt: "Again, after: {{{{ build.comment }}}}"
+"""
+)
+
+
+def steps_begun(client: TestClient, **runs: dict) -> list[str]:
+    """Let the Runs end, and name their Attempts in the order they began, as `run/step`."""
+    begun = []
+    for name, run in runs.items():
+        for step in finished(client, run["id"])["steps"]:
+            begun += [(a["started_at"], f"{name}/{step['key']}") for a in step["attempts"]]
+    return [what for _, what in sorted(begun)]
+
+
+@pytest.mark.parametrize("age", ["older", "newer"])
+@pytest.mark.parametrize(
+    ("other", "gives_way"), [("repair", True), ("order", False), ("leaflet", False)]
+)
+def test_between_two_steps_a_run_gives_way_only_to_a_run_of_higher_priority(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    other: str,
+    gives_way: bool,
+    age: str,
+) -> None:
+    project = ranked_project(client, tmp_path, workflows)
+    write_workflow(workflows, "two", TWO_LOOKS, projects="mine")
+    limit(client, 1)
+    gate = script(claude, tmp_path, held=True)
+    waiting_task = task_of_kind(client, project["id"], other)
+    if age == "older":
+        waiting = held_by_a_session(client, {"id": waiting_task})
+    normal = dispatched(client, task_of_kind(client, project["id"], "order"), "two")
+    wait_until_called(claude)
+    if age == "newer":
+        waiting = dispatched(client, waiting_task, "look")
+    else:
+        session_host.end(waiting_task)
+
+    client.app.state.runs.look()
+
+    # The running step is left alone, whatever waits.
+    assert state_of(client, normal) == ("running", None)
+    assert get_run(client, waiting["id"])["state"] == "queued"
+    gate.touch()
+
+    begun = steps_begun(client, normal=normal, waiting=waiting)
+
+    if gives_way:
+        assert begun == ["normal/build", "waiting/build", "normal/again"]
+    else:
+        assert begun == ["normal/build", "normal/again", "waiting/build"]
+
+
+BUILD_THEN_TELL = (
+    BUILD
+    + """\
+    output:
+      type: object
+      required: [comment]
+      properties:
+        comment:
+          type: string
+  - id: again
+    type: agent
+    prompt: "Again, after: {{{{ build.comment }}}}"
+"""
+)
+
+
+def held_from_now_on(claude: Path, tmp_path: Path) -> Path:
+    """Agents that start from now on end only once the returned gate exists."""
+    gate = tmp_path / "later"
+    stand_in_claude.script(
+        claude,
+        wait_for=str(gate),
+        lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)],
+    )
+    return gate
+
+
+def until_first_step_ends(client: TestClient, run: dict) -> dict:
+    """The Run as it is after the look that ended its first Step."""
+    deadline = time.monotonic() + 30
+    while get_run(client, run["id"])["steps"][0]["state"] == "running":
+        client.app.state.runs.look()
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    return get_run(client, run["id"])
+
+
+def test_a_run_that_gave_way_waits_for_a_place_and_keeps_its_worktree_and_output(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = switched_on(client, git, tmp_path)
+    ranked(client, project["id"])
+    write_workflow(workflows, "two", BUILD_THEN_TELL, projects=project["name"])
+    write_workflow(workflows, "build", BUILD, projects=project["name"])
+    gate = script(claude, tmp_path, held=True)
+    task = task_of_kind(client, project["id"], "order")
+    normal = dispatched(client, task, "two")
+    wait_until_called(claude)
+    worktree = client.get(f"/api/tasks/{task}").json()["worktree_path"]
+    high = dispatched(client, task_of_kind(client, project["id"], "repair"), "build")
+    held = held_from_now_on(claude, tmp_path)  # so that the higher Run keeps the place
+    gate.touch()
+
+    until_first_step_ends(client, normal)
+    client.app.state.runs.look()
+
+    assert state_of(client, high) == ("running", None)
+    assert state_of(client, normal) == ("queued", "cap")
+    assert queue_of(client, project["id"]) == [normal["id"]]
+    held.touch()
+
+    assert finished(client, normal["id"])["state"] == "completed"
+    again = stand_in_claude.calls(claude)[-1]
+    assert f"Again, after: {GOOD_OUTPUT['comment']}" in again["stdin"]
+    assert again["cwd"] == worktree
+
+
+def test_a_higher_run_that_cannot_start_makes_no_run_give_way(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    project = ranked_project(client, tmp_path, workflows)
+    write_workflow(workflows, "two", TWO_LOOKS, projects="mine")
+    limit(client, 1)
+    gate = script(claude, tmp_path, held=True)
+    high = held_by_a_session(client, {"id": task_of_kind(client, project["id"], "repair")})
+    normal = dispatched(client, task_of_kind(client, project["id"], "order"), "two")
+    wait_until_called(claude)
+    gate.touch()
+
+    assert finished(client, normal["id"])["state"] == "completed"
+    left = get_run(client, high["id"])
+    assert (left["state"], left["steps"][0]["attempts"]) == ("queued", [])
+
+
+@pytest.mark.parametrize(
+    ("places", "gives_way"), [(None, False), (2, False), (1, True)], ids=["none", "room", "full"]
+)
+def test_a_higher_run_under_another_limit_counts_only_where_it_meets_the_ceiling(
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    places: int | None,
+    gives_way: bool,
+) -> None:
+    project = switched_on(client, git, tmp_path)
+    ranked(client, project["id"])
+    write_workflow(workflows, "two", BUILD_THEN_TELL, projects=project["name"])
+    write_workflow(workflows, "look", LOOK, projects=project["name"])
+    ceiling(client, places)
+    gate = script(claude, tmp_path, held=True)
+    normal = dispatched(client, task_of_kind(client, project["id"], "order"), "two")
+    wait_until_called(claude)
+    client.app.state.runs._read_only_step_limit = 0
+    high = dispatched(client, task_of_kind(client, project["id"], "repair"), "look")
+    client.app.state.runs._read_only_step_limit = 1
+    assert high["state"] == "queued"
+    held_from_now_on(claude, tmp_path)
+    gate.touch()
+
+    until_first_step_ends(client, normal)
+
+    assert state_of(client, normal) == (("queued", "cap") if gives_way else ("running", None))
