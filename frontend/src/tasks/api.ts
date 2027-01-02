@@ -1,3 +1,4 @@
+import type { Priority } from './priority'
 import { applyMove } from './applyMove'
 import {
   keepPreviousData,
@@ -427,6 +428,16 @@ export function useClearAssessment(taskId: number) {
   return useMutation({
     mutationFn: () => apiDelete<Task>(`/tasks/${taskId}/assessment`),
     onSuccess: (task) => saveAssessment(queryClient, task),
+  })
+}
+
+/** Set a Task's own Priority, or take it off with null, which an unfinished Run doesn't stop. */
+export function useSetPriority(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (priority: Priority | null) =>
+      apiPut<Task>(`/tasks/${taskId}/priority`, { priority }),
+    onSuccess: (task) => saveTask(queryClient, task),
   })
 }
 

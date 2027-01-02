@@ -1,6 +1,7 @@
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { Callout, Panel } from '../page'
+import { PRIORITIES, PRIORITY_WORDS, type Priority } from '../tasks/priority'
 import { useAllWorkflows } from '../workflows/api'
 import { pickerChoices } from '../workflows/trackRun'
 import type { Project } from './api'
@@ -24,7 +25,8 @@ import {
  * The Tracks of Edit project: the Workflow of Triage, then the ordered rules that say which
  * Workflow each kind of Assessment runs. The first rule that matches a Task is its Track, so the
  * order is the policy. The fixed first rule (`human`) and the catch-all last can't be moved or
- * removed, and only the catch-all's Workflow can change. The list is saved whole with the form.
+ * removed, and the catch-all's name and conditions can't change. The list is saved whole with
+ * the form.
  * Whether a rule can never match is the backend's to say: it is shown from the saved list.
  */
 export function TracksEditor(props: {
@@ -80,7 +82,8 @@ export function TracksEditor(props: {
             Run
           </strong>{' '}
           on a Card begins the Workflow of the first rule below that matches the Task&apos;s
-          Assessment, or Triage while it has none. A rule whose Workflow is human runs none.
+          Assessment, or Triage while it has none. A rule whose Workflow is human runs none. A
+          rule&apos;s Priority says which Queued Run gets a free place first.
         </>
       }
     >
@@ -235,6 +238,26 @@ export function TracksEditor(props: {
                     { none: '(none: blocks Runs on this Track)', human: true },
                     `Workflow of ${rule.name}`,
                   )}
+                </label>
+              )}
+              {part !== 'first' && (
+                <label className="field">
+                  <span className="field-label">Priority</span>
+                  <select
+                    aria-label={`Priority of ${rule.name}`}
+                    value={rule.priority}
+                    onChange={(e) =>
+                      onChange(
+                        editRule(rules, rule.key, { priority: e.target.value as Priority }),
+                      )
+                    }
+                  >
+                    {PRIORITIES.map((level) => (
+                      <option key={level} value={level}>
+                        {PRIORITY_WORDS[level]}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               )}
               {part !== 'first' && rule.workflow !== 'human' && (

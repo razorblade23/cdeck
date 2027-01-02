@@ -70,6 +70,7 @@ import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskNumber } from './TaskNumber'
 import { TaskPanel } from './TaskPanel'
 import { TrackControl } from './TrackControl'
+import { CardPriority } from './CardPriority'
 import { useUnsavedText } from './unsavedText'
 import { useSessionOpening, type Refusal } from './useSessionOpening'
 
@@ -921,6 +922,7 @@ function SortableCard({
       )}
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
+      <CardPriority task={task} />
       <div {...noDrag} className="card-part card-runs">
         {!runInRow && runLine}
         <CardRunLinks taskId={task.id} projectId={task.project_id} />

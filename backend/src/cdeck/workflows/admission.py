@@ -5,7 +5,9 @@ Free functions that take the `AgentSteps` context (ADR-0054).
 """
 
 import logging
-from typing import Any
+from collections import Counter
+from functools import cache
+from typing import Any, Literal
 
 from sqlmodel import Session, col, select
 
@@ -20,11 +22,12 @@ from cdeck.workflows import (
     local_steps,
     occupancy,
     plan_hold,
+    queue_order,
     queue_wait,
     run_blockers,
     verify_rounds,
 )
-from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step, WaitingFor, in_start_order
+from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step, WaitingFor
 from cdeck.workflows.run_context import AgentSteps, AttemptToStart
 from cdeck.workflows.run_lookup import (
     agent_of_step,
@@ -36,6 +39,10 @@ from cdeck.workflows.run_lookup import (
 from cdeck.workflows.step_kinds import kind_for
 
 logger = logging.getLogger(__name__)
+
+# A count of places that a step takes one of: the cap on local Attempts, the Agent step ceiling,
+# or, with its id, a Project's limit of one kind of step.
+Places = tuple[Literal["local", "ceiling", "changing", "read_only"], int | None]
 
 
 def queue(db: Session, run: Run, step: Step, waiting: tuple[WaitingFor, str | None]) -> bool:
@@ -64,9 +71,9 @@ def try_to_start(ctx: AgentSteps, db: Session, run_id: int) -> None:
 
 def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """Start the Attempt that the Agent step or Model step waits to start, as soon as nothing
-    holds it up: its Task has no Session, there is room under the cap that no older Queued
-    Run could use and a step that changes files has its Task's Worktree, which is made now if
-    it has none.
+    holds it up: its Task has no Session, there is room under the cap that no Queued Run
+    ahead of it could use and a step that changes files has its Task's Worktree, which is made
+    now if it has none.
     Whether anything changed.
     """
 
@@ -145,77 +152,81 @@ def waits_for(
     continuing=False,
 ) -> tuple[WaitingFor, str | None] | None:
     """What the Run's step (an Agent step or a Model step) waits for before it takes a place, as
-    `held_up_by` gives it; None if it may take one now. A free place that an older Queued Run
-    could use is that Run's, so this one waits for the limit of its own kind too, unless it is
-    `continuing` straight on from its last step.
+    `held_up_by` gives it; None if it may take one now. The free places that Queued Runs ahead
+    of it could use are theirs, so this one waits for the limit of its own kind when none is
+    left over. Which are ahead of it is less for a Run `continuing` straight on from its last step
+    (`queue_order.ahead_of`).
     """
 
     waiting = held_up_by(ctx, db, run, task, definition)
-    if (
-        waiting is None
-        and not continuing
-        and _older_run_could_start(ctx, db, run, task, definition)
+    if waiting is None and _runs_ahead_leave_no_place(
+        ctx, db, run, task, definition, continuing=continuing
     ):
         return ("read_only_cap" if limit_of(definition) == "read_only" else "cap"), None
     return waiting
 
 
-def _older_run_could_start(
-    ctx: AgentSteps, db: Session, run: Run, task: Task, definition: dict[str, Any]
+def _runs_ahead_leave_no_place(
+    ctx: AgentSteps,
+    db: Session,
+    run: Run,
+    task: Task,
+    definition: dict[str, Any],
+    *,
+    continuing: bool,
 ) -> bool:
-    """Whether a Queued Run ahead of this one could use a free place that this one would
-    otherwise take: it competes for it, under the same limit in their shared Project, under
-    the ceiling, or on local Backends.
+    """Whether the Queued Runs ahead of this one would, were they started in their order, leave
+    its step no place under one of the counts it takes a place under.
     """
-    query = select(Run).where(Run.state == "queued", col(Run.id) < run.id)
-    for older in db.exec(in_start_order(query)):
-        if _could_start(ctx, db, older) and _compete(ctx, db, older, task, definition):
-            return True
+    wanted = _places_of(ctx, task, definition)
+    free = cache(lambda places: _free_places(ctx, db, places))
+    claimed: Counter[Places] = Counter()
+
+    def has_room(places: list[Places]) -> bool:
+        return all(claimed[p] < free(p) for p in places)
+
+    for ahead in queue_order.ahead_of(db, run, continuing=continuing):
+        theirs = _could_take(ctx, db, ahead)
+        # One that those before it leave no room for takes none from this one.
+        if theirs is not None and has_room(theirs):
+            claimed.update(theirs)
+            if not has_room(wanted):
+                return True
     return False
 
 
-def _compete(
-    ctx: AgentSteps, db: Session, older: Run, task: Task, definition: dict[str, Any]
-) -> bool:
-    """Whether the older Queued Run, were it to start, would leave a step of `task` with
-    `definition` no place.
+def _places_of(ctx: AgentSteps, task: Task, definition: dict[str, Any]) -> list[Places]:
+    """The counts a step of `task` with `definition` takes a place under: the cap on local
+    Attempts alone, which is one for all Projects, or its Project's limit of its kind and then
+    the Agent step ceiling, if one is set.
     """
-
-    older_task = get_task(db, older.task_id)
-    older_definition = _coming_definition(ctx, db, older)
     limit = limit_of(definition)
-    older_limit = limit_of(older_definition) if older_definition else None
-    if limit == "local" or older_limit == "local":
-        return limit == older_limit  # the local cap is one for all Projects, and its own
-    if older_limit is None:
-        return False
-    if (
-        older_limit == limit
-        and older_task.project_id == task.project_id
-        and (
-            occupancy.running_step_count(
-                db, changing=limit == "changing", project_id=task.project_id
-            )
-            + 1
-            >= _limit_of_kind(ctx, limit)
-        )
-    ):
-        return True
-    return (
-        ctx.agent_step_ceiling is not None
-        and occupancy.running_step_count(db) + 1 >= ctx.agent_step_ceiling
+    if limit == "local":
+        return [("local", None)]
+    ceiling: list[Places] = [] if ctx.agent_step_ceiling is None else [("ceiling", None)]
+    return [(limit, task.project_id), *ceiling]
+
+
+def _free_places(ctx: AgentSteps, db: Session, places: Places) -> int:
+    kind, project_id = places
+    if kind == "local":
+        # An Activity line being made holds a slot, so a Model step waits for at most one.
+        taken = occupancy.running_step_count(db, local=True) + ctx.activity.in_flight()
+        return backends.get_local_cap(db) - taken
+    if kind == "ceiling":
+        assert ctx.agent_step_ceiling is not None
+        return ctx.agent_step_ceiling - occupancy.running_step_count(db)
+    limit = ctx.read_only_step_limit if kind == "read_only" else ctx.agent_step_limit
+    return limit - occupancy.running_step_count(
+        db, changing=kind == "changing", project_id=project_id
     )
-
-
-def _limit_of_kind(ctx: AgentSteps, limit: str) -> int:
-    return ctx.read_only_step_limit if limit == "read_only" else ctx.agent_step_limit
 
 
 def _coming_definition(ctx: AgentSteps, db: Session, run: Run) -> dict[str, Any] | None:
     """The definition of the Agent step or Model step a Queued Run waits to start. For a Run
     freed from its Task's blockers that has not reached a Step yet, that is its first Step if
-    it is one, so that a younger Run begun before the observer's next look does not take the
-    place it could use.
+    it is one, so that a Run behind it, begun before the observer's next look, does not take
+    the place it could use.
     """
     step = ctx.waiting_step(db, run)
     if step is not None:
@@ -228,27 +239,30 @@ def _coming_definition(ctx: AgentSteps, db: Session, run: Run) -> dict[str, Any]
     return first if first is not None and first["type"] in ATTEMPT_STEP_TYPES else None
 
 
-def _could_start(ctx: AgentSteps, db: Session, run: Run) -> bool:
-    """Whether nothing of its own keeps the Queued Run's step from starting."""
+def _could_take(ctx: AgentSteps, db: Session, run: Run) -> list[Places] | None:
+    """The counts the Queued Run's step would take a place under, were it to start; None if
+    something of its own keeps it from starting, or it is going to fail without taking one.
+    """
 
     definition = _coming_definition(ctx, db, run)
     if definition is None:
-        return False
+        return None
     task = get_task(db, run.task_id)
     if held_up_by(ctx, db, run, task, definition) is not None:
-        return False
-    if not changes_files_of(definition):
-        return True
-    project = get_project(db, task.project_id)
-    if not project.parallel_sessions:
-        return False  # it is going to fail, without taking a place
-    # Its Worktree can't be made while something else holds the Project's turn. Where that is
-    # cdeck making a Worktree for a Queued step, the Run is not passed meanwhile.
-    return not (
-        needs_new_worktree(project, task)
-        and turn_to_open(task.project_id).locked()
-        and not ctx.is_making_worktree(task.project_id)
-    )
+        return None
+    if changes_files_of(definition):
+        project = get_project(db, task.project_id)
+        if not project.parallel_sessions:
+            return None  # it is going to fail, without taking a place
+        # Its Worktree can't be made while something else holds the Project's turn. Where that
+        # is cdeck making a Worktree for a Queued step, the Run is not passed meanwhile.
+        if (
+            needs_new_worktree(project, task)
+            and turn_to_open(task.project_id).locked()
+            and not ctx.is_making_worktree(task.project_id)
+        ):
+            return None
+    return _places_of(ctx, task, definition)
 
 
 def held_up_by(
@@ -263,28 +277,15 @@ def held_up_by(
     Attempts, not the Agent step limit or ceiling, and never by the Plan limits (ADR-0028).
     """
 
-    limit = limit_of(definition)
-    local = limit == "local"
+    local = limit_of(definition) == "local"
     if run_blockers.is_held_back(db, run):
         return "blocker", None
     if occupancy.has_stopping_step(db, task.id):  # first: the cap may well have room
         return "stopping", None
-    if local:
-        # An Activity line being made holds a slot, so a Model step waits for at most one.
-        taken = occupancy.running_step_count(db, local=True) + ctx.activity.in_flight()
-        if taken >= backends.get_local_cap(db):
-            return "cap", None
-    else:
-        taken = occupancy.running_step_count(
-            db, changing=limit == "changing", project_id=task.project_id
-        )
-        if taken >= _limit_of_kind(ctx, limit):
-            return ("read_only_cap" if limit == "read_only" else "cap"), None
-        if (
-            ctx.agent_step_ceiling is not None
-            and occupancy.running_step_count(db) >= ctx.agent_step_ceiling
-        ):
-            return "ceiling", None
+    for places in _places_of(ctx, task, definition):
+        if _free_places(ctx, db, places) <= 0:
+            full: dict[str, WaitingFor] = {"read_only": "read_only_cap", "ceiling": "ceiling"}
+            return full.get(places[0], "cap"), None
     if ctx.session_holds(task):
         return "session", None
     if (

@@ -112,6 +112,7 @@ def _text(
         f"Column: {place_name(task)}",
         f"Labels: {', '.join(names) if names else 'none'}",
         *_assessment_lines(task),
+        f"Priority: {task['priority'].capitalize()}, {_priority_source(task)}",
         *_graph_lines(task),
         "",
         task["body"].strip() if task["body"] and task["body"].strip() else "(no text)",
@@ -133,6 +134,17 @@ def _assessment_lines(task: dict[str, Any]) -> list[str]:
         f"Assessment: Kind {task['kind']}, Effort {task['effort']}, Areas {areas}",
         f"Track: {task['track']}",
     ]
+
+
+def _priority_source(task: dict[str, Any]) -> str:
+    match task["priority_source"]:
+        case "task":
+            return "set on this Task"
+        case "parent":
+            return f"from the Parent Run of T-{task['priority_parent_number']}"
+        case "track":
+            return f"from Track {task['track']}"
+    return "the default for an untriaged Task"
 
 
 def _graph_lines(task: dict[str, Any]) -> list[str]:

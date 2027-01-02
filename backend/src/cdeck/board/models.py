@@ -8,6 +8,7 @@ from sqlalchemy import Index, event, select, text, update
 from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
 from cdeck.board.built_in_kinds import with_built_ins
+from cdeck.board.priority import Priority
 from cdeck.board.routing import (
     Assessment,
     TrackRule,
@@ -311,6 +312,8 @@ class Task(SQLModel, table=True):
     assessment_source: AssessmentSource | None = Field(default=None, sa_type=AutoString)
     assessment_run_id: int | None = None
     assessment_reason: str | None = None
+    # The Priority you set on the Task itself (ADR-0087); None leaves it to `board.priority`'s rule.
+    priority: Priority | None = Field(default=None, sa_type=AutoString)
     # Whether a local Backend set the Assessment, so no Run began from it and the Task waits for
     # your Dispatch (ADR-0028). Cleared by your change or any Run beginning.
     track_awaits_dispatch: bool = False

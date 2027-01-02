@@ -28,6 +28,7 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
 - editing or deleting a Note, and marking or recategorising some of them (see **Notes**)
 - Dispatching or steering a Run
 - editing a Linked Task's title or text (they come from its Issue)
+- setting or taking off a Task's Priority: say which Task should go first, and why, and the user sets it
 - finishing a Task that still has open Child Tasks (`children_open`): the user says whether they are finished as `wontfix`
 - finishing a Task another Session has Claimed (`task_claimed`)
 - finishing a Task that has an unfinished Run: finishing would cancel it, and that is the user's to decide
@@ -127,12 +128,13 @@ cdeck project draft lists.json --reason "Add a Track for documentation work"
 
 - Write what `show --json` prints to a file and edit that. Without `--json` it prints a version to read.
 - Each list is whole, not a set of changes. A list you leave out of the file is kept as it is.
-- Order decides: the first Track that matches a Task wins. The first Track is fixed, and the last is the catch-all, of which only the Workflow can change.
+- Order decides: the first Track that matches a Task wins. The first Track is fixed, and the last is the catch-all, whose name and conditions can't change.
 - `start_when_taken_on` on a Track says that its Workflow begins by itself once a Task the user takes on has been triaged, so change it only when the user asks. Keep it as you read it: a Track you list without it has it off.
+- `priority` on a Track says which of its Tasks' Queued Runs get a free place first: `urgent`, `high`, `normal` or `low`. Change it only when the user asks. Keep it as you read it: a Track you list without it is `normal`. The fixed first Track has none.
 - Keep `version` as you read it: it tells the user if the lists changed since.
 - A Track may name a Workflow that isn't there yet (propose it with `cdeck workflow draft`). The user can save once it is there.
 - A Project has one Draft: a later one replaces it.
-- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user. It also names the Tracks whose `start_when_taken_on` it would turn on or off.
+- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user. It also names the Tracks whose `start_when_taken_on` it would turn on or off, and those whose `priority` it would change.
 
 ## Conventions
 
@@ -147,7 +149,7 @@ The app follows the system theme.
 EOF
 ```
 
-- **Read an issue**: prints the title, Column, Labels, Assessment, Parent, Child Tasks, blockers and the text, for a Linked Task the Issue's Comments, and the Notes. Each Note has its number, Category (none for a plain one), author and time; current ones are printed in full, a Superseded one as one line. `--notes` prints only the Categories listed in full (`plain` for those without one) and the other current Notes as one line each. `--note` prints one Note alone, also if Superseded. A Session starts with a list of its Task's Notes, not their text: read those you need.
+- **Read an issue**: prints the title, Column, Labels, Assessment, Priority and where it comes from (what decides which Queued Run goes first), Parent, Child Tasks, blockers and the text, for a Linked Task the Issue's Comments, and the Notes. Each Note has its number, Category (none for a plain one), author and time; current ones are printed in full, a Superseded one as one line. `--notes` prints only the Categories listed in full (`plain` for those without one) and the other current Notes as one line each. `--note` prints one Note alone, also if Superseded. A Session starts with a list of its Task's Notes, not their text: read those you need.
 
 ```sh
 cdeck task show T-42

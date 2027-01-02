@@ -13,7 +13,7 @@ from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import dispatched, get_run, retry_run
+from run_helpers import GOOD_OUTPUT, dispatched, get_run, retry_run
 from test_combine_steps import (
     BUILT,
     COMBINE,
@@ -34,6 +34,7 @@ from test_delegate_steps import (
 from test_gate_steps import answer
 from test_join_steps import settle
 from test_plan_hold import hold, reporting_session
+from test_queue_order import ranked, task_of_kind
 from test_run_notifications import sent
 from test_steering import steer_request
 from test_tasks import make_task
@@ -344,6 +345,41 @@ def test_an_older_queued_run_keeps_its_place_over_a_combine_step_and_the_other_w
     assert dispatched(client, other["id"], "build")["state"] == "queued"
 
     settle(client, parent.id, "at_gate")
+
+
+def test_a_conflicts_agent_waits_for_a_queued_run_of_higher_priority(
+    client: TestClient, workflows: Path, tmp_path: Path, parent: Parent
+) -> None:
+    held = tmp_path / "high"  # the higher Run keeps the place until this is there
+    higher = {
+        "wait_for": str(held),
+        "lines": [stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)],
+    }
+    parent.begin(higher, resolving("a.txt"))
+    parent.conflict(0, "a.txt")
+    ranked(client, parent.project["id"])
+    write_workflow(
+        workflows,
+        "mend",
+        LOOK.replace("    changes_files: false\n", ""),
+        projects=parent.project["name"],
+    )
+    runs = client.app.state.runs
+    runs._agent_step_limit = 0
+    parent.release()
+    until(lambda: (runs.look(), parent.run["queued_for"])[1] == "cap")
+    high = dispatched(client, task_of_kind(client, parent.project["id"], "repair"), "mend")
+
+    runs._agent_step_limit = 1
+    runs.look()
+
+    assert get_run(client, high["id"])["state"] == "running"
+    assert (parent.run["state"], parent.run["queued_for"]) == ("queued", "cap")
+    assert step_of(parent.run, "combine")["attempts"] == []
+
+    held.touch()
+    settle(client, parent.id, "at_gate")
+    assert get_run(client, high["id"])["state"] == "completed"
 
 
 def test_the_attempt_is_steered_logged_and_costed_like_an_agent_steps(

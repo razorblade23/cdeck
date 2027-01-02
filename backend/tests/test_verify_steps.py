@@ -20,9 +20,11 @@ from test_asking import answer
 from test_codex_step_adapter import THREAD
 from test_gate_steps import answer as answer_gate
 from test_projects import make_project
+from test_queue_order import ranked, task_of_kind
 from test_sync_timer import wait_until
 from test_tasks import make_task
 from test_web_push import register
+from track_helpers import project_of
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
@@ -1040,3 +1042,30 @@ def test_work_verified_again_by_a_retry_is_still_in_the_pull_requests_descriptio
     assert len(attempts_of(done)) == 1
     with Session(client.app.state.engine) as db:
         assert default_body(db, db.exec(select(Task)).one()) == "Built the thing."
+
+
+def test_a_verify_round_waits_for_a_queued_run_of_higher_priority(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    """The commands hold the place while they run. Once they fail, the round is a new Attempt, which
+    gives the place to the higher Run and goes on afterwards (ADR-0087).
+    """
+    plays(codex, WORK, part({"outcome": "done"}), part(gives(), remove=["bad"]))
+    run = start(client, tmp_path, workflows, flow(f"{waiting_commands(tmp_path)}; {NOT_BAD}"))
+    project_id = client.get(f"/api/tasks/{run['task_id']}").json()["project_id"]
+    ranked(client, project_id)
+    name = project_of(client, project_id)["name"]
+    write_workflow(workflows, "mend", flow("true").replace("[mine]", f"[{name}]"))
+    wait_for_goes(client, tmp_path, 1)
+    high = dispatched(client, task_of_kind(client, project_id, "repair"), "mend")
+    assert (high["state"], high["queued_for"]) == ("queued", "cap")
+
+    (tmp_path / "gate").touch()
+
+    done = finished(client, run["id"], timeout=60)
+    assert done["state"] == "completed", done
+    assert rounds_of(done) == [None, {"number": 1, "rounds": 2}]
+    assert done["steps"][0]["output"] == {"outcome": "done", "summary": "Built the thing."}
+    [between] = attempts_of(get_run(client, high["id"]))
+    work, round_ = attempts_of(done)
+    assert work["started_at"] < between["started_at"] < round_["started_at"]

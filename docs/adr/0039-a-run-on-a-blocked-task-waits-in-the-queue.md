@@ -2,6 +2,8 @@
 
 Status: accepted, all built. Amends ADR-0018, ADR-0026 and ADR-0036. Amended by [ADR-0040's addendum Your own act asks first](0040-a-waiting-run-needs-its-blockers-merged-not-only-done.md#addendum-your-own-act-asks-first): a `wontfix` that you set, or finish with, and that would Cancel a waiting Run asks first, and an Agent's is refused.
 
+Amended by [ADR-0087](0087-a-tasks-priority-comes-from-its-track-and-orders-the-queue.md): once freed, a Run takes its turn by Priority first, then by when it was begun.
+
 Blockers are how you say which Task goes after which, but cdeck refused a Dispatch on a Blocked Task and dropped a Label added to one. You had to come back after every merge to begin the next Task. Now the Run begins its wait at once: you set the blockers, Dispatch each Task, and each starts by itself when its turn comes.
 
 **It is a Queued Run.** A Dispatch, **▷ Run**, a Trigger or a Follow-on Run on a Task that is held by a blocker makes a Run that is Queued and has reached no Step, not even a Gate or a Notify step. All Workflows wait alike, Triage and other read-only ones included. It is the Task's one Unfinished Run and you can Cancel it. It takes no place under any limit and holds up no other Run. Once freed it takes its turn by when it was begun, as any Queued Run does. ADR-0040 says what frees it.

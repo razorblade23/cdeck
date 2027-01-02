@@ -7,6 +7,7 @@ import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import type { CardTask } from './api'
 import { handOnFocus } from './intakeFocus'
 import { CardLabels } from './LabelsSection'
+import { CardPriority } from './CardPriority'
 import { ParentCardPart } from './ParentCardPart'
 import { TakeOnLine } from './TakeOnLine'
 import { TaskNumber } from './TaskNumber'
@@ -98,6 +99,7 @@ function IntakeCard({
         <span>{age} old</span>
       </small>
       <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
+      <CardPriority task={task} />
       <div className="card-part card-runs">
         <TakeOnLine task={task} />
         <CardTriggerNotes taskId={task.id} projectId={task.project_id} />

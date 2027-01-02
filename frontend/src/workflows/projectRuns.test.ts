@@ -11,6 +11,7 @@ const run = (run_id: number, state: RunState, more: Record<string, unknown> = {}
   workflow_name: 'Triage',
   state,
   step_key: 'look',
+  priority: 'normal' as const,
   created_at: '2027-01-01T10:00:00Z',
   finished_at: null,
   queued_for: null,
@@ -132,6 +133,19 @@ test('the Queue is only the Queued Runs, in the order they will run, not the ord
   assert.deepEqual(
     rows.map((r) => r.position),
     [1, 2],
+  )
+})
+
+test('a Queued Run that is not Normal says its Priority as a word', () => {
+  const rows = queueRows([
+    run(1, 'queued', { queue_position: 1, priority: 'urgent' }),
+    run(2, 'queued', { queue_position: 2 }),
+    run(3, 'queued', { queue_position: 3, priority: 'low' }),
+  ])
+
+  assert.deepEqual(
+    rows.map((r) => r.priority),
+    ['Urgent priority', null, 'Low priority'],
   )
 })
 

@@ -282,3 +282,28 @@ def test_a_track_naming_a_missing_workflow_saves_once_the_workflow_is_there(
     minimal(workflows, "proofread", "almanac")
     assert summary_of(client, almanac)["blocks_save"] == []
     assert client.patch(path, json=lists).status_code == 200
+
+
+def test_a_draft_keeps_the_priorities_it_gives_and_a_track_without_one_is_normal(
+    client: TestClient, almanac: dict
+) -> None:
+    raised = {**RESEARCH, "priority": "high"}
+    unsaid = {k: v for k, v in INDEXING.items() if k != "priority"}
+
+    body = submitted(client, almanac, tracks=[HUMAN_RULE, raised, unsaid, CATCH_ALL])
+
+    assert [t["priority"] for t in body["tracks"]] == [None, "high", "normal", "normal"]
+    assert draft_of(client, almanac).json() == body
+
+
+def test_a_draft_with_an_unknown_priority_is_refused_at_its_track(
+    client: TestClient, almanac: dict
+) -> None:
+    tracks = [HUMAN_RULE, {**RESEARCH, "priority": "now"}, CATCH_ALL]
+
+    refused = submit(client, almanac, tracks=tracks)
+
+    body = refused.json()
+    assert (refused.status_code, body["reason"]) == (422, "track_priority_unknown")
+    assert (body["field"], body["place"]) == ("tracks", 1)
+    assert stored(client) == []

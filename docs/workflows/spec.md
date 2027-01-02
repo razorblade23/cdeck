@@ -425,6 +425,8 @@ The Run that has the Delegate step is their **Parent Run**.
   A Child Run on it builds on all of them: see Stacking.
 - **Order.**
   Child Runs begin in the order of the list, each as any Run does: with no special case: independent ones run side by side as far as the Agent step limit (1 by default, so one after another), the ceiling and the Plan threshold allow, and are Queued meanwhile; ones with a `blocked_by` wait.
+- **Priority.**
+  A Child Run has its Parent Run's [Priority](tracks.md#priority), not its Child Task's Track's; a Priority [set on the Child Task](../board.md#priority) wins.
 - The step succeeds once every Child Run has begun.
   Its result lists them as `runs`, each with its `index`, `task_id`, `task_number` and `run_id`.
   Without a [Join step](#joining-adr-0024) the Parent Run goes straight on, and with nothing after the step it Completes while its children are still Queued.
@@ -603,7 +605,7 @@ What happens in a Run:
   Nothing differs until a merge conflicts: the same waits, checks and order, and a merge that is clean runs no Agent.
   The merges are made one by one, and cdeck keeps the commit the branch began at and the one it last left it at.
 - **Waiting.**
-  A Conflict makes the step wait its turn as an Agent step that changes files does: for the Agent step limit, the ceiling, older Queued Runs and the Plan limits.
+  A Conflict makes the step wait its turn as an Agent step that changes files does: for the Agent step limit, the ceiling, the Queued Runs ahead of it and the Plan limits.
   While it waits the Worktree is clean, though the branch holds the merges made so far.
   The merge is made again, and left open, only as the Attempt is about to start.
   If you commit on the branch while the step waits, cdeck merges onto what you left, and puts nothing back past your commit for the rest of the step, even if it merged more on top. If you leave uncommitted or untracked files, or move the branch any other way (reset it, check out another one), cdeck fails the step and leaves the branch to you: with `worktree_dirty` for files, else with `branch_moved`.
@@ -1504,11 +1506,15 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   Waiting for a Session or the cap, which Worktree a step uses and the cap itself are ADR-0012; waiting for the Plan limits is ADR-0017.
   Survival of restarts and storage are ADR-0015.
 - Cost, tokens and Plan limit readings per attempt, the optional hold and Stopped by Plan limit are ADR-0017.
-- Queued steps start oldest Run first, across all Projects.
-  A Run that was just Dispatched, begun by a Trigger, Answered, Retried or Accepted does not take a free place an older Queued Run could use, even where the cap is above 1 and there is a free place for each: both then start on a later look.
-  With no such older Run and nothing else to wait for, its step starts at once, except that a step still needing a Worktree after a Gate's Answer, carrying on without an Answer, a Retry or an Accept stays Queued until the next look.
-  Only a Run going straight on by itself to its next Agent step may go ahead, and only if that step counts under the same limit as the step it just finished (changing files, read-only, or local; Condition and Notify steps between don't matter).
-  A Queued Run holds back a newer one only where they compete: the same Project and the same limit, the ceiling, or both local.
+- Queued steps start by Priority, highest first, and oldest Run first within one, across all Projects ([ADR-0087](../adr/0087-a-tasks-priority-comes-from-its-track-and-orders-the-queue.md), [Priority](tracks.md#priority)).
+  A Run that was just Dispatched, begun by a Trigger, Answered, Retried or Accepted leaves as many free places as there are Queued Runs ahead of it that compete for them, and starts at once only if one is left over.
+  One ahead counts only if it could start after those before it.
+  The observer's look, admission and the queue position take the order from one place (`workflows/queue_order.py`).
+  With no such Run ahead and nothing else to wait for, its step starts at once, except that a step still needing a Worktree after a Gate's Answer, carrying on without an Answer, a Retry or an Accept stays Queued until the next look.
+  A Run going straight on by itself to its next Agent step passes the Queued Runs of its own Priority or lower, and only if that step counts under the same limit as the step it just finished (changing files, read-only, or local; Condition and Notify steps between don't matter).
+  A Queued Run of higher Priority that competes with it for the place still goes first: the Run becomes Queued, waiting for the limit as any other, and from then on passes none. A running step is never stopped.
+  The Verify rounds of a step and the Agents of Merge and Combine steps never go straight on: they leave places for all Runs ahead of them, the older ones of their own Priority among them.
+  A Queued Run holds back one behind it only where they compete: the same Project and the same limit, the ceiling, or both local.
   A Queued Run that cannot start for a reason of its own holds up no other ([Queued Runs](using.md#queued-runs)).
 - Cancel marks the Run, its Step and its Attempt Cancelled at once, while the supervisor may still be ending the Agent.
   Until the supervisor has gone, also across a restart of cdeck, the step counts as running (ADR-0011, ADR-0012):
@@ -1835,7 +1841,7 @@ The `resolve`, `fix_checks` and `verify` blocks take no `fallback`.
 - **Card:** one line that begins with the Run's state: tinted amber At a Gate or, reading "Has questions", Asking, tinted rose when Failed, "Running" and the Step's name while Running, "Queued", the Step's name and what it waits for while Queued (and **At a Join** while it waits for its Child Runs), a quiet "Last Run" line otherwise.
   **Header:** **Desk**, with the number of items that need you.
   **Workflows** is beside it (a bottom tab on a phone).
-- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), At a Join, Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, [grouped by Project](using.md#the-workflows-tab), with its error and its Trigger as Live, Disabled or Clashing; each opens, whatever Project it names, as a [Step tree](using.md#the-step-tree), where Steps can be [added, moved and deleted](using.md#adding-moving-and-deleting-steps) and [edited](using.md#editing-a-step), as can the [settings and Grants](using.md#editing-settings-and-grants), or as [editable YAML](using.md#editing-a-workflow-file), with one switch between them, and files can be [created, renamed, duplicated and deleted](using.md#creating-renaming-duplicating-and-deleting)).
+- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), At a Join, Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, by Priority and then age, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, [grouped by Project](using.md#the-workflows-tab), with its error and its Trigger as Live, Disabled or Clashing; each opens, whatever Project it names, as a [Step tree](using.md#the-step-tree), where Steps can be [added, moved and deleted](using.md#adding-moving-and-deleting-steps) and [edited](using.md#editing-a-step), as can the [settings and Grants](using.md#editing-settings-and-grants), or as [editable YAML](using.md#editing-a-workflow-file), with one switch between them, and files can be [created, renamed, duplicated and deleted](using.md#creating-renaming-duplicating-and-deleting)).
 
 ## The reference pipeline
 
