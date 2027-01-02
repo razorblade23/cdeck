@@ -39,6 +39,7 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
     lines += [
         f"  {track['name']}: {_condition(track)} -> {track['workflow'] or '(none picked)'}"
         + (", starts when taken on" if track["start_when_taken_on"] else "")
+        + (", may merge without you" if track["merge_without_you"] else "")
         for track in project["tracks"]
     ]
     lines += never_match_lines(project["tracks"], project["tracks_never_match"])

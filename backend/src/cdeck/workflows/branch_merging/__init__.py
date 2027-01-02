@@ -438,6 +438,8 @@ def task_deleted_or_done(step: "Step", *, deleted: bool, done_at_gate: bool) -> 
     if (at := combining_of(step)) is None or not (deleted or done_at_gate):
         return
     if not deleted:
+        # The branch keeps the merges: `merge_permission` asks these Tasks' Tracks too.
+        step.output = {**(step.output or {}), "combined": at.combined}
         step.failure_message = (
             f"cdeck left {at.branch} as it is. It was at {at.start} before the step."
         )

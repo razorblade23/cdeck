@@ -21,6 +21,7 @@ def rule(name: str, workflow: str, **parts: list[str] | None) -> dict:
         "efforts": None,
         "areas": None,
         "start_when_taken_on": False,
+        "merge_without_you": False,
     } | parts
 
 
@@ -91,3 +92,33 @@ def add_kinds(client: TestClient, project_id: int, **added: str):
     response = client.patch(f"/api/projects/{project_id}", json={"kinds": kinds})
     assert response.status_code == 200, response.text
     return response
+
+
+def lanes(client: TestClient, project_id: int):
+    """Two Tracks above the catch-all, none but the first letting a Run merge without you:
+    `express` (Effort small) and `hold` (Kind technical), which has the large technical work.
+    """
+    human, *_, catch_all = project_of(client, project_id)["tracks"]
+    express = rule("express", "", efforts=["small"]) | {"merge_without_you": True}
+    hold = rule("hold", "", kinds=["technical"])
+    catch_all = catch_all | {"merge_without_you": False}
+    tracks = [human, express, hold, catch_all]
+    response = client.patch(f"/api/projects/{project_id}", json={"tracks": tracks})
+    assert response.status_code == 200, response.text
+
+
+# The ways the Project's rules can stop allowing what `lanes` let merge.
+NO_LONGER = ("box_cleared", "reordered", "condition_changed")
+
+
+def no_longer(client: TestClient, project_id: int, how: str):
+    human, express, hold, catch_all = project_of(client, project_id)["tracks"]
+    if how == "box_cleared":
+        express = express | {"merge_without_you": False}
+    elif how == "condition_changed":
+        express = express | {"efforts": ["large"]}
+    tracks = [human, express, hold, catch_all]
+    if how == "reordered":
+        tracks = [human, hold, express, catch_all]
+    response = client.patch(f"/api/projects/{project_id}", json={"tracks": tracks})
+    assert response.status_code == 200, response.text

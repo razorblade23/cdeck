@@ -24,7 +24,10 @@ from test_unmerged_blockers import GATE, looked
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
-pytestmark = pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits")
+pytestmark = [
+    pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
+]
 
 MERGE = "  - {id: merge, type: merge}\n"
 

@@ -12,6 +12,8 @@ from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 
+pytestmark = pytest.mark.usefixtures("tracks_may_merge")
+
 REPOSITORY = "razorblade23/cdeck"
 MERGING = """\
 version: 1

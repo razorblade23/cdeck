@@ -53,6 +53,9 @@ class Summary:
     # Draft replaces the whole list, so one it lists without the switch has it off.
     starts_on: list[str]
     starts_off: list[str]
+    # The same for May merge without you (ADR-0086).
+    merges_on: list[str]
+    merges_off: list[str]
 
 
 def summarise(
@@ -61,6 +64,7 @@ def summarise(
     """Reads only: the Project is left as it is."""
     rules = routing.rules_from_json(draft.tracks)
     on = {rule.name for rule in project.track_rules if rule.start_when_taken_on}
+    merging = {rule.name for rule in project.track_rules if rule.merge_without_you}
     return Summary(
         kinds=_changes(_by_name(project.kinds), _by_name(with_built_ins(draft.kinds))),
         areas=_changes(_by_name(project.areas), _by_name(draft.areas)),
@@ -74,6 +78,8 @@ def summarise(
         stale=draft.version != project.lists_version,
         starts_on=[r.name for r in rules if r.start_when_taken_on and r.name not in on],
         starts_off=[r.name for r in rules if not r.start_when_taken_on and r.name in on],
+        merges_on=[r.name for r in rules if r.merge_without_you and r.name not in merging],
+        merges_off=[r.name for r in rules if not r.merge_without_you and r.name in merging],
     )
 
 

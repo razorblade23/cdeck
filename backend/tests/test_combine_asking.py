@@ -31,9 +31,21 @@ from test_run_notifications import sent
 from test_run_restarts import restarted
 from test_start import start, started
 from test_steering import steer_request
+from test_sync import REPO
 from test_web_push import register
+from track_helpers import assess, lanes
+from workflow_helpers import write_workflow
+from worktree_helpers import updated
 
 from cdeck.git import GitError
+
+MERGING = """\
+version: 1
+projects: [{project}]
+steps:
+  - {{id: craft, type: agent, prompt: Craft it.}}
+  - {{id: merge, type: merge}}
+"""
 
 
 class Stopped(Exception):
@@ -712,3 +724,30 @@ def test_another_cdeck_finds_the_run_asking_and_nothing_half_merged(
         answered(parent, "Keep it.", again)
         at_gate = settle(again, parent.id, "at_gate")
         assert at_gate["gate"]["step_key"] == GATE
+
+
+def test_a_branch_left_with_a_childs_work_still_waits_for_that_childs_track(
+    client: TestClient, parent: Parent, github: FakeGitHub, workflows: Path
+) -> None:
+    github.add_repo(REPO)
+    asking(parent, resolved_before=True)
+    parent.git.commit(parent.path)
+    cancel(parent)
+    assert parent.head != parent.start  # it holds your commit, and the first child's work
+    project_id = parent.run["project_id"]
+    updated(client, project_id, github_repo=REPO, merge_without_you=True)
+    lanes(client, project_id)
+    [named] = [p["name"] for p in client.get("/api/projects").json() if p["id"] == project_id]
+    write_workflow(workflows, "later", MERGING.format(project=named))
+    task_id = parent.run["task_id"]
+    assert assess(client, task_id).status_code == 200
+    found = client.get(f"/api/projects/{project_id}/tasks").json()
+    children = sorted((t for t in found if t["parent_id"] == task_id), key=lambda t: t["id"])
+    for child in children:
+        assert assess(client, child["id"]).status_code == 200
+    sheet = f"/api/tasks/{task_id}/workflows/later/sheet"
+    assert client.get(sheet).json().get("merges_without_you") is True, client.get(sheet).text
+
+    assert assess(client, children[0]["id"], effort="large").status_code == 200
+
+    assert client.get(sheet).json()["merges_without_you"] is False

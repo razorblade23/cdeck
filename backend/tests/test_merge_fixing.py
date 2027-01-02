@@ -27,6 +27,7 @@ from test_merge_waiting import (  # noqa: F401
 )
 from test_post_step_checks import accept
 from test_sync import REPO
+from track_helpers import NO_LONGER, lanes, no_longer
 from worktree_helpers import updated
 
 from cdeck.github import Checks, FailedCheck
@@ -35,6 +36,7 @@ from cdeck.workflows import records
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 FAILED = Checks("failed", (FailedCheck("ci / test", "https://ci.example/1", "Run tests"),))
@@ -555,3 +557,30 @@ def test_a_retry_runs_the_rounds_again_from_the_full_count_and_keeps_the_pushed_
 
     assert len(second["output"]["fixes"]) == 1
     assert len(second["attempts"]) == 2
+
+
+@pytest.mark.parametrize("how", NO_LONGER)
+def test_a_track_that_stops_allowing_it_during_a_fixing_round_pushes_and_merges_nothing(
+    clock: Clock,
+    scene: Scene,
+    github: FakeGitHub,
+    git: FakeGit,
+    claude: Path,
+    client: TestClient,
+    how: str,
+) -> None:
+    lanes(client, scene.project["id"])
+    waits(scene, github)
+    pushes = len(git.pushed)
+    fail_the_checks(scene, clock, claude)
+    git.agent_commits = True
+    until_step(scene, lambda s: s["attempts"])
+    no_longer(client, scene.project["id"], how)
+
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    step = step_of(done, "merge")
+    assert step["state"] == "skipped", step
+    assert "Track" in step["skip_reason"]
+    assert "merge" not in kinds(github) and len(git.pushed) == pushes

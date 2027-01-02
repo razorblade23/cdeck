@@ -69,6 +69,9 @@ class TrackRule:
     # Whether a Run approved by a Take on that sets the first Assessment goes on to begin this
     # Track's Workflow (ADR-0082). Never for `human`, which runs none. It is no condition.
     start_when_taken_on: bool = False
+    # Whether a Run on a Task of this Track may merge without you, where the Project lets Runs do
+    # so (ADR-0086). Never for `human`. It is no condition.
+    merge_without_you: bool = False
 
     @property
     def is_catch_all(self) -> bool:
@@ -111,8 +114,9 @@ def rules_to_json(tracks: list[TrackRule]) -> list[dict[str, Any]]:
     """The list as a Project keeps it: a part left out is null."""
     return [
         {"name": rule.name, "workflow": rule.workflow}
-        # Written only when on, so that a list from before the switch keeps its `lists_version`.
+        # Written only when on, so that a list from before a switch keeps its `lists_version`.
         | ({"start_when_taken_on": True} if rule.start_when_taken_on else {})
+        | ({"merge_without_you": True} if rule.merge_without_you else {})
         | {
             part.name: None
             if getattr(rule, part.name) is None
@@ -131,6 +135,7 @@ def rules_from_json(items: list[dict[str, Any]]) -> list[TrackRule]:
             workflow=item.get("workflow") or "",
             start_when_taken_on=bool(item.get("start_when_taken_on"))
             and item.get("workflow") != HUMAN,
+            merge_without_you=bool(item.get("merge_without_you")) and item.get("workflow") != HUMAN,
             **{
                 part.name: None if item.get(part.name) is None else frozenset(item[part.name])
                 for part in PARTS

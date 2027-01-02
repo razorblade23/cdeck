@@ -23,6 +23,7 @@ from test_run_notifications import sent
 from test_sync import REPO
 from test_tasks import make_task
 from test_web_push import register
+from track_helpers import NO_LONGER, assess, lanes, no_longer, project_of
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
@@ -33,6 +34,7 @@ from cdeck.workflows.models import Step
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 BUILD_THEN_MERGE = """\
@@ -1044,3 +1046,101 @@ def test_a_merge_github_took_but_has_not_made_fails_the_step_and_records_nothing
     github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="d" * 40)
     sync_and_take_on(client, scene.project["id"])
     assert task_of(client, scene.task)["column"] == "done"
+
+
+# --- the Task's Track (ADR-0086) --------------------------------------------------------------
+
+
+def skipped_for_its_track(done: dict, github: FakeGitHub, git: FakeGit) -> str:
+    assert done["state"] == "completed", done
+    step = step_of(done, "merge")
+    assert step["state"] == "skipped", step
+    assert github.writes == [] and git.pushed == []
+    return step["skip_reason"]
+
+
+@pytest.mark.parametrize(
+    ("effort", "says"), [("large", "the hold Track"), ("small", None)], ids=["hold", "express"]
+)
+def test_only_a_task_on_a_track_that_may_merge_is_merged(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+    allowed: dict,
+    effort: str,
+    says: str | None,
+) -> None:
+    lanes(client, project["id"])
+    write_workflow(workflows, "flow", BUILD_THEN_MERGE)
+    stand_in_claude.script(claude, **BUILT)
+    task = make_task(client, project["id"], "the work")
+    assess(client, task["id"], "technical", effort)
+
+    done = ended(client, dispatched(client, task["id"], "flow")["id"])
+
+    if says is None:
+        assert step_of(done, "merge")["state"] == "succeeded", done
+        return
+    reason = skipped_for_its_track(done, github, git)
+    assert f"T-{task['id']} is on {says}" in reason and "Merge it yourself" in reason
+    assert task_of(client, task)["column"] != "done"
+    assert step_of(done, "say")["state"] == "succeeded"
+    # The verdict is judged all the same.
+    assert done["merge_verdict"] is not None, done
+
+
+@pytest.mark.parametrize(
+    ("assessment", "says"),
+    [(None, "is untriaged"), ("human", "the human Track")],
+    ids=["untriaged", "human"],
+)
+def test_an_untriaged_or_human_task_is_never_merged_whatever_is_ticked(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+    allowed: dict,
+    assessment: str | None,
+    says: str,
+) -> None:
+    [_, catch_all] = project_of(client, project["id"])["tracks"]
+    assert catch_all["merge_without_you"]
+    write_workflow(workflows, "flow", BUILD_THEN_MERGE)
+    stand_in_claude.script(claude, **BUILT)
+    task = make_task(client, project["id"], "the work")
+    if assessment is None:
+        assert client.delete(f"/api/tasks/{task['id']}/assessment").status_code == 200
+    else:
+        assert assess(client, task["id"], assessment).status_code == 200
+
+    done = ended(client, dispatched(client, task["id"], "flow")["id"])
+
+    assert says in skipped_for_its_track(done, github, git)
+
+
+@pytest.mark.parametrize("how", NO_LONGER)
+@pytest.mark.parametrize("when", ["before_the_step", "while_it_is_under_way"])
+def test_the_rules_as_they_are_when_the_step_writes_are_what_counts(
+    client: TestClient,
+    scene: Scene,
+    github: FakeGitHub,
+    git: FakeGit,
+    how: str,
+    when: str,
+) -> None:
+    lanes(client, scene.project["id"])
+
+    def change() -> None:
+        no_longer(client, scene.project["id"], how)
+
+    if when == "before_the_step":
+        change()
+    else:
+        git.during_check = change
+
+    skipped_for_its_track(scene.go(), github, git)

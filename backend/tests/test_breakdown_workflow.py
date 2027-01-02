@@ -72,6 +72,8 @@ from worktree_helpers import updated
 from cdeck.workflows import starting_points
 from cdeck.workflows.models import Step
 
+pytestmark = pytest.mark.usefixtures("tracks_may_merge")
+
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
 SHIPPED = WORKFLOWS / "breakdown.yaml"
 FOLDERS = pytest.mark.parametrize(

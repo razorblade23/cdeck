@@ -47,6 +47,7 @@ from hook_events import Session
 from migrated_database import fill_migrated
 from process_cleanup import end_processes, processes_of_this_one
 from run_helpers import GOOD_OUTPUT
+from sqlalchemy import event
 from stand_in_ollama import StandInOllama
 from test_projects import make_project
 from test_sync import REPO, make_synced_project
@@ -55,6 +56,7 @@ from worktree_helpers import switched_on, updated
 
 from cdeck.agents import supervisor
 from cdeck.agents.registry import CLAUDE_CODE, CODEX, claude_code_agent, codex_agent
+from cdeck.board.models import Project, Task
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -335,3 +337,25 @@ def ollama(claude: Path) -> Iterator[StandInOllama]:
     )
     yield server
     server.stop()
+
+
+@pytest.fixture
+def tracks_may_merge() -> Iterator[None]:
+    """For the tests of merging, which are about something else than Tracks (ADR-0086): a new Task
+    has an Assessment and a new Project's catch-all Track may merge without you, so that the
+    Project's switch is what is left to turn on.
+    """
+
+    def assess(mapper: object, connection: object, task: Task) -> None:
+        if task.kind is None:
+            task.kind, task.effort = "technical", "small"
+
+    def tick(mapper: object, connection: object, project: Project) -> None:
+        catch_all = {**project.tracks[-1], "workflow": "", "merge_without_you": True}
+        project.tracks = [*project.tracks[:-1], catch_all]
+
+    event.listen(Task, "before_insert", assess)
+    event.listen(Project, "before_insert", tick)
+    yield
+    event.remove(Task, "before_insert", assess)
+    event.remove(Project, "before_insert", tick)

@@ -36,7 +36,10 @@ from run_helpers import approved_text, dispatched, finished, retry_run
 from test_web_push import register
 from worktree_helpers import updated
 
-pytestmark = pytest.mark.usefixtures("no_ci_is_found_at_once")
+pytestmark = [
+    pytest.mark.usefixtures("no_ci_is_found_at_once"),
+    pytest.mark.usefixtures("tracks_may_merge"),
+]
 
 
 def run_of(

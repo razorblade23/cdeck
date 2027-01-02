@@ -31,7 +31,7 @@ from cdeck.board.workflow_listing import unusable_reason, validation_context
 from cdeck.db import lock_out_other_changes
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
-from cdeck.workflows import approval, files, task_text
+from cdeck.workflows import approval, files, merge_permission, task_text
 from cdeck.workflows.models import RUN_CHILDREN_WORKFLOW_ID, Run
 from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.read_paths import ReadPathPolicy
@@ -263,25 +263,31 @@ def plan(
         offered,
         refusal,
         _digest(ordered, left_out, every),
-        _merge_unavailable(db, project, left_out),
+        _merge_unavailable(db, project, parent, ordered, left_out),
     )
 
 
 def _merge_unavailable(
-    db: Session, project: Project, left_out: list[LeftOut]
+    db: Session,
+    project: Project,
+    parent: Task,
+    children: list[PlannedChild],
+    left_out: list[LeftOut],
 ) -> tuple[str, str] | None:
     """Why the Run can't Merge when all children are done, if it can't: a Project with no GitHub
-    repo, one that doesn't let Runs merge without you, or a Child Task left out for another reason
+    repo, one that doesn't let Runs merge without you, a Child Task left out for another reason
     than being in Done or in Intake, which does not count (a Merge would leave it out of what is
-    merged).
+    merged), or a Task whose Track may not merge without you (ADR-0086): the Parent Task, a Child
+    Task to be carried out, or one whose work is in the Parent's branch already.
     """
-    if project.github_repo is None:
+    held = merge_permission.refusal(db, project, parent, also=[c.task_id for c in children])
+    if held is not None and held.code == "no_repo":
         return (
             "no_repo",
             "The Project has no GitHub repo, and a Run can't merge without one. You can merge "
             "the Parent Task's branch yourself.",
         )
-    if not project.merge_without_you:
+    if held is not None and held.code == "switch_off":
         return (
             "switch_off",
             "The Project does not let Runs merge without you. Turn on Let Runs merge without "
@@ -294,6 +300,8 @@ def _merge_unavailable(
                 f"{task_numbers.name_of(db, out.task_id)} {out.title} is left out, and a Merge "
                 f"would leave it out of the Pull request. {out.message}",
             )
+    if held is not None:
+        return (held.code, f"{held.why} You can merge the Parent Task's branch yourself.")
     return None
 
 
@@ -463,8 +471,8 @@ def begin(
     if it is the one that was shown.
 
     With `merge`, the Run has a Merge step after the Combine step. Whether it may is worked out
-    again here with the rest, under the lock: the Project's switch may have been turned off since
-    the plan was shown.
+    again here with the rest, under the lock: the Project's switch may have been turned off, or a
+    Track's box cleared, since the plan was shown.
 
     With `resolve`, an Agent may resolve the Conflicts of the Combine step (ADR-0038) and of the
     Delegate step's Child Runs merging their blockers. It is kept in

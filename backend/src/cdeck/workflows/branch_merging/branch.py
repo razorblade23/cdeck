@@ -319,6 +319,18 @@ class _PutBack(NamedTuple):
 
 
 def _put_back(git: Git, step: Step) -> _PutBack:
+    """`_restore`, and where the branch may still hold merges of the step after it, keep on the
+    step whose work that is: `merge_permission` asks those Tasks' Tracks too.
+    """
+    at = combining_of(step)
+    assert at is not None
+    back = _restore(git, step)
+    if back.state != "back" or at.floor:
+        step.output = {**(step.output or {}), "combined": at.combined}
+    return back
+
+
+def _restore(git: Git, step: Step) -> _PutBack:
     """Put the branch of the Combine step back to before its first merge, or to the last commit of
     the user's on it since, with which the step is through. Only if branch and files are just as
     cdeck left them, or as the Attempt at work on them did: no one else can change them while it

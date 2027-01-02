@@ -38,6 +38,8 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
                 "never_match": summary["never_match"],
                 "starts_on": summary["starts_on"],
                 "starts_off": summary["starts_off"],
+                "merges_on": summary["merges_on"],
+                "merges_off": summary["merges_off"],
             }
         )
         return

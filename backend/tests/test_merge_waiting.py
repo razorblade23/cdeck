@@ -26,6 +26,7 @@ from test_merge_steps import (  # noqa: F401  (fixtures)
 from test_run_restarts import restarted
 from test_sync import REPO, sync
 from test_tasks import make_task
+from track_helpers import NO_LONGER, lanes, no_longer
 from worktree_helpers import updated
 
 from cdeck.github import Checks, FailedCheck
@@ -33,6 +34,7 @@ from cdeck.github import Checks, FailedCheck
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 
@@ -646,3 +648,28 @@ def test_a_merged_step_has_an_empty_fixes_in_its_output(
     done = ended(client, fixing_scene.run["id"])
 
     assert step_of(done, "merge")["output"]["fixes"] == []
+
+
+@pytest.mark.parametrize("how", NO_LONGER)
+def test_a_track_that_stops_allowing_it_while_the_step_waits_merges_nothing(
+    clock: Clock,
+    scene: Scene,
+    github: FakeGitHub,
+    git: FakeGit,
+    client: TestClient,
+    how: str,
+) -> None:
+    lanes(client, scene.project["id"])
+    waits(scene, github)
+    pushes = len(git.pushed)
+    no_longer(client, scene.project["id"], how)
+    github.set_checks(REPO, scene.head, Checks("passed"))
+    clock.advance(seconds=61)
+
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    step = step_of(done, "merge")
+    assert step["state"] == "skipped", step
+    assert "Track" in step["skip_reason"]
+    assert "merge" not in kinds(github) and len(git.pushed) == pushes
