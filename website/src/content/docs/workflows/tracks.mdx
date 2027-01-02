@@ -56,7 +56,7 @@ If a Task ends up on the wrong Track, look at the order first.
 
 cdeck works the Track out each time it needs it. When you change the rules, every waiting Task follows the new ones at once. A Run that has begun keeps its Workflow.
 
-You can't put a Task on a Track yourself. Change its Assessment instead, or use **Run another Workflow…** on the Card for a single exception. A Card on a Track whose Workflow is `human` doesn't have that button. There you change the Assessment, or [choose a Workflow for the Track](#set-them-up) if it isn't the fixed `human` rule.
+You can't put a Task on a Track yourself. Change its Assessment instead, or press **⋯** on the Card and pick from **Run another Workflow** for a single exception. A Card on a Track whose Workflow is `human` doesn't have that list. There you change the Assessment, or [choose a Workflow for the Track](#set-them-up) if it isn't the fixed `human` rule.
 
 ## Start when taken on
 
@@ -72,6 +72,16 @@ You might turn it on for `small`, so that trivial and small bugs get built after
 :::caution
 With the switch on and no [Gate](/cdeck/steps/gate/) in the Workflow, one press on **Take on** leads to code written from an Issue a stranger filed. Read the Issue before you press.
 :::
+
+## May merge without you
+
+Each Track has a box, **May merge without you**. Tick it and a Run on that Track's Tasks may reach your default branch through a [Merge step](/cdeck/steps/merge/) before anyone reads the code. Leave it off, as every Track begins, and the Task waits for you to review it and press **Merge**.
+
+The box counts only while **Let Runs merge without you** is also on for the Project. A `human` Track can't be ticked.
+
+- A Task that hasn't been assessed is on no Track, so it never merges by itself.
+- A Parent Task merges only if every Task whose work is on its branch is on a ticked Track too. A Child Task that a Run made, and that has no Assessment yet, counts as its Parent.
+- cdeck reads your rules when it is about to merge. Clear a box while a Run works and it doesn't merge.
 
 ## Choose what goes first
 
@@ -97,7 +107,7 @@ Open **More**, then **Edit project**. Nothing on that page counts until you pres
 
 4. **Choose a Workflow for `default`.** The list has the Workflows that name this Project.
 
-5. **Add a Track** for each exception. A new one lands just above `default`. Name it, tick what it should match, choose its Workflow and **Priority**, decide on **Start when taken on**, and move it up until it is above every wider rule.
+5. **Add a Track** for each exception. A new one lands just above `default`. Name it, tick what it should match, choose its Workflow and **Priority**, decide on **Start when taken on** and **May merge without you**, and move it up until it is above every wider rule.
 
    <Shot src={rule} alt="The Track called sync in the Project's settings. No Kind and no Effort is ticked, so both read Any. The Area sync is ticked, the Workflow is plan-first, the Priority is Normal and the switch Start when taken on is off." caption="Rule 4 of Pantry: any Kind, any Effort, as long as the Task touches sync." />
 

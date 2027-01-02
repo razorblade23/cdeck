@@ -6,7 +6,7 @@ const title = 'Untriaged sample Task'
 test('a Run you start moves from Step to Step on its page', async ({ page, cdeck, isMobile }) => {
   await openBoard(page, 'Sample')
   await showColumn(page, isMobile, 'Next')
-  await wholeCard(page, title).getByRole('button', { name: 'Run another Workflow…' }).click()
+  await wholeCard(page, title).getByRole('button', { name: 'More ways to start' }).click()
   await page.getByRole('button', { name: 'twice', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Dispatch' }).click()
 

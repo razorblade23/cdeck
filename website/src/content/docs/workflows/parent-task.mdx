@@ -137,7 +137,7 @@ Each Child Task gets a Run of its own, a **Child Run**. One that builds on anoth
 
 A Child Run that fails or asks appears on the Desk, and the rest that don't build on it go on. At the end you have one branch to read.
 
-**Merge when all children are done** also merges that branch, unread. It needs a GitHub repo and **Let Runs merge without you** in the Project's settings.
+**Merge when all children are done** also merges that branch, unread. It needs a GitHub repo, **Let Runs merge without you** in the Project's settings, and [**May merge without you**](/cdeck/workflows/tracks/#may-merge-without-you) on the Track of the Parent Task and of each Child Task. A Child Task that a Run made and that isn't assessed counts as its Parent; one you made needs an Assessment.
 
 ## A Workflow that splits the Task
 
@@ -155,7 +155,7 @@ Here the Run also writes the list. An Agent splits the Task, you approve the Chi
      resolve: {}
    ```
 
-3. Press **Run** on the large Task, or **Run another Workflow…** if its [Track](/cdeck/workflows/tracks/) picks a different one. A Track can send every `large` Task here.
+3. Press **Run** on the large Task, or pick it under **⋯**, **Run another Workflow**, if its [Track](/cdeck/workflows/tracks/) picks a different one. A Track can send every `large` Task here.
 4. At the Gate, read each Child Task as if you had to build it. **This is where you save the most**: a bad split costs as many Runs as it has parts.
 
 The Run makes new Child Tasks. If the Task has some already, use **Run children**.

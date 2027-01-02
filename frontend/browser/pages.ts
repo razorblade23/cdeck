@@ -260,6 +260,21 @@ const DECLARED = [
     name: 'Board dialogs',
     surfaces: [
       layer({
+        name: 'More ways to start',
+        scope: '.start-menu',
+        modal: false,
+        from: board,
+        opener: (v) =>
+          wholeCard(v.page, 'Assessed sample Task').getByRole('button', {
+            name: 'More ways to start',
+          }),
+        holds: (_, menu) => [
+          menu.getByRole('button', { name: /^Model:/ }),
+          menu.getByRole('button', { name: 'twice', exact: true }),
+        ],
+        closedBy: 'Escape',
+      }),
+      layer({
         name: 'Dispatch sheet',
         scope: 'dialog[aria-label="Dispatch a Workflow"]',
         modal: true,

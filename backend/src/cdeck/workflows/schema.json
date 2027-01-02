@@ -600,9 +600,9 @@
     "merge": {
       "type": "object",
       "additionalProperties": false,
-      "x-use-when": "The work is done and checked, and the Project lets Runs merge the Pull request without you.",
+      "x-use-when": "The work is done and checked, and the Project and the Task's Track let Runs merge the Pull request without you.",
       "examples": [{"id": "merge_it", "type": "merge"}],
-      "description": "Merges the Task's branch through its Pull request by the Project's merge method, if the Project lets Runs merge without you (otherwise the step is Skipped). Only Condition and Notify steps may follow it, and an earlier step that changes files or a Combine step must come before it on every path.",
+      "description": "Merges the Task's branch through its Pull request by the Project's merge method, if the Project lets Runs merge without you and the Task's Track may merge without you (otherwise the step is Skipped). Only Condition and Notify steps may follow it, and an earlier step that changes files or a Combine step must come before it on every path.",
       "properties": {
         "id": true,
         "type": true,

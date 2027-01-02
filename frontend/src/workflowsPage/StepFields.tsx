@@ -160,8 +160,9 @@ export function MergeFields({ source, step }: Props<'merge'>) {
       <small className="muted">
         Merges the Task&apos;s Pull request. How it merges (the Merge method) and whether it waits
         for checks come from the Project, not from this Step. It is Skipped while the Project&apos;s
-        Let Runs merge without you is off. Only a Condition or a Notify Step may come after it, and
-        an Agent Step that changes files, or a Combine Step, must come before it.
+        Let Runs merge without you is off, or the Task&apos;s Track does not say May merge without
+        you. Only a Condition or a Notify Step may come after it, and an Agent Step that changes
+        files, or a Combine Step, must come before it.
       </small>
       <MergeResolveFields source={source} path={step.path} />
       <FixChecksFields source={source} path={step.path} />

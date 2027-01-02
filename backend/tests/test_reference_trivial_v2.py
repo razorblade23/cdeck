@@ -39,9 +39,11 @@ from worktree_helpers import switched_on, updated
 
 from cdeck.workflows import starting_points
 
+pytestmark = pytest.mark.usefixtures("tracks_may_merge")
+
 MERGED = (
     "Implement done, review clean, full test suite passed. Merged, or waiting for your review "
-    "if the Project doesn't let Runs merge."
+    "if the Project or the Task's Track doesn't let it merge."
 )
 
 

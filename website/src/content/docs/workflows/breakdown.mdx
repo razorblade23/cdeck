@@ -53,7 +53,7 @@ It is written for Claude Code, and it takes more preparation than a Workflow of 
 
 5. **Fill in your Verify commands.** Both files hold a `verify` block that is commented out. Put in your lint and format commands and remove the `#` signs. Without it, only the Agents check their work.
 
-Now press **Run another Workflow…** on a Task and choose `breakdown`. To have every large Task go this way, give the Project a [Track](/cdeck/workflows/tracks/) for Effort `large`.
+Now press **⋯** on a Task's Card and choose `breakdown` under **Run another Workflow**. To have every large Task go this way, give the Project a [Track](/cdeck/workflows/tracks/) for Effort `large`.
 
 ## The questions
 
@@ -99,7 +99,7 @@ You are asked again only if something still blocks after the third review, or if
 
 The Parent Task has one branch with all the work. Read it and press [**Merge**](/cdeck/merging/). The Child Tasks in it move to Done with their Parent Task.
 
-The [Merge step](/cdeck/steps/merge/) says whether the Run is ready to merge: the review and the page check are clean, or you overruled what blocked, and the tests passed on the very commit. It merges only where **Let Runs merge without you** is on in the Project, and then the branch is merged before you have read it. Otherwise it is Skipped.
+The [Merge step](/cdeck/steps/merge/) says whether the Run is ready to merge: the review and the page check are clean, or you overruled what blocked, and the tests passed on the very commit. It merges only where **Let Runs merge without you** is on in the Project and the [Tracks allow it](/cdeck/workflows/tracks/#may-merge-without-you), and then the branch is merged before you have read it. Otherwise it is Skipped.
 
 ### Completed doesn't always mean ready
 

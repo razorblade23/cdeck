@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Make Board cards more compact and intuitive ([#755](https://github.com/razorblade23/cdeck/pull/755))
+- Make auto merge functionality depend on a check in Track ([#754](https://github.com/razorblade23/cdeck/pull/754))
 - Hide Workflow Start and Selection buttons when the track is `human` or `session` ([#753](https://github.com/razorblade23/cdeck/pull/753))
 - Make Settings and Edit Project selections unified ([#752](https://github.com/razorblade23/cdeck/pull/752))
 - Merging from cdeck does not wait for CI to complete ([#751](https://github.com/razorblade23/cdeck/pull/751))

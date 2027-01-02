@@ -5,10 +5,14 @@ import {
   defaultModelOptions,
   dispatchModelGroups,
   dispatchOptionValue,
+  dispatchPickerGroups,
   fromDispatchOptionValue,
   NO_MODEL,
   optionValue,
   runModelLine,
+  startChoice,
+  startChoiceLine,
+  startPickerGroups,
 } from './modelChoices.ts'
 
 const claude = {
@@ -141,4 +145,59 @@ test('a Run’s model line looks the label up among its own Agent’s models', (
   const clash = { ...codexWithModels, models: [{ id: 'sonnet', label: 'Codex Sonnet' }] }
   assert.equal(runModelLine({ agents: [claude, clash] }, 'sonnet', 'codex'), 'Model: Codex Sonnet')
   assert.equal(runModelLine({ agents: [claude, clash] }, 'sonnet', 'claude-code'), 'Model: Sonnet')
+})
+
+const labels = (groups: ReturnType<typeof startPickerGroups>) =>
+  groups.map((group) => [group.heading, ...group.options.map((option) => option.label)])
+
+test('a Start’s picker lists Default alone until the models are known', () => {
+  assert.deepEqual(labels(startPickerGroups(undefined, 'claude-code', null)), [[null, 'Default']])
+  assert.deepEqual(labels(startPickerGroups({ agents: [] }, 'claude-code', null)), [[null, 'Default']])
+})
+
+test('a Start’s picker keeps a chosen model that isn’t listed, after Default', () => {
+  assert.deepEqual(labels(startPickerGroups({ agents: [other] }, 'other', 'gone')), [
+    [null, "Default (Other's own)", 'gone', 'Big'],
+  ])
+  assert.deepEqual(labels(startPickerGroups(undefined, 'other', 'gone')), [[null, 'Default', 'gone']])
+})
+
+test('the Dispatch sheet’s picker has Default by itself, then each Agent’s models', () => {
+  const models = { agents: [claude, other] }
+  assert.deepEqual(labels(dispatchPickerGroups(models, ['claude-code', 'other'], null)), [
+    [null, 'Default'],
+    ['Claude Code', 'Opus', 'Sonnet', 'Haiku'],
+    ['Other', 'Big'],
+  ])
+  // With one Agent there is nothing to tell apart.
+  assert.deepEqual(labels(dispatchPickerGroups(models, ['other'], null)), [
+    [null, 'Default'],
+    [null, 'Big'],
+  ])
+  const gone = { agent: 'other', model: 'gone' }
+  assert.deepEqual(labels(dispatchPickerGroups(models, ['other'], gone))[0], [null, 'Default', 'gone'])
+})
+
+const agents = {
+  default: 'claude-code',
+  agents: [
+    { key: 'claude-code', display_name: 'Claude Code', installed: true },
+    { key: 'other', display_name: 'Other', installed: true },
+  ],
+} as Parameters<typeof startChoice>[0]
+
+test('the choice for a Start names only what isn’t the default, a model by its label', () => {
+  const models = { agents: [claude, other] }
+  assert.equal(startChoice(agents, models, null, null), null)
+  assert.equal(startChoice(agents, models, 'claude-code', null), null)
+  assert.equal(startChoice(agents, models, 'other', null), 'Other')
+  assert.equal(startChoice(agents, models, 'other', 'big'), 'Other · Big')
+  assert.equal(startChoice(agents, models, null, 'sonnet'), 'Sonnet')
+  assert.equal(startChoice(agents, undefined, null, 'sonnet'), 'sonnet')
+})
+
+test('a Card says what Start, or Start fresh beside Resume, will use', () => {
+  assert.equal(startChoiceLine('start', 'Other · Big'), 'Starts with Other · Big')
+  assert.equal(startChoiceLine('resume', 'Other · Big'), 'Start fresh uses Other · Big')
+  assert.equal(startChoiceLine('start', null), null)
 })

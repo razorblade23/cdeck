@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useAgentName, useAgents } from '../agents/api'
-import { agentOf, conversationLabel, defaultAgent, installedAgents } from '../agents/agents'
+import { conversationLabel, defaultAgent } from '../agents/agents'
 import { TerminalLink } from '../terminal/TerminalLink'
 import {
   launchOutput,
@@ -14,6 +14,7 @@ import { Icon } from '../icons'
 import { IconButton } from '../IconButton'
 import { ModelPicker } from './ModelPicker'
 import { SessionStateMarker } from './SessionStateMarker'
+import { useOpenOffer } from './useOpenOffer'
 
 /** What a Card, panel or Column needs to offer Start, Resume and New session. */
 export type Opening = {
@@ -37,41 +38,27 @@ export type Opening = {
 }
 
 /**
- * A Task's Session, on its Card and in its panel: its Session state with the link to its
+ * A Task's Session, in its panel and the Focus view: its Session state with the link to its
  * Terminal, the command that joins it and Stop, or else Start, or Resume and Start fresh for a Task
  * with a previous conversation, with a model picker for Start and Start fresh but not Resume. A
  * Task in Done offers neither of those. When the Sessions can't be
- * queried, they are still offered and the refusal says why. `onCard`, for the shorter Card, leaves
- * the command out and puts the link and Stop on one row. `inPanel`, for the Task panel, makes the
- * first control its one large button, with `beside`, such as **Move**, at the end of its row.
+ * queried, they are still offered and the refusal says why. `inPanel`, for the Task panel, makes the
+ * first control its one large button, with `beside`, such as **Move**, at the end of its row. A
+ * Card's are in `CardActions`.
  */
 export function SessionControls({
   task,
   opening,
-  onCard,
   inPanel,
   beside,
 }: {
   task: Task
   opening: Opening
-  onCard?: boolean
   inPanel?: boolean
   /** With `inPanel`, more controls for the row. They show for a Task that offers no Session too. */
   beside?: ReactNode
 }) {
   if (inPanel) return <PanelControls task={task} opening={opening} beside={beside} />
-  if (task.has_session && onCard) {
-    // Parts of the Card's action bar: its state first, then the two controls as icons.
-    return (
-      <>
-        <span className="card-status">
-          <SessionStateMarker session={task} />
-        </span>
-        <TerminalLink taskId={task.id} icon />
-        <StopSession taskId={task.id} title={task.title} agent={task.agent} icon />
-      </>
-    )
-  }
   if (task.has_session) {
     const link = <TerminalLink taskId={task.id} />
     const stop = <StopSession taskId={task.id} title={task.title} agent={task.agent} />
@@ -86,7 +73,7 @@ export function SessionControls({
   }
   const offer = sessionOffer(task)
   if (offer === null) return null
-  return <OpenOffer task={task} offer={offer} opening={opening} onCard={onCard} />
+  return <OpenOffer task={task} offer={offer} opening={opening} />
 }
 
 /**
@@ -105,7 +92,7 @@ function PanelControls({
 }) {
   const offer = task.has_session ? null : sessionOffer(task)
   const { button, pickers, agents, reset } = useOpenOffer(task, opening, { inPanel: true })
-  // Default again once nothing is offered, as on a Card, whose offer is unmounted then.
+  // Default again once nothing is offered.
   if (offer === null) reset()
   return (
     <div className="panel-actions">
@@ -147,70 +134,6 @@ function PanelControls({
 }
 
 /**
- * The parts of an offer to Start or Resume: its buttons and the pickers. The Agent and model chosen
- * are held here alone, so they are the defaults again after a `reset`, once what uses this has gone,
- * and after a reload.
- */
-function useOpenOffer(
-  task: Task,
-  opening: Opening,
-  { inPanel = false }: { inPanel?: boolean } = {},
-) {
-  const [model, setModel] = useState<string | null>(null)
-  // The Agent chosen, null for the default one, which Start then leaves to the server.
-  const [agent, setAgent] = useState<string | null>(null)
-  const { pending, onOpenSession } = opening
-  const agents = useAgents().data
-  const chosen = agentOf(agents, agent)
-  const underWay = pending?.taskId === task.id ? pending : null
-
-  function button(resume: boolean, label: string, busyLabel: string, variant?: 'primary') {
-    return (
-      <button
-        type="button"
-        data-variant={variant}
-        className={inPanel && variant ? 'panel-primary' : undefined}
-        disabled={pending !== null}
-        onClick={() =>
-          onOpenSession(task, resume, resume ? null : model, resume ? null : agent)
-        }
-        style={inPanel ? undefined : { fontSize: '0.85rem' }}
-      >
-        {inPanel && variant && <Icon name={resume ? 'resume' : 'play'} />}
-        {underWay?.resume === resume ? busyLabel : label}
-      </button>
-    )
-  }
-
-  // For a Start, which a Resume is not: it runs the Agent it was started with.
-  const pickers = (
-    <>
-      <AgentPicker
-        value={chosen?.key ?? null}
-        onChange={(key) => {
-          setAgent(key)
-          setModel(null)
-        }}
-        disabled={pending !== null}
-      />
-      <ModelPicker
-        value={model}
-        onChange={setModel}
-        disabled={pending !== null}
-        agent={chosen?.key ?? ''}
-      />
-    </>
-  )
-
-  function reset() {
-    if (model !== null) setModel(null)
-    if (agent !== null) setAgent(null)
-  }
-
-  return { button, pickers, agents, chosen, model, agent, underWay, reset }
-}
-
-/**
  * Start, or Resume and Start fresh, with the model picker, whose choice goes once the Session has
  * opened and this has gone.
  */
@@ -218,36 +141,14 @@ function OpenOffer({
   task,
   offer,
   opening,
-  onCard,
 }: {
   task: Task
   offer: 'resume' | 'start'
   opening: Opening
-  /** As parts of the Card's action bar: icons, with the pickers behind a chevron. */
-  onCard?: boolean
 }) {
-  const { button, pickers, agents, chosen, model, agent, underWay } = useOpenOffer(task, opening)
-  const { pending, onOpenSession } = opening
-
-  if (onCard) {
-    return (
-      <CardOpenOffer
-        task={task}
-        offer={offer}
-        busy={underWay ? (underWay.resume ? 'resume' : 'start') : null}
-        disabled={pending !== null}
-        conversation={offer === 'resume' ? conversationLabel(agents, task.agent) : null}
-        choice={[agent && chosen?.display_name, model].filter(Boolean).join(' · ') || null}
-        onOpen={(resume) =>
-          onOpenSession(task, resume, resume ? null : model, resume ? null : agent)
-        }
-        pickers={pickers}
-      />
-    )
-  }
-
+  const { button, pickers, agents } = useOpenOffer(task, opening)
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+    <div className="start-offer">
       {offer === 'resume' ? (
         <>
           {button(true, 'Resume', 'Resuming…', 'primary')}
@@ -259,87 +160,6 @@ function OpenOffer({
       )}
       {pickers}
     </div>
-  )
-}
-
-/**
- * The Card's Start, or Resume and Start fresh, as icons, and a chevron that shows the Agent and
- * model pickers under the bar. The chevron is marked while a choice other than the default stands.
- */
-function CardOpenOffer(props: {
-  task: Task
-  offer: 'resume' | 'start'
-  busy: 'resume' | 'start' | null
-  disabled: boolean
-  /** Whose conversation a Resume carries on. */
-  conversation: string | null
-  /** The Agent and model chosen, if not the defaults. */
-  choice: string | null
-  onOpen: (resume: boolean) => void
-  pickers: ReactNode
-}) {
-  const [choosing, setChoosing] = useState(false)
-  const startLabel = props.offer === 'resume' ? 'Start fresh' : 'Start'
-  return (
-    <>
-      {props.offer === 'resume' && (
-        <IconButton
-          icon="resume"
-          variant="primary"
-          label={props.busy === 'resume' ? 'Resuming…' : 'Resume'}
-          detail={props.conversation && `Carries on the ${props.conversation}`}
-          disabled={props.disabled}
-          onClick={() => props.onOpen(true)}
-        />
-      )}
-      <IconButton
-        icon="play"
-        variant={props.offer === 'start' ? 'primary' : undefined}
-        label={props.busy === 'start' ? 'Starting…' : startLabel}
-        detail={props.choice ? `With ${props.choice}` : null}
-        disabled={props.disabled}
-        onClick={() => props.onOpen(false)}
-      />
-      <IconButton
-        icon="chevronDown"
-        label="Agent and model"
-        detail={props.choice ?? 'Defaults'}
-        marked={props.choice !== null}
-        expanded={choosing}
-        onClick={() => setChoosing(!choosing)}
-      />
-      {choosing && <div className="card-expand card-pickers">{props.pickers}</div>}
-    </>
-  )
-}
-
-/** Which installed Agent to Start with, the default one first chosen. Nothing if only one is. */
-export function AgentPicker({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: string | null
-  onChange: (agent: string) => void
-  disabled?: boolean
-}) {
-  const installed = installedAgents(useAgents().data)
-  if (installed.length < 2) return null
-  return (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-      Agent:
-      <select
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={disabled}
-      >
-        {installed.map((agent) => (
-          <option key={agent.key} value={agent.key}>
-            {agent.display_name}
-          </option>
-        ))}
-      </select>
-    </label>
   )
 }
 
@@ -394,7 +214,7 @@ function StartFresh({ onStartFresh }: { onStartFresh: (model: string | null) => 
   // Start fresh leaves the Agent to the server, which runs the default one.
   const agent = defaultAgent(useAgents().data)
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginTop: 4 }}>
+    <div className="start-offer" style={{ marginTop: '0.5rem' }}>
       <button type="button" onClick={() => onStartFresh(model)}>
         Start fresh
       </button>

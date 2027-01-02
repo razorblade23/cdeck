@@ -49,7 +49,11 @@ from cdeck.github import Checks
 from cdeck.workflows import occupancy
 from cdeck.workflows.models import Attempt, StoppingAgent
 
-pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
+pytestmark = [
+    pytest.mark.heavy,
+    pytest.mark.parallel_sessions(),
+    pytest.mark.usefixtures("tracks_may_merge"),
+]
 
 PLAIN = "    resolve: {}\n"
 

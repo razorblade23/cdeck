@@ -33,6 +33,7 @@ from cdeck.github import Checks
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
@@ -11,6 +12,8 @@ from test_projects import make_project
 from test_sync import REPO
 from test_tasks import make_task
 from workflow_helpers import write_workflow
+
+pytestmark = pytest.mark.usefixtures("tracks_may_merge")
 
 NESTED = """\
 version: 1

@@ -108,7 +108,8 @@ function trackText(track: TrackBody): string {
   const priority =
     rule.priority === DEFAULT_PRIORITY ? '' : `, Priority ${PRIORITY_WORDS[rule.priority]}`
   const starts = rule.startWhenTakenOn ? ', starts when taken on' : ''
-  return `${ruleText(rule)} → ${workflowText(rule.workflow)}${priority}${starts}`
+  const merges = rule.mergeWithoutYou ? ', may merge without you' : ''
+  return `${ruleText(rule)} → ${workflowText(rule.workflow)}${priority}${starts}${merges}`
 }
 
 /** The Priority of the Track of that name: Normal where the list has no such Track or gives none. */
@@ -168,6 +169,8 @@ export function draftSummaryView(
       },
       { label: 'Start when taken on, turned on', items: summary.starts_on },
       { label: 'Start when taken on, turned off', items: summary.starts_off },
+      { label: 'May merge without you, turned on', items: summary.merges_on },
+      { label: 'May merge without you, turned off', items: summary.merges_off },
     ].filter((line) => line.items.length > 0),
   )
   const lists = [

@@ -110,7 +110,7 @@ The editor says **Valid**. Press **Save**.
 
 `{{ task }}` puts your Task's text into the prompt. `changes_files: false` keeps the Agent from editing anything. `output` makes it return a field called `plan`, which the next stage needs.
 
-**Run it.** On the Card of your first Task, choose **Run another Workflow…** and pick `plan-and-build`. Read the text you approve and press **Dispatch**. Press the line with the Run's state on the Card to follow it.
+**Run it.** On the Card of your first Task, press **⋯** and pick `plan-and-build` under **Run another Workflow**. Read the text you approve and press **Dispatch**. Press the line with the Run's state on the Card to follow it.
 
 **What you should see.** The Step `plan` is Running, with a log of what the Agent reads. Then it is Succeeded and the Run is **Completed**. Open **Details**, then **Result**:
 
@@ -291,13 +291,13 @@ Stay at stage 5 until you have read the result of enough Runs to know what this 
 <Code code={six} lang="yaml" title="plan-and-build.yaml" />
 </details>
 
-It merges only if the Project has a GitHub repo, `gh` is logged in on cdeck's machine, and you turn on **Let Runs merge without you** in **Edit project**, under **Merging**.
+It merges only if the Project has a GitHub repo, `gh` is logged in on cdeck's machine, and you turn on **Let Runs merge without you** in **Edit project**, under **Merging**. The Task also has to be on a [Track](/cdeck/workflows/tracks/#may-merge-without-you) where you ticked **May merge without you**.
 
 :::caution
-With that switch on, code that no person has read reaches your default branch. You approved a plan at the Gate, not the code. Your tests and an Agent's review are all that stands between a mistake and everyone who uses that branch. The switch also counts for every other Workflow of the Project that has a Merge step.
+With that switch on, code that no person has read reaches your default branch. You approved a plan at the Gate, not the code. Your tests and an Agent's review are all that stands between a mistake and everyone who uses that branch. A ticked Track also counts for every other Workflow with a Merge step that you run on its Tasks.
 :::
 
-**What you should see.** `ship` waits for the checks GitHub runs, if there are any, and then shows the Pull request it merged. The Task moves to Done. With the switch off, or without a GitHub repo, `ship` is Skipped and says why. The Run still completes, and **Merge** is there for you to press.
+**What you should see.** `ship` waits for the checks GitHub runs, if there are any, and then shows the Pull request it merged. The Task moves to Done. With the switch off, the Track not ticked, or no GitHub repo, `ship` is Skipped and says why. The Run still completes, and **Merge** is there for you to press.
 
 ## When a stage doesn't go as shown
 

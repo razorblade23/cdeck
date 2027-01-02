@@ -31,6 +31,7 @@ from cdeck.workflows.models import Run
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 BLOCKED = {"verdict": "fix", "list": [finding(1), finding(2, title="A name", grade="tidy_up")]}

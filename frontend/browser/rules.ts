@@ -187,6 +187,8 @@ export async function lostFocus(page: Page, press: string): Promise<Fault[]> {
 }
 
 export type Walk = {
+  /** Opens the scope again for the walk back, where it closes as Tab leaves it. */
+  reopen?: () => Promise<void>
   /** What takes Tab by design, as a Terminal that takes your typing does. */
   keepsTab?: string
   /** Whether `scope` covers the page so that Tab rightly stays inside. If not, Tab must get out. */
@@ -203,14 +205,15 @@ export type Walk = {
 export async function tabWalk(
   page: Page,
   scope = 'body',
-  { keepsTab, modal = true }: Walk = {},
+  { keepsTab, modal = true, reopen }: Walk = {},
 ): Promise<Fault[]> {
   await mustMatch(page, scope)
   await mustHoldControls(page, scope)
   const forwards = await walk(page, scope, 'Tab', { keepsTab, modal })
-  return keepsTab
-    ? forwards
-    : [...forwards, ...(await walk(page, scope, 'Shift+Tab', { modal }))]
+  if (keepsTab) return forwards
+  // A menu goes when Tab leaves it.
+  if (reopen && (await page.locator(scope).count()) === 0) await reopen()
+  return [...forwards, ...(await walk(page, scope, 'Shift+Tab', { modal }))]
 }
 
 async function walk(
@@ -254,6 +257,7 @@ async function walk(
     return { count: expected.length, all: document.querySelectorAll(selector).length }
   }, scope)
 
+  const opened = scope !== 'body'
   const faults: Fault[] = []
   const behind = new Map<string, string>()
   const way = key === 'Tab' ? 'Tab' : 'Shift+Tab'
@@ -277,6 +281,8 @@ async function walk(
       return { at: 'new' as const, control: describe(element), behind: over && layer(over) }
     }, scope)
     if (at.at === 'round') break
+    // It closed as the focus left it: what comes after is the page's, which is checked by itself.
+    if (opened && (await page.locator(scope).count()) === 0) break
     if (at.at === 'stuck') {
       if (keepsTab && (await page.evaluate((own) => document.activeElement!.matches(own), keepsTab))) {
         // What comes after it, Tab is not to reach.

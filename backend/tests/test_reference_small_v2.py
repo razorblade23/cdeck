@@ -34,6 +34,7 @@ from reference_helpers import (
 )
 from run_helpers import approved_text, dispatched, finished, retry_run
 from test_web_push import register
+from track_helpers import assess, tick_all
 from worktree_helpers import updated
 
 pytestmark = pytest.mark.usefixtures("no_ci_is_found_at_once")
@@ -57,6 +58,8 @@ def run_of(
     project, task = installed(client, github, tmp_path, workflows, "small")
     if merge:
         updated(client, project["id"], merge_without_you=True)
+        tick_all(client, project["id"])
+        assert assess(client, task["id"]).status_code == 200
     register(client)
     script(claude, *results)
     run = dispatched(client, task["id"], "small", approved_text("It crashes", "Help."))

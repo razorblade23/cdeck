@@ -3262,6 +3262,8 @@ export interface components {
             areas?: string[] | null;
             /** Start When Taken On */
             start_when_taken_on?: boolean | null;
+            /** Merge Without You */
+            merge_without_you?: boolean | null;
             /** Priority */
             priority?: string | null;
         };
@@ -4615,6 +4617,10 @@ export interface components {
             starts_on: string[];
             /** Starts Off */
             starts_off: string[];
+            /** Merges On */
+            merges_on: string[];
+            /** Merges Off */
+            merges_off: string[];
             /** Priorities Changed */
             priorities_changed: string[];
         };
@@ -6139,6 +6145,8 @@ export interface components {
             areas?: string[] | null;
             /** Start When Taken On */
             start_when_taken_on?: boolean | null;
+            /** Merge Without You */
+            merge_without_you?: boolean | null;
             /** Priority */
             priority?: string | null;
         };
@@ -6195,6 +6203,11 @@ export interface components {
              * @default false
              */
             start_when_taken_on: boolean;
+            /**
+             * Merge Without You
+             * @default false
+             */
+            merge_without_you: boolean;
             priority?: components["schemas"]["Priority"] | null;
         };
         /** TrackRunDispatch */

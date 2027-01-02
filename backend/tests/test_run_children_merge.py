@@ -3,6 +3,7 @@ chosen, the choice is looked at again when confirmed, and one confirmation carri
 to the default branch. Through the HTTP API with the fake GitHub and the fake git.
 """
 
+import time
 from pathlib import Path
 
 import pytest
@@ -12,19 +13,35 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved
 from run_helpers import dispatched, get_run, wait_for_calls
+from sqlmodel import Session, select
 from test_blockers import block
 from test_combine_steps import ended, step_of
 from test_delegate_steps import CHILD, children_commit, children_of, hang  # noqa: F401
 from test_projects import make_project
 from test_run_cancelling import wait_for_supervisor_to_end
-from test_run_children import AGENT, BUILT, begin, family, plan_of, reasons_of, unlabel
+from test_run_children import (
+    AGENT,
+    BUILT,
+    begin,
+    family,
+    label,
+    plan_of,
+    reasons_of,
+    unlabel,
+)
 from test_sync import REPO, sync
 from test_tasks import make_task
 from test_unmerged_blockers import GATE, looked
+from track_helpers import assess, lanes
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
-pytestmark = pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits")
+from cdeck.workflows.models import Run
+
+pytestmark = [
+    pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
+]
 
 MERGE = "  - {id: merge, type: merge}\n"
 
@@ -292,3 +309,186 @@ def test_a_merge_step_in_the_child_workflow_is_skipped_so_the_set_ends_in_one_pu
     assert done["merge_verdict"]["ready"] is True
     assert [w[0] for w in github.writes] == ["create_ready_pull_request", "merge"]
     assert [task_of(client, t)["column"] for t in [*kids, parent]] == ["done"] * 3
+
+
+# --- The Tracks (ADR-0088) -----------------------------------------------------------------
+
+
+def on_hold(client: TestClient, task: dict) -> None:
+    """Put the Task on the Track that may not merge without you, of those `lanes` makes."""
+    assert assess(client, task["id"], effort="large").status_code == 200
+
+
+def untriaged(client: TestClient, task: dict) -> None:
+    assert client.delete(f"/api/tasks/{task['id']}/assessment").status_code == 200
+
+
+def refused(client: TestClient, parent: dict, *says: str) -> None:
+    """The plan and the confirmation both refuse Merge, and say this."""
+    unavailable = plan_of(client, parent["id"])["merge_unavailable"]
+    assert unavailable is not None and unavailable["reason"] == "track_off", unavailable
+    for part in says:
+        assert part in unavailable["message"]
+    response = merging(client, parent)
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "merge_unavailable"
+
+
+def kid_of(client: TestClient, project: dict, parent: dict, title: str) -> dict:
+    kid = make_task(client, project["id"], title, body="Do it.", parent_id=parent["id"])
+    label(client, kid["id"])
+    return kid
+
+
+def carried_out(client: TestClient, parent: dict, claude: Path, runs: int) -> None:
+    """A Run of the Task's Children that combines them and merges nothing."""
+    stand_in_claude.script(claude, sequence=[BUILT] * runs)
+    response = begin(client, parent["id"], plan_of(client, parent["id"]))
+    assert response.status_code == 201, response.text
+    assert ended(client, response.json()["id"])["state"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("spoil", "who", "says"),
+    [
+        (on_hold, 1, "is on the hold Track"),
+        (untriaged, 1, "is untriaged"),
+        (on_hold, None, "is on the hold Track"),
+    ],
+    ids=["child-on-hold", "child-untriaged", "parent-on-hold"],
+)
+def test_one_task_whose_track_may_not_merge_keeps_merge_from_being_chosen(
+    client: TestClient, project: dict, spoil, who: int | None, says: str
+) -> None:
+    lanes(client, project["id"])
+    parent, kids = family(client, project, None, None)
+    assert plan_of(client, parent["id"])["merge_unavailable"] is None
+    spoiled = parent if who is None else kids[who]
+
+    spoil(client, spoiled)
+
+    refused(client, parent, f"T-{spoiled['id']} {says}")
+
+
+def test_a_childs_track_taken_away_while_the_run_works_is_seen_at_the_merge(
+    client: TestClient,
+    project: dict,
+    github: FakeGitHub,
+    git: FakeGit,
+    claude: Path,
+) -> None:
+    lanes(client, project["id"])
+    parent, [one, two] = family(client, project, None, None)
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT])
+    answers = []
+    git.during_push = lambda: answers.append(assess(client, two["id"], effort="large"))
+
+    response = merging(client, parent)
+
+    assert response.status_code == 201, response.text
+    done = ended(client, response.json()["id"])
+    assert done["state"] == "completed", done
+    merge = step_of(done, "merge")
+    assert [a.status_code for a in answers] == [200]
+    assert merge["state"] == "skipped", merge
+    assert f"T-{two['id']} is on the hold Track" in merge["skip_reason"]
+    assert "merge" not in [w[0] for w in github.writes]
+
+
+def test_a_grandchilds_work_is_asked_for_its_track_too(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    lanes(client, project["id"])
+    parent = make_task(client, project["id"], "the big one")
+    child = kid_of(client, project, parent, "half of it")
+    grandchild = kid_of(client, project, child, "half of the half")
+    carried_out(client, child, claude, 1)
+    moved(client, grandchild["id"], "done")
+    assert plan_of(client, parent["id"])["merge_unavailable"] is None
+
+    on_hold(client, grandchild)
+
+    refused(client, parent, f"T-{grandchild['id']} is on the hold Track")
+
+
+def test_a_child_combined_by_an_earlier_run_is_asked_for_its_track_too(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    lanes(client, project["id"])
+    parent, [one, _] = family(client, project, None, None)
+    carried_out(client, parent, claude, 2)
+    moved(client, one["id"], "done")  # no longer among those to be carried out
+    assert plan_of(client, parent["id"])["merge_unavailable"] is None
+
+    on_hold(client, one)
+
+    refused(client, parent, f"T-{one['id']} is on the hold Track")
+
+
+def test_work_a_child_run_was_stacked_on_is_asked_for_its_track_too(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    lanes(client, project["id"])
+    parent, [first, _] = family(client, project, None, 0)
+    # Cancelled before anything is combined: the second's branch holds the first's work.
+    stand_in_claude.script(claude, sequence=[BUILT, hang()])
+    run = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    deadline = time.monotonic() + 60
+    while len(stand_in_claude.calls(claude)) < 2:
+        client.app.state.runs.look()
+        assert time.monotonic() < deadline, "The second Child Run did not begin."
+        time.sleep(0.05)
+    assert client.post(f"/api/runs/{run['id']}/cancel").status_code == 200
+    ended(client, run["id"])
+    wait_for_supervisor_to_end(client)
+    moved(client, first["id"], "done")
+    assert plan_of(client, parent["id"])["merge_unavailable"] is None
+
+    on_hold(client, first)
+
+    refused(client, parent, f"T-{first['id']} is on the hold Track")
+
+
+@pytest.mark.parametrize("deleted", [0, 1], ids=["first-blocker", "second-blocker"])
+def test_work_of_a_deleted_task_a_child_run_was_stacked_on_keeps_merge_from_being_chosen(
+    client: TestClient, project: dict, claude: Path, deleted: int
+) -> None:
+    lanes(client, project["id"])
+    parent, kids = family(client, project, None, None, 0)
+    block(client, kids[2]["id"], kids[1]["id"])
+    # Cancelled before anything is combined: the third's branch holds the work of both others.
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT, hang()])
+    run = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    deadline = time.monotonic() + 60
+    while len(stand_in_claude.calls(claude)) < 3:
+        client.app.state.runs.look()
+        assert time.monotonic() < deadline, "The third Child Run did not begin."
+        time.sleep(0.05)
+    assert client.post(f"/api/runs/{run['id']}/cancel").status_code == 200
+    ended(client, run["id"])
+    wait_for_supervisor_to_end(client)
+    for kid in kids[:2]:
+        moved(client, kid["id"], "done")
+    assert plan_of(client, parent["id"])["merge_unavailable"] is None
+
+    assert client.delete(f"/api/tasks/{kids[deleted]['id']}").status_code == 204
+
+    refused(client, parent, "a Task that is gone")
+    with Session(client.app.state.engine) as db:  # the deleted Run's id is given out again
+        stacked = db.exec(select(Run).where(Run.task_id == kids[2]["id"])).one()
+        if deleted == 0:
+            assert stacked.blocked_by_run_id is not None
+            assert db.get(Run, stacked.blocked_by_run_id) is None
+            db.add(
+                Run(
+                    id=stacked.blocked_by_run_id,
+                    task_id=kids[1]["id"],
+                    workflow_id="child",
+                    workflow_name="child",
+                    workflow={},
+                    task_title="another",
+                    state="completed",
+                )
+            )
+            db.commit()
+    refused(client, parent, "a Task that is gone")

@@ -8,9 +8,12 @@ included. They are written together, by `set_blockers`.
 
 from collections.abc import Iterable
 
-from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
+from sqlmodel import Field, Session, SQLModel, col, delete, select, update
 
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
+
+# In place of the id of a blocker whose Task was deleted: no Run ever has it.
+GONE = 0
 
 
 class RunBlocker(SQLModel, table=True):
@@ -37,8 +40,12 @@ def set_blockers(db: Session, run: Run, blocker_ids: Iterable[int]) -> None:
 
 
 def blockers_of(db: Session, run: Run) -> list[int]:
-    """The ids of the Child Runs the Run builds on, in order; none for any other Run."""
-    query = select(RunBlocker.blocked_by_run_id).where(RunBlocker.run_id == run.id)
+    """The ids of the Child Runs the Run builds on, in order, but for those that are gone; none for
+    any other Run.
+    """
+    query = select(RunBlocker.blocked_by_run_id).where(
+        RunBlocker.run_id == run.id, RunBlocker.blocked_by_run_id != GONE
+    )
     return list(db.exec(query.order_by(col(RunBlocker.position))))
 
 
@@ -62,11 +69,14 @@ def dependants_of(db: Session, run: Run) -> list[Run]:
 
 
 def forget_runs(db: Session, run_ids: Iterable[int | None]) -> None:
-    """Forget what the Runs build on and what builds on them: their ids are given out again."""
+    """Forget what the Runs build on, and of what builds on them keep only that it did (`GONE`), as
+    its branch may hold their work (`merge_permission`): their ids are given out again.
+    """
     ids = [i for i in run_ids if i is not None]
     if ids:
+        db.exec(delete(RunBlocker).where(col(RunBlocker.run_id).in_(ids)))  # type: ignore[call-overload]
         db.exec(  # type: ignore[call-overload]
-            delete(RunBlocker).where(
-                or_(col(RunBlocker.run_id).in_(ids), col(RunBlocker.blocked_by_run_id).in_(ids))
-            )
+            update(RunBlocker)
+            .where(col(RunBlocker.blocked_by_run_id).in_(ids))
+            .values(blocked_by_run_id=GONE)
         )

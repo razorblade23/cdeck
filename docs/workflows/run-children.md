@@ -55,9 +55,10 @@ It can be chosen only when the Merge step would merge. Otherwise the box is disa
 
 - `switch_off`: the Project's switch **Let Runs merge without you** is off. Turn it on in Edit project.
 - `no_repo`: the Project has no GitHub repo.
+- `track_off`: the Parent Task, a Child Task to be carried out or one whose work is in the Parent's branch already is on a [Track that may not merge without you](tracks.md#may-merge-without-you), or is on none. The message names the Task.
 - `child_left_out`: a Child Task is left out for another reason than being in Done. The message names it, since a Merge would leave it out of the Pull request.
 
-This is no refusal: Run children can still begin without the Merge. The choice is looked at again when you confirm, with the rest of the plan and with other changes locked out: if the switch was turned off, or the repo cleared, since the dialog showed it, nothing begins (`merge_unavailable`). The Merge step then holds back as any other: it is Skipped, with its reason, if the Combine step left a Child Task out or a Child Task was Cancelled (nothing is merged, and the Task waits To review with its Merge button), and a Merge step in a child's own Workflow is always Skipped as it belongs to a Child Run, so the set ends in one Pull request.
+This is no refusal: Run children can still begin without the Merge. The choice is looked at again when you confirm, with the rest of the plan and with other changes locked out: if the switch was turned off, the repo cleared or a Track stopped allowing it since the dialog showed it, nothing begins (`merge_unavailable`). The Merge step then holds back as any other: it is Skipped, with its reason, if the Combine step left a Child Task out or a Child Task was Cancelled (nothing is merged, and the Task waits To review with its Merge button), and a Merge step in a child's own Workflow is always Skipped as it belongs to a Child Run, so the set ends in one Pull request.
 
 ## Letting an Agent resolve conflicts
 
@@ -85,7 +86,7 @@ Unticked, a Conflict fails the Combine step with `combine_conflict`.
 - **The Parent Task has an Unfinished Run** (`run_unfinished`), or is in Done (`task_done`) or Blocked (`task_blocked`) by a blocker not in Done. Dispatch queues a Blocked Task's Run instead; Run children is refused, and a blocker in Done whose branch isn't merged yet doesn't refuse it.
 - **Nothing can be carried out** (`nothing_to_run`). The dialog shows why for each Child Task.
 - **No Workflow can run on every Child Task** (`no_workflow`), or the one sent is not among those offered (`workflow_not_offered`).
-- **Merge was chosen where it can't be** (`merge_unavailable`): the switch is off, the Project has no GitHub repo, or a Child Task is left out. Nothing begins.
+- **Merge was chosen where it can't be** (`merge_unavailable`): the switch is off, the Project has no GitHub repo, a Child Task is left out, or a Track may not merge without you. Nothing begins.
 - **The plan changed** (`plan_changed`): the Child Tasks, their text, Labels or blockers are not what the dialog showed. Nothing begins, and the dialog reads the plan again. The plan is checked with other changes locked out, against a digest of everything shown.
 
 ## The calls

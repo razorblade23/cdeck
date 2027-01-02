@@ -67,7 +67,7 @@ export const KNOWN_FAILURES: KnownFailure[] = [
   { task: 'T-1297', page: 'Gate answered', rule: 'size', controls: { 'summary "Details"': 1 } },
   { task: 'T-1297', page: 'Merge drawer', rule: 'size', controls: { 'link "This Workflow doesn\'t say which step reviews the work."': 1, 'link "This Workflow doesn\'t say which step tests the work."': 1 } },
   { task: 'T-1297', page: 'Run of a Repeat', rule: 'size', controls: { 'summary "Details"': 1, 'summary "Pass N of N"': 2, 'summary "Result"': 1, 'summary "Running now"': 1 } },
-  { task: 'T-1298', page: 'Focus view', rule: 'size', controls: { 'button "Done"': 1, 'button "Show details"': 1, 'button "Start"': 1, 'button "Write a note"': 1 } },
+  { task: 'T-1298', page: 'Focus view', rule: 'size', controls: { 'button "Done"': 1, 'button "Show details"': 1, 'button "Write a note"': 1 } },
   { task: 'T-1299', page: 'Read-only Terminal', rule: 'size', controls: { 'button "Ctrl"': 1, 'button "Ctrl+C"': 1, 'button "Down arrow"': 1, 'button "Esc"': 1, 'button "File"': 1, 'button "Left arrow"': 1, 'button "Newline"': 1, 'button "Paste"': 1, 'button "Right arrow"': 1, 'button "Select text"': 1, 'button "Shift+Tab"': 1, 'button "Tab"': 1, 'button "Up arrow"': 1 } },
   { task: 'T-1299', page: 'Terminal page', rule: 'size', controls: { 'button "Ctrl"': 1, 'button "Ctrl+C"': 1, 'button "Down arrow"': 1, 'button "Esc"': 1, 'button "File"': 1, 'button "Left arrow"': 1, 'button "Newline"': 1, 'button "Paste"': 1, 'button "Right arrow"': 1, 'button "Select text"': 1, 'button "Shift+Tab"': 1, 'button "Tab"': 1, 'button "Up arrow"': 1 } },
   { task: 'T-1300', page: 'Archived projects', rule: 'size', controls: { 'button "Back to board"': 1 } },

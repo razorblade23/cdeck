@@ -203,8 +203,18 @@ test('the ground and edge of a focused aria-disabled button are dimmed, those it
   assert.doesNotMatch(edge(focused(['icon-button'], danger)) ?? '', /--danger/)
   const chip = ['icon-button', 'chip-button']
   assert.equal(edge(focused(chip)), half('var(--raised-border)'))
-  const marked = { 'aria-disabled': 'true', 'data-marked': 'true' }
-  assert.equal(edge(focused(chip, marked)), half('var(--warning)'))
+  const outline = { 'aria-disabled': 'true', 'data-variant': 'outline' }
+  assert.equal(ground(focused(['icon-button'], outline)), half('var(--button-bg)'))
+  assert.equal(edge(focused(['icon-button'], outline)), half('var(--button-border)'))
+})
+
+test('the chip of a Track, which shows a state, is dimmed neither at rest nor focused', () => {
+  const chip = ['icon-button', 'chip-button']
+  const attributes = { 'aria-disabled': 'true', 'data-tone': 'running' }
+  assert.equal(winning({ classes: chip, attributes, states: [] }, 'opacity'), '1')
+  assert.equal(words(focused(chip, attributes)), 'currentcolor')
+  assert.equal(edge(focused(chip, attributes)), 'var(--chip-edge)')
+  assert.ok(ringContrast(chip, attributes) >= 3)
 })
 
 test('the ground and edge of a focused aria-disabled pressed toggle are dimmed', () => {
