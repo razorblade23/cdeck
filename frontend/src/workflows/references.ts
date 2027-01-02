@@ -6,6 +6,7 @@
 // The `.ts` extension lets node's test runner load this file.
 import { readableValues } from './readableValues.ts'
 import type { Path } from './stepTree'
+import { parseCore } from './yamlValues.ts'
 
 /** What a reference to a value of a Step must be, as in `backend/src/cdeck/workflows/files.py`. */
 const STEP_REFERENCE = /^[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_]*$/
@@ -22,11 +23,25 @@ const CONTEXT_REFERENCES = [
   'parallel_work',
   'open_tasks',
   'your_words',
+  'tasks_folder',
+  'blocked_by',
 ]
+
+/** Those that only the prompt of an Agent step may hold (ADR-0089). */
+const AGENT_PROMPT_REFERENCES = ['tasks_folder', 'blocked_by']
 
 /** Whether the text at `path` may hold references: a Step's prompt, message or comment. */
 export const holdsReferences = (path: Path) =>
   path[0] === 'steps' && ['prompt', 'message', 'comment'].includes(String(path.at(-1)))
+
+/** The `type` of the Step at `path`, or undefined where the text can't be read. */
+function stepType(text: string, path: Path): unknown {
+  try {
+    return parseCore(text).getIn([...path, 'type'])
+  } catch {
+    return undefined
+  }
+}
 
 /** The references there are for the Step at `path`. */
 export function offeredReferences(text: string, path: Path): string[] {
@@ -69,10 +84,12 @@ export const caretAfterSelecting = (was: number | null, start: number, end: numb
 export function offersAt(text: string, path: Path, value: string, caret: number | null): string[] {
   const typed = caret === null || !holdsReferences(path) ? null : referenceAt(value, caret)
   if (!typed) return []
+  const agentPrompt = path.at(-1) === 'prompt' && stepType(text, path.slice(0, -1)) === 'agent'
   return offeredReferences(text, path.slice(0, -1)).filter(
     (reference) =>
       // Only a prompt may hold `{{ your_words }}`.
       (reference !== 'your_words' || path.at(-1) === 'prompt') &&
+      (agentPrompt || !AGENT_PROMPT_REFERENCES.includes(reference)) &&
       reference.toLowerCase().includes(typed.query.toLowerCase()),
   )
 }

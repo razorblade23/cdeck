@@ -150,7 +150,10 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
 
     common, git_directory = _git_directories(directory)
     task_files = request.get("task_files")
-    filesystem = _filesystem(directory, changes_files, common, git_directory, task_files)
+    tasks_folder = request.get("tasks_folder")
+    filesystem = _filesystem(
+        directory, changes_files, common, git_directory, task_files, tasks_folder
+    )
 
     last_message = os.path.join(attempt_directory, LAST_MESSAGE)
     # Made here, as the Sandbox can make Codex write this file alone, and only one that exists.
@@ -307,6 +310,7 @@ def _filesystem(
     common: str,
     git_directory: str,
     task_files: str | None = None,
+    tasks_folder: str | None = None,
 ) -> dict[str, str]:
     """The profile, fixed: it names no Grant. Everything may be read that the Sandbox lets the
     process see, less Codex's own files, which are named so that its commands can't open the login.
@@ -331,6 +335,8 @@ def _filesystem(
             profile[git] = access
     if task_files:  # the Task's own uploaded files, which no step may write
         profile[task_files] = "read"
+    if tasks_folder:  # the Project's other Tasks, in the temporary directory it may else write
+        profile[tasks_folder] = "read"
     if changes_files:
         # Read but never written, even where they don't exist yet. Not `deny`, which also hides
         # them from the step and makes bwrap fail where they are missing.

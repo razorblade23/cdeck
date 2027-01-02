@@ -57,7 +57,11 @@ CONTEXT_REFERENCES = (
     "parallel_work",
     "open_tasks",
     "your_words",
+    "tasks_folder",
+    "blocked_by",
 )
+# The references that only the `prompt` of an Agent step may name (ADR-0089).
+AGENT_PROMPT_REFERENCES = ("tasks_folder", "blocked_by")
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
@@ -963,7 +967,9 @@ def _reference_problem(
         for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
-                    problem := _check_reference(match.group(1).strip(), step["id"], known, name)
+                    problem := _check_reference(
+                        match.group(1).strip(), step["id"], known, name, step["type"]
+                    )
                 ) is not None:
                     return _Problem(problem, (*path, name))
         if step["type"] == "condition":
@@ -1580,9 +1586,20 @@ def _texts(step: dict) -> Iterator[tuple[str, str]]:
 
 
 def _check_reference(
-    reference: str, step_id: str, known: dict[str, dict[str, Any]], field: str | None = None
+    reference: str,
+    step_id: str,
+    known: dict[str, dict[str, Any]],
+    field: str | None = None,
+    step_type: str | None = None,
 ) -> str | None:
-    """What is wrong with the reference in the `field` of the Step (None for a Guard's text)."""
+    """What is wrong with the reference in the `field` of the Step (None, with no `step_type`, for
+    a Guard's text).
+    """
+    if reference in AGENT_PROMPT_REFERENCES and (field, step_type) != ("prompt", "agent"):
+        return (
+            f"Step {step_id!r} names {{{{ {reference} }}}}, which only the `prompt` of an Agent "
+            "step may."
+        )
     if reference == "your_words" and field != "prompt":
         return (
             f"Step {step_id!r} names {{{{ your_words }}}}, which only the `prompt` of an Agent "

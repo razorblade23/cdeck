@@ -85,6 +85,10 @@ def write_request(directory: Path, request: dict[str, Any]) -> None:
     write the request in it.
     """
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if others := request.get("other_tasks"):
+        # Apart from the request, which is kept: the supervisor removes it once it has read it.
+        write_json(directory, supervisor.OTHER_TASKS_FILE, others["files"])
+        request = {**request, "other_tasks": {"placeholder": others["placeholder"]}}
     with open(
         os.open(directory / "request.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w"
     ) as f:

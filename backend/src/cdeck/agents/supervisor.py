@@ -117,6 +117,7 @@ from typing import Any, cast
 
 FORMAT = 1
 TEMPORARY_PREFIX = "cdeck-step-"  # what names a step's temporary directory, which cdeck may remove
+OTHER_TASKS_FILE = "other-tasks.json"  # in the Attempt's directory: the folder's files, by name
 CHECK_SECONDS = 0.05  # how often the supervisor looks whether the step is to be ended
 DEFAULT_GENTLE_SECONDS = 30.0
 DEFAULT_TERM_SECONDS = 10.0
@@ -313,6 +314,28 @@ def _with_wrapped_servers(
     return {**request, "mcp_servers": wrapped}
 
 
+def _with_tasks_folder(request: dict[str, Any], directory: str, temporary: str) -> dict[str, Any]:
+    """The request with the folder of the Project's other Tasks made (ADR-0089), if it asks for
+    one: its path under `tasks_folder`, which the adapter and the Sandbox keep read-only, and in the
+    prompt where the placeholder stood. In memory only: `request.json` is not rewritten. It goes
+    with the temporary directory.
+    """
+    wanted = request.get("other_tasks")
+    if not wanted:
+        return request
+    folder = os.path.join(temporary, "tasks")
+    os.mkdir(folder, 0o700)
+    kept = os.path.join(directory, OTHER_TASKS_FILE)
+    with open(kept, encoding="utf-8") as file:
+        files = json.load(file)
+    for name, text in files.items():
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as file:
+            file.write(text)
+    os.remove(kept)
+    prompt = request["prompt"].replace(wanted["placeholder"], folder)
+    return {**request, "prompt": prompt, "tasks_folder": folder}
+
+
 def _wrapped(
     adapter: ModuleType,
     request: dict[str, Any],
@@ -444,6 +467,7 @@ def run(directory: str, adapter_path: str) -> None:
         with open(path("request.json"), encoding="utf-8") as file:
             request = json.load(file)
         _make_caches(temporary, request)
+        request = _with_tasks_folder(request, directory, temporary)
         adapter = _load(adapter_path)
         try:
             request = _with_wrapped_servers(adapter, request, directory, temporary)
