@@ -697,10 +697,10 @@ What happens in a Run:
 ### Merging (ADR-0042)
 
 A Merge step lets a Run merge its Task's branch by itself, at the place where the Workflow's checks passed.
-Two things say so: the Workflow, with the step, and the Project, with the switch **Let Runs merge without you** (off by default, and set only by you: an Agent is refused with `agent_forbidden`).
+Three things say so: the Workflow, with the step; the Project, with the switch **Let Runs merge without you**; and the Task's [Track](tracks.md#may-merge-without-you), with **May merge without you** (both off by default, and set only by you: an Agent is refused with `agent_forbidden`).
 A Workflow file that is copied or shared can therefore hold a Merge step without merging anything.
 The Approval that let the Run begin covers the merge; a Gate before the step asks you first.
-The Dispatch sheet says, in a line, when the Run may merge without you (`merges_without_you` of its API answer): the Workflow has a Merge step, and the Project has a GitHub repo and the switch on.
+The Dispatch sheet says, in a line, when the Run may merge without you (`merges_without_you` of its API answer): the Workflow has a Merge step, the Project has a GitHub repo and the switch on, and the [Tracks allow it](tracks.md#may-merge-without-you).
 
 ```yaml
 - id: merge
@@ -755,7 +755,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   GitHub that can't be asked is asked again at the next look, until the 60 minutes are over: the step then Fails with `merge_checks_unread`, which says so.
   Cancel stops the wait and merges nothing (a merge GitHub made in the very moment of a Cancel is recorded, as above).
   The Wait for checks setting is read when the step begins and kept for that attempt (a Retry reads it again); with it off, the step does not read the checks at all, and GitHub's refusal of a merge (a required check, say) Fails it with GitHub's reason, `merge_refused`.
-  Turning **Let Runs merge without you** off while it waits Skips the step.
+  Turning **Let Runs merge without you** off while it waits Skips the step, and so does a change to the rules or an Assessment after which the [Tracks no longer allow it](tracks.md#may-merge-without-you).
   A Sync leaves a Task alone while its Run's Merge step is waiting.
   A Retry begins a fresh wait.
 - **`resolve:` (ADR-0068)** is an optional block that opts the step in to resolving its Conflict with the default branch.

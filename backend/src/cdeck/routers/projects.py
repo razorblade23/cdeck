@@ -59,7 +59,7 @@ class TrackBody(BaseModel):
     # (ADR-0082). Left out it is off, and `human` never has it.
     start_when_taken_on: bool | None = None
     # Whether a Run on a Task of this Track may merge without you, where the Project's
-    # `merge_without_you` is on too (ADR-0086). Left out it is off, and `human` never has it.
+    # `merge_without_you` is on too (ADR-0088). Left out it is off, and `human` never has it.
     merge_without_you: bool | None = None
 
 

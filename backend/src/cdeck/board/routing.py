@@ -2,9 +2,9 @@
 
 A Project's Tracks are an ordered list of rules, and the first rule that matches a Task's
 Assessment is its Track. The list always begins with the fixed rule `Kind is human -> human` and
-ends in a catch-all, and only the catch-all's Workflow can change. This module also checks such a
-list and finds the rules that can never match. It reads no database and no files: the caller
-passes in the Kinds and Areas that exist.
+ends in a catch-all, which takes no condition. This module also checks such a list and finds the
+rules that can never match. It reads no database and no files: the caller passes in the Kinds and
+Areas that exist.
 """
 
 from collections.abc import Callable, Collection, Iterable
@@ -70,7 +70,7 @@ class TrackRule:
     # Track's Workflow (ADR-0082). Never for `human`, which runs none. It is no condition.
     start_when_taken_on: bool = False
     # Whether a Run on a Task of this Track may merge without you, where the Project lets Runs do
-    # so (ADR-0086). Never for `human`. It is no condition.
+    # so (ADR-0088). Never for `human`. It is no condition.
     merge_without_you: bool = False
 
     @property

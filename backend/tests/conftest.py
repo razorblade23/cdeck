@@ -341,7 +341,7 @@ def ollama(claude: Path) -> Iterator[StandInOllama]:
 
 @pytest.fixture
 def tracks_may_merge() -> Iterator[None]:
-    """For the tests of merging, which are about something else than Tracks (ADR-0086): a new Task
+    """For the tests of merging, which are about something else than Tracks (ADR-0088): a new Task
     has an Assessment and a new Project's catch-all Track may merge without you, so that the
     Project's switch is what is left to turn on.
     """

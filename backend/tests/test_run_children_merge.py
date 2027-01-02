@@ -308,7 +308,7 @@ def test_a_merge_step_in_the_child_workflow_is_skipped_so_the_set_ends_in_one_pu
     assert [task_of(client, t)["column"] for t in [*kids, parent]] == ["done"] * 3
 
 
-# --- The Tracks (ADR-0086) -----------------------------------------------------------------
+# --- The Tracks (ADR-0088) -----------------------------------------------------------------
 
 
 def on_hold(client: TestClient, task: dict) -> None:

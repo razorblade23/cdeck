@@ -920,7 +920,7 @@ def test_a_clean_review_skips_the_merge_step_with_the_switch_off_and_still_notif
 
     assert (took(done)["merge"], took(done)["tell-merged"]) == ("skipped", "succeeded")
     assert github.writes == []
-    assert "waiting for your review if the Project doesn't let Runs merge" in the_message(
+    assert "waiting for your review if the Project or the Task's Track doesn't let it merge" in the_message(
         push_sender
     )
 

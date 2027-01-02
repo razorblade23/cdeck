@@ -40,7 +40,7 @@ class SheetRead(BaseModel):
     held_by: list[HeldBy]
     # Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042): it has a
     # Merge step, the Project has a GitHub repo and lets Runs merge without you, and the Tracks
-    # allow it (ADR-0086). What an Approval then covers.
+    # allow it (ADR-0088). What an Approval then covers.
     merges_without_you: bool
 
 

@@ -55,9 +55,10 @@ It can be chosen only when the Merge step would merge. Otherwise the box is disa
 
 - `switch_off`: the Project's switch **Let Runs merge without you** is off. Turn it on in Edit project.
 - `no_repo`: the Project has no GitHub repo.
+- `track_off`: the Parent Task, a Child Task to be carried out or one whose work is in the Parent's branch already is on a [Track that may not merge without you](tracks.md#may-merge-without-you), or is on none. The message names the Task.
 - `child_left_out`: a Child Task is left out for another reason than being in Done. The message names it, since a Merge would leave it out of the Pull request.
 
-This is no refusal: Run children can still begin without the Merge. The choice is looked at again when you confirm, with the rest of the plan and with other changes locked out: if the switch was turned off, or the repo cleared, since the dialog showed it, nothing begins (`merge_unavailable`). The Merge step then holds back as any other: it is Skipped, with its reason, if the Combine step left a Child Task out or a Child Task was Cancelled (nothing is merged, and the Task waits To review with its Merge button), and a Merge step in a child's own Workflow is always Skipped as it belongs to a Child Run, so the set ends in one Pull request.
+This is no refusal: Run children can still begin without the Merge. The choice is looked at again when you confirm, with the rest of the plan and with other changes locked out: if the switch was turned off, the repo cleared or a Track stopped allowing it since the dialog showed it, nothing begins (`merge_unavailable`). The Merge step then holds back as any other: it is Skipped, with its reason, if the Combine step left a Child Task out or a Child Task was Cancelled (nothing is merged, and the Task waits To review with its Merge button), and a Merge step in a child's own Workflow is always Skipped as it belongs to a Child Run, so the set ends in one Pull request.
 
 ## Letting an Agent resolve conflicts
 

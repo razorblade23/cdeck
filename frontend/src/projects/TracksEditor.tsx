@@ -291,7 +291,7 @@ export function TracksEditor(props: {
   )
 }
 
-/** May merge without you (ADR-0086), which a Track that runs `human` can never have. */
+/** May merge without you (ADR-0088), which a Track that runs `human` can never have. */
 function MayMerge(props: { rule: RuleDraft; onChange: (on: boolean) => void }) {
   const human = props.rule.workflow === 'human'
   return (

@@ -43,7 +43,7 @@ pytestmark = pytest.mark.usefixtures("tracks_may_merge")
 
 MERGED = (
     "Implement done, review clean, full test suite passed. Merged, or waiting for your review "
-    "if the Project doesn't let Runs merge."
+    "if the Project or the Task's Track doesn't let it merge."
 )
 
 

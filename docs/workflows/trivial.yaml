@@ -7,7 +7,7 @@
 # Task's branch, never pushing, so you can open a Pull request. It is unusable where Parallel
 # Sessions are off, because /implement changes files. A Merge step follows a passed full test suite
 # and merges the Task's Pull request, but only where the Project's "Let Runs merge without you" is
-# on: otherwise it is Skipped and the Task waits to be reviewed.
+# on and the Task's Track may merge: otherwise it is Skipped and the Task waits to be reviewed.
 #
 # The review and its fix are a Repeat of at most three Passes (ADR-0070). One plain review lists
 # findings, each judged by one bar, and a Page check uses the pages that changed. Only blocking
@@ -621,4 +621,4 @@ steps:
       grants: [python, node, tests]
   - id: report-merged
     type: notify
-    message: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite passed. Merged, or waiting for your review if the Project doesn't let Runs merge."
+    message: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite passed. Merged, or waiting for your review if the Project or the Task's Track doesn't let it merge."

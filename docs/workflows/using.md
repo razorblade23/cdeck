@@ -717,8 +717,9 @@ Where a Delegate step has [`resolve:`](spec.md#letting-an-agent-resolve-conflict
 
 A Workflow can end with a **Merge step**, which merges the Task's branch through its Pull request ([the spec](spec.md#merging-adr-0042)).
 It does so only if the Project allows it: **Let Runs merge without you**, under the **Merging** heading of Edit project, is off for every Project until you turn it on, and is unavailable, with the reason, for one with no GitHub repo.
+The Task's Track must allow it too, with **May merge without you** on it in Edit project, off until you tick it: see [May merge without you](tracks.md#may-merge-without-you).
 The switch's text says what it allows: code nobody has read can reach the default branch.
-The Dispatch sheet says, in a line, when the Run may merge without you (the Workflow has a Merge step, the switch is on and the Project has a repo; otherwise it says nothing), so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
+The Dispatch sheet says, in a line, when the Run may merge without you (the Workflow has a Merge step, the switch is on, the Project has a repo and the [Tracks allow it](tracks.md#may-merge-without-you); otherwise it says nothing), so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
 
 - A Merge step can name the steps that say the work is good, `reviewed:` and `tested:`. It then merges only work that they passed, the very commit that was tested, and each Run is stored as [ready to merge or not](spec.md#ready-to-merge-adr-0073), also where it merges nothing.
   In the editor the Step's card says what they name; you change them in the file.
@@ -751,7 +752,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
-- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, the review, and the Page check, `clean` or overruled by you, and for `breakdown` no Child Task left out), so turning on **Let Runs merge without you** is all it takes.
+- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, the review, and the Page check, `clean` or overruled by you, and for `breakdown` no Child Task left out), so turning on **Let Runs merge without you** and ticking **May merge without you** on your Tracks is all it takes.
   Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.

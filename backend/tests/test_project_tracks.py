@@ -310,7 +310,7 @@ def test_the_settings_tracks_endpoints_and_the_tracks_left_out_warning_are_gone(
     assert client.get(f"/api/projects/{project['id']}/tracks-left-out").status_code == 404
 
 
-# --- May merge without you (ADR-0086) ---------------------------------------------------------
+# --- May merge without you (ADR-0088) ---------------------------------------------------------
 
 
 def ticked(track: dict) -> dict:

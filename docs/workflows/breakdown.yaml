@@ -15,11 +15,11 @@
 # say it is wrong, defer it or stop the Run; so does a page the Page check could not see. The
 # tidy-ups that are left are fixed without another review. The Merge step goes by the review, the
 # Page check and the full test suite: a Run that reaches it with them is ready to merge (ADR-0073).
-# It merges the one Pull request only where the Project's "Let Runs merge without you" is on:
-# otherwise it is Skipped and the Task waits to be reviewed. Where a Child Task was Cancelled, the
-# Run ends right after the Combine step, with nothing reviewed or merged. A suite that could not be
-# run fails the Run, so that you can Retry it; one that failed ends the Run Completed, with a
-# Notification.
+# It merges the one Pull request only where the Project's "Let Runs merge without you" is on and the
+# Task's Track may merge: otherwise it is Skipped and the Task waits to be reviewed. Where a Child
+# Task was Cancelled, the Run ends right after the Combine step, with nothing reviewed or merged. A
+# suite that could not be run fails the Run, so that you can Retry it; one that failed ends the Run
+# Completed, with a Notification.
 #
 # Leaving steps out, where your Project has no use for them:
 # - No interface: take out the `page-check` step and the `look` Gate, `page-check.verdict` from the
@@ -814,4 +814,4 @@ steps:
       grants: [python, node, tests]
   - id: tell-merged
     type: notify
-    message: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite passed. Merged, or waiting for your review if the Project doesn't let Runs merge."
+    message: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite passed. Merged, or waiting for your review if the Project or the Task's Track doesn't let it merge."

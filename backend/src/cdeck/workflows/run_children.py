@@ -277,7 +277,7 @@ def _merge_unavailable(
     """Why the Run can't Merge when all children are done, if it can't: a Project with no GitHub
     repo, one that doesn't let Runs merge without you, a Child Task left out for another reason
     than being in Done or in Intake, which does not count (a Merge would leave it out of what is
-    merged), or a Task whose Track may not merge without you (ADR-0086): the Parent Task, a Child
+    merged), or a Task whose Track may not merge without you (ADR-0088): the Parent Task, a Child
     Task to be carried out, or one whose work is in the Parent's branch already.
     """
     held = merge_permission.refusal(db, project, parent, also=[c.task_id for c in children])

@@ -321,8 +321,8 @@ After the Repeat:
 - The [Merge step](spec.md#merging-adr-0042) has `reviewed: [review.verdict, page-check.verdict]` and
   `tested: suite.outcome`, so a Run that reaches it with them is
   [ready to merge](spec.md#ready-to-merge-adr-0073). It merges the Task's Pull request if the Project's
-  **Let Runs merge without you** is on, and is Skipped if it is off, so a copy of the file merges nothing
-  until you turn it on. A Notify step follows. The step also turns on
+  **Let Runs merge without you** is on and the Task's Track **May merge without you**, and is Skipped otherwise, so a copy of the file merges nothing
+  until you allow it. A Notify step follows. The step also turns on
   [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048; see
   [Fixing failed checks](#fixing-failed-checks)) and `resolve: {}`
   (see [Resolving Conflicts at the merge](#resolving-conflicts-at-the-merge)).
@@ -429,9 +429,9 @@ repository; it need not be Linked to GitHub. It goes the long path:
      [after the Repeat](#the-review-repeat) in `small`. `describe` gets the Child Tasks built, those left out and
      the Conflicts an Agent resolved from `{{ history }}`.
    - A Merge step with `reviewed: [review.verdict, page-check.verdict]` and `tested: suite.outcome` merges
-     the Pull request of the combined branch only where the Project's **Let Runs merge without you** is on:
+     the Pull request of the combined branch only where the Project's **Let Runs merge without you** is on and the Tracks allow it:
      otherwise it is Skipped and you merge or open the Pull request yourself.
-   - The `tell-merged` Notify step says the Pull request was merged if the Project lets Runs merge, and
+   - The `tell-merged` Notify step says the Pull request was merged if the Project and the Tracks let it merge, and
      otherwise that it waits for you. Each other ending is a Guard's Notification, which says nothing was
      merged.
    - The Merge step has `resolve: {}` and `fix_checks:` too, as in `small`.

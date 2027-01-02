@@ -1,4 +1,4 @@
-"""Whether a Task's work may merge without you (ADR-0086): the one answer, which the Merge step,
+"""Whether a Task's work may merge without you (ADR-0088): the one answer, which the Merge step,
 Run children and the sheets all ask. Nothing is stored: it is worked out from the Project's switch
 and rules as they are now.
 

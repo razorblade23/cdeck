@@ -127,12 +127,13 @@ cdeck project draft lists.json --reason "Add a Track for documentation work"
 
 - Write what `show --json` prints to a file and edit that. Without `--json` it prints a version to read.
 - Each list is whole, not a set of changes. A list you leave out of the file is kept as it is.
-- Order decides: the first Track that matches a Task wins. The first Track is fixed, and the last is the catch-all, of which only the Workflow can change.
+- Order decides: the first Track that matches a Task wins. The first Track is fixed, and the last is the catch-all, which takes no condition.
 - `start_when_taken_on` on a Track says that its Workflow begins by itself once a Task the user takes on has been triaged, so change it only when the user asks. Keep it as you read it: a Track you list without it has it off.
+- `merge_without_you` on a Track says that a Run on its Tasks may merge them without the user, where the Project lets Runs merge without them. It lets unread code reach the default branch, so change it only when the user asks. Keep it as you read it: a Track you list without it has it off.
 - Keep `version` as you read it: it tells the user if the lists changed since.
 - A Track may name a Workflow that isn't there yet (propose it with `cdeck workflow draft`). The user can save once it is there.
 - A Project has one Draft: a later one replaces it.
-- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user. It also names the Tracks whose `start_when_taken_on` it would turn on or off.
+- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user. It also names the Tracks whose `start_when_taken_on` or `merge_without_you` it would turn on or off.
 
 ## Conventions
 

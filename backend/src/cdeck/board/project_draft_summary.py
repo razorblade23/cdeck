@@ -53,7 +53,7 @@ class Summary:
     # Draft replaces the whole list, so one it lists without the switch has it off.
     starts_on: list[str]
     starts_off: list[str]
-    # The same for May merge without you (ADR-0086).
+    # The same for May merge without you (ADR-0088).
     merges_on: list[str]
     merges_off: list[str]
 

@@ -40,7 +40,7 @@ Everything else, including labelling, noting the spec, creating Child Tasks, run
 | Where something still blocks or a page couldn't be seen, ask you; then fix the tidy-ups that are left | Task, Gate, Agent | Yes |
 | Run the repository's full test suite once on the branch, after the review is over, and report | Agent | Yes |
 | Write the Pull request's description from the diff and everything the Runs did | Agent, read-only, `pull_request:` | Yes |
-| Say whether the Run is ready to merge, and merge the Pull request if the Project lets Runs merge | Merge | Yes |
+| Say whether the Run is ready to merge, and merge the Pull request if the Project and the Task's Track let it merge | Merge | Yes |
 | Tell you it's ready | Notify | Yes |
 
 Triage is its own Workflow, `triage.yaml`. Triage only describes a Task: a small one gets its `small` Track's Workflow, as your Project's rules say, and only a Task the rules send here begins this one.
@@ -250,7 +250,7 @@ steps:
     fix_checks: { grants: [python, node, tests] }
   - id: tell-merged
     type: notify
-    message: "... Merged, or waiting for your review if the Project doesn't let Runs merge."
+    message: "... Merged, or waiting for your review if the Project or the Task's Track doesn't let it merge."
 ```
 
 A list of entries, as `combine.combined` and `combine.left_out` are, is written one `#<issue number> <title>` to a line for a Sub-issue and one `T-<number> <title>` for a Child Task. In `combine.resolved` the files follow on the same line, and with no Conflict it is empty, which the review's prompt explains. Templates have no filters or `if`, so the Notification that names the left-out Child Tasks is the Guard of a Condition on the Join's `outcome`: only a Cancelled child is left out, and `some_cancelled` is how the Join says so. Its Guard is read before a branch is taken, so its one case, `completed`, is empty. A template may name only Steps certain to have run, so after the Repeat the messages read `review`, the last Pass's, and not `fix`, which a clean review in Pass 1 Skips. Likewise the plan Gate's message can't count the list. At a Gate that a Delegate step names in `approved_by`, cdeck itself shows the child Workflow (`implement`) and the list as it will be written, so the message needn't. `wait.summaries` is the Join's `summaries` (see the [spec](spec.md#joining-adr-0024)).
