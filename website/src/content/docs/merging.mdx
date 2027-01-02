@@ -88,13 +88,13 @@ To have fewer Conflicts, don't work side by side on Tasks that touch the same fi
 
 ## Let Runs merge without you
 
-A Workflow can end with a [Merge step](/cdeck/steps/merge/), which merges the Task's Pull request with no press from you. It does so only if you turn on **Let Runs merge without you**, in **Edit project** under **Merging**. It is off by default and needs a GitHub repo.
+A Workflow can end with a [Merge step](/cdeck/steps/merge/), which merges the Task's Pull request with no press from you. It does so only if you turn on **Let Runs merge without you**, in **Edit project** under **Merging**, and tick **May merge without you** on the Task's [Track](/cdeck/workflows/tracks/#may-merge-without-you). Both are off by default. The switch needs a GitHub repo.
 
 :::caution
-**Code that nobody has read can then reach your default branch**, and whatever deploys from there. The switch counts for every Workflow of the Project that has a Merge step. The Task's text steers the Agent, and other people may have written parts of it.
+**Code that nobody has read can then reach your default branch**, and whatever deploys from there. A ticked Track counts for every Workflow with a Merge step that you run on its Tasks. The Task's text steers the Agent, and other people may have written parts of it.
 :::
 
-Before you turn it on:
+Before you turn them on:
 
 - Name your review and test Steps with [`reviewed` and `tested`](/cdeck/steps/merge/#merge-only-work-that-passed), so that the Step merges only what they passed. A [Retry tests a moved branch again](/cdeck/steps/merge/#retry-after-the-branch-moved).
 - Have tests that would catch a bad change, in the Agent step's `verify` commands or in GitHub's checks.

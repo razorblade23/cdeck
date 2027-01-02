@@ -99,7 +99,7 @@ You are asked again only if something still blocks after the third review, or if
 
 The Parent Task has one branch with all the work. Read it and press [**Merge**](/cdeck/merging/). The Child Tasks in it move to Done with their Parent Task.
 
-The [Merge step](/cdeck/steps/merge/) says whether the Run is ready to merge: the review and the page check are clean, or you overruled what blocked, and the tests passed on the very commit. It merges only where **Let Runs merge without you** is on in the Project, and then the branch is merged before you have read it. Otherwise it is Skipped.
+The [Merge step](/cdeck/steps/merge/) says whether the Run is ready to merge: the review and the page check are clean, or you overruled what blocked, and the tests passed on the very commit. It merges only where **Let Runs merge without you** is on in the Project and the [Tracks allow it](/cdeck/workflows/tracks/#may-merge-without-you), and then the branch is merged before you have read it. Otherwise it is Skipped.
 
 ### Completed doesn't always mean ready
 

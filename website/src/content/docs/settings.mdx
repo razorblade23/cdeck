@@ -45,7 +45,7 @@ This page is about the Project you have open.
 - **GitHub repo** brings in the open Issues as Tasks, which wait in [Intake](/cdeck/intake/) until you take them on. If you empty it, those Tasks stay in cdeck but are no longer tied to their Issues.
 - **[Parallel Sessions](/cdeck/sessions/parallel/)** gives each Task a branch and a checkout of its own. It is off in a new Project, and Workflows that change files need it.
 - **Kinds**, **Areas** and **[Tracks](/cdeck/workflows/tracks/)** decide which Workflow a Task gets.
-- **[Merging](/cdeck/merging/)** needs a GitHub repo. **Merge method** is a merge commit unless you choose another. **Let Runs merge without you** is off. **Wait for checks** is on, and makes a [Merge step](/cdeck/steps/merge/) wait for the checks on GitHub.
+- **[Merging](/cdeck/merging/)** needs a GitHub repo. **Merge method** is a merge commit unless you choose another. **Let Runs merge without you** is off, and so is **May merge without you** on each Track. **Wait for checks** is on, and makes a [Merge step](/cdeck/steps/merge/) wait for the checks on GitHub.
 - **Task numbers** has **Renumber…**, which numbers all Tasks of the Project afresh from 1. It shows you what would change and makes a backup, then acts as soon as you confirm, without **Save**.
 
 ## The .env file

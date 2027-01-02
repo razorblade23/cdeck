@@ -242,7 +242,7 @@ A Pattern is a few Steps that are already connected. Press **Add Step** and scro
 - **Ask me first** is a Gate and a Condition on your answer.
 - **Agent, then my review** is an Agent step and a Gate after it.
 - **Split into Child Tasks** makes Child Tasks from a list, begins a Run on each, waits for them all and brings their branches together. The [Delegate page](/cdeck/steps/delegate/) explains the chain. Put it after an Agent step that returns the list and a Gate where you approve it.
-- **Merge when clean** merges the Task's branch if a review's verdict is `clean`. Put it after the review. It [merges](/cdeck/steps/merge/) only if the Project lets Runs merge.
+- **Merge when clean** merges the Task's branch if a review's verdict is `clean`. Put it after the review. It [merges](/cdeck/steps/merge/) only if the Project and the Task's [Track](/cdeck/workflows/tracks/#may-merge-without-you) let it.
 
 The Steps come with ids your file doesn't use yet. The file is marked invalid until you fill in what a Pattern can't know, such as the Gate's message.
 
