@@ -27,6 +27,7 @@ import {
   type Skill,
 } from './api'
 import { Backends } from './Backends'
+import { Mark, SavedMarkArea } from './MarkArea'
 import { NumberSetting } from './NumberSetting'
 import { CLAUDE_CODE_KEY, switchedOn } from './starterSkills'
 import {
@@ -34,11 +35,13 @@ import {
   useSetStepMemoryLimited,
   useStepMemory,
 } from './stepMemoryApi'
+import { useSavedMark } from './useSavedMark'
 
 /**
  * The Settings page: the global Default model, the Backends, and the skills the Agent lists,
  * globally and for each of these Projects, each to be switched on or off as a Starter skill, per
- * Agent. `onClose` goes back to the board.
+ * Agent. Each change is saved as it is made, and says so beside its control. `onClose` goes back to
+ * the board.
  */
 export function Settings({ projects, onClose }: { projects: Project[]; onClose: () => void }) {
   const narrow = useNarrowScreen()
@@ -50,17 +53,20 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
           Documentation
         </a>
       </PageHead>
-      {/* In the phone layout, controls big enough to tap. */}
-      <div className={narrow ? 'page-panels phone-column' : 'page-panels'}>
-        <div className="panel-pair">
-          <DefaultAgent />
-          <DefaultModel />
+      <p className="page-note">Changes are saved as you make them.</p>
+      <SavedMarkArea>
+        {/* In the phone layout, controls big enough to tap. */}
+        <div className={narrow ? 'page-panels phone-column' : 'page-panels'}>
+          <div className="panel-pair">
+            <DefaultAgent />
+            <DefaultModel />
+          </div>
+          <ContinueFreshOffer />
+          <MemoryPerStep />
+          <Backends />
+          <StarterSkills projects={projects} />
         </div>
-        <ContinueFreshOffer />
-        <MemoryPerStep />
-        <Backends />
-        <StarterSkills projects={projects} />
-      </div>
+      </SavedMarkArea>
     </Page>
   )
 }
@@ -134,6 +140,7 @@ function StarterSkills({ projects }: { projects: Project[] }) {
 function DefaultAgent() {
   const agents = useAgents()
   const set = useSetDefaultAgent()
+  const mark = useSavedMark({ id: 'default-agent', name: 'Default Agent' })
   // While a change is saved, it shows, rather than the setting it replaces.
   const value = set.isPending ? set.variables : agents.data?.default
   const installed = installedAgents(agents.data)
@@ -147,23 +154,26 @@ function DefaultAgent() {
     >
       {agents.error && <p role="alert">Could not load the Agents: {agents.error.message}</p>}
       {agents.data && (
-        <select
-          className="panel-select"
-          aria-labelledby="default-agent"
-          value={value}
-          disabled={set.isPending}
-          onChange={(e) => set.mutate(e.target.value)}
-        >
-          {/* The default stays shown even if it is no longer installed. */}
-          {!installed.some((agent) => agent.key === value) && (
-            <option value={value}>{value}</option>
-          )}
-          {installed.map((agent) => (
-            <option key={agent.key} value={agent.key}>
-              {agent.display_name}
-            </option>
-          ))}
-        </select>
+        <div className="panel-select-row">
+          <select
+            className="panel-select"
+            aria-labelledby="default-agent"
+            value={value}
+            disabled={set.isPending}
+            onChange={(e) => set.mutate(e.target.value, { onSuccess: mark.begin() })}
+          >
+            {/* The default stays shown even if it is no longer installed. */}
+            {!installed.some((agent) => agent.key === value) && (
+              <option value={value}>{value}</option>
+            )}
+            {installed.map((agent) => (
+              <option key={agent.key} value={agent.key}>
+                {agent.display_name}
+              </option>
+            ))}
+          </select>
+          <Mark saved={mark.saved} />
+        </div>
       )}
       {set.error && <p role="alert">Could not save the Default Agent: {set.error.message}</p>}
     </Panel>
@@ -178,6 +188,7 @@ function ContinueFreshOffer() {
   const offer = useContinueFreshOffer()
   const setShown = useSetContinueFreshShown()
   const setPercentage = useSetContinueFreshPercentage()
+  const mark = useSavedMark({ id: 'continue-fresh', name: 'Offer it in the bars' })
   const saved = offer.data
 
   return (
@@ -192,7 +203,10 @@ function ContinueFreshOffer() {
         <div className="fields">
           <label className="setting-row">
             <span className="setting-text">
-              <span className="setting-label">Offer it in the bars</span>
+              <span className="setting-name">
+                <span className="setting-label">Offer it in the bars</span>
+                <Mark saved={mark.saved} />
+              </span>
             </span>
             <input
               type="checkbox"
@@ -200,10 +214,11 @@ function ContinueFreshOffer() {
               className="switch"
               checked={setShown.isPending ? setShown.variables : saved.shown}
               disabled={setShown.isPending}
-              onChange={(e) => setShown.mutate(e.target.checked)}
+              onChange={(e) => setShown.mutate(e.target.checked, { onSuccess: mark.begin() })}
             />
           </label>
           <NumberSetting
+            id="continue-fresh-percentage"
             label="Context use, in percent"
             min={1}
             max={100}
@@ -226,6 +241,7 @@ function MemoryPerStep() {
   const setting = useStepMemory()
   const setLimited = useSetStepMemoryLimited()
   const setGigabytes = useSetStepMemoryGigabytes()
+  const mark = useSavedMark({ id: 'step-memory', name: 'Limit the memory of each step' })
   const saved = setting.data
   const limited = setLimited.isPending ? setLimited.variables : saved?.limited
 
@@ -247,7 +263,10 @@ function MemoryPerStep() {
           )}
           <label className="setting-row">
             <span className="setting-text">
-              <span className="setting-label">Limit the memory of each step</span>
+              <span className="setting-name">
+                <span className="setting-label">Limit the memory of each step</span>
+                <Mark saved={mark.saved} />
+              </span>
             </span>
             <input
               type="checkbox"
@@ -255,10 +274,11 @@ function MemoryPerStep() {
               className="switch"
               checked={limited}
               disabled={setLimited.isPending}
-              onChange={(e) => setLimited.mutate(e.target.checked)}
+              onChange={(e) => setLimited.mutate(e.target.checked, { onSuccess: mark.begin() })}
             />
           </label>
           <NumberSetting
+            id="step-memory-gigabytes"
             label="Limit, in GB"
             min={1}
             max={1024}
@@ -304,16 +324,23 @@ function AgentDefaultModel({ agent }: { agent: AgentModels }) {
   // While a change is saved, it shows, rather than the setting it replaces.
   const value = set.isPending ? set.variables.model : agent.default_model
   const label = `${agent.agent} model`
+  const mark = useSavedMark({ id: `default-model:${agent.key}`, name: label })
 
   return (
     <div>
       <label className="field">
-        <span className="field-label">{label}</span>
+        <span className="field-label">
+          {label}
+          <Mark saved={mark.saved} />
+        </span>
         <select
           value={optionValue(value)}
           disabled={set.isPending}
           onChange={(e) =>
-            set.mutate({ agent: agent.key, model: fromOptionValue(e.target.value) })
+            set.mutate(
+              { agent: agent.key, model: fromOptionValue(e.target.value) },
+              { onSuccess: mark.begin() },
+            )
           }
         >
           {defaultModelOptions(agent, value).map((option) => (
@@ -420,11 +447,18 @@ function SkillRow(props: {
 }) {
   const agent = useAgentName(props.agentKey)
   const set = useSetStarterSkill()
+  const mark = useSavedMark({
+    id: `skill:${props.agentKey}/${props.projectId}/${props.name}`,
+    name: props.name,
+  })
   return (
     <li className="skill-row">
       <label className="setting-row">
         <span className="setting-text">
-          <span className="setting-label">{props.name}</span>
+          <span className="setting-name setting-name-tight">
+            <span className="setting-label">{props.name}</span>
+            <Mark saved={mark.saved} />
+          </span>
           {props.missing && (
             <span className="setting-description warning">
               <strong>Missing</strong>: {agent} no longer lists it.
@@ -444,12 +478,15 @@ function SkillRow(props: {
           checked={props.on}
           disabled={set.isPending}
           onChange={(e) =>
-            set.mutate({
-              project_id: props.projectId,
-              name: props.name,
-              on: e.target.checked,
-              agent: props.agentKey,
-            })
+            set.mutate(
+              {
+                project_id: props.projectId,
+                name: props.name,
+                on: e.target.checked,
+                agent: props.agentKey,
+              },
+              { onSuccess: mark.begin() },
+            )
           }
         />
       </label>

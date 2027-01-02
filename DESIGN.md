@@ -359,6 +359,10 @@ The class `loading-line` on a status line (`role="status"`) draws a small ring a
 
 `Page`, `PageHead`, `Panel` and `Callout` from `frontend/src/page.tsx`, with the classes `fields`, `field`, `row-list` and `setting-row`. Build any new form or settings page from these.
 
+**Save bar** (`SaveBar` from `frontend/src/SaveBar.tsx`, class `save-bar`): the one Save of a page, sticky at the foot of the window, above the bottom tabs in the phone layout, on `bg` with a 1px `line` over it. From left to right: **Save** (primary), the status words, and on Edit project **Cancel** at the far end, away from the thumb's way to Save. **Unsaved changes** is `warning`, **Saved** is `muted`, never green, which means Ready. A refusal or a notice is a Callout above them; on Edit project that part is at most 11rem or 30% of the window tall, and scrolls. All three fit one row at 360px. What Tab or the browser scrolls to on Edit project stops above the bar (`--save-bar-room`).
+
+**"Saved" mark** (`Mark` from `frontend/src/settings/MarkArea.tsx`, class `saved-mark`): on a page that saves each change at once, the `check` icon and **Saved** in `muted`, 0.8125rem, after the label of the control changed last, or beside a control with no label. **Unsaved changes** in `warning` takes its place, without an icon, while a field holds what isn't saved. It keeps its room while it is away, and where a label leaves it none it hangs under the label with no height of its own, so that no row moves. It is hidden from assistive technology, so that it is no part of the control's name; one `sr-only` status line of the page says "Saved: Default Agent". Neither part has any motion.
+
 ### Session state (signature)
 
 Working and Running are blue text, Ready is green text, and **Needs input** alone is filled amber with dark text, so that stalled work catches the eye before anything else on a Card.

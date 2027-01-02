@@ -201,7 +201,7 @@ test('a Draft already gone is no error', async () => {
   assert.deepEqual(savedOutcome(outcome), [])
 })
 
-test('a newer Draft, or a failed discard, is said and keeps the page open', async () => {
+test('a newer Draft, or a failed discard, is said', async () => {
   assert.deepEqual(savedOutcome(await saveOpened(saved, failing('draft_replaced'))), [
     'Saved. A newer Draft arrived meanwhile; it is still waiting.',
   ])

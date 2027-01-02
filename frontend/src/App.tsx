@@ -30,7 +30,7 @@ import { editedProject } from './projects/editedProject'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm, type ProjectFormValues } from './projects/ProjectForm'
 import { ProjectSwitcher } from './projects/ProjectSwitcher'
-import { savedOutcome, saveOpened } from './projects/projectDraft'
+import { savedOutcome, saveOpened, type ProjectDraft } from './projects/projectDraft'
 import {
   discardProjectDraft,
   PROJECT_DRAFTS_KEY,
@@ -251,7 +251,7 @@ export default function App() {
   // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
   else if (screen === 'inbox') body = <Inbox projects={list} />
   // Global skills need no Project, so it is reachable on first run too.
-  else if (screen === 'settings') body = <Settings projects={list} onClose={closeScreen} />
+  else if (screen === 'settings') body = <Settings projects={list} onClose={leaveScreen} />
   else if (screen === 'archivedProjects') body = <ArchivedProjects onClose={closeScreen} />
   // Before the first run's form: the Project being edited may have been the only one.
   else if (screen === 'editProject' && edited) {
@@ -455,7 +455,7 @@ function CreateProject(props: {
 
   async function save(values: ProjectFormValues): Promise<boolean> {
     try {
-      const project = await create.mutateAsync(values)
+      const project = await create.mutateAsync(values.created)
       if (mounted.current) props.onDone(project)
       return true
     } catch {
@@ -470,7 +470,6 @@ function CreateProject(props: {
         back={props.onBack && { label: 'Back to board', onClick: props.onBack }}
       />
       <ProjectForm
-        submitLabel="Create"
         pending={create.isPending}
         error={create.error?.message ?? null}
         onSubmit={save}
@@ -489,16 +488,14 @@ function EditProject({
   project: Project
   /** Leaves the page, asking about unsaved changes first. */
   onBack: () => void
-  /** Closes the page without asking, once saved or by Cancel. */
+  /** Closes the page without asking, by Cancel. */
   onDone: () => void
 }) {
   const update = useUpdateProject(project.id)
   const queryClient = useQueryClient()
-  // Set when a save went through but left something to say: the page stays open.
+  // What a save that went through left to say.
   const [notices, setNotices] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
-  // A save that ends after you have left must not close what is open by then.
-  const mounted = useMounted()
 
   /** Saves, and discards the opened Draft. Returns whether the save went through. */
   async function save(values: ProjectFormValues, openedDraft: string | null): Promise<boolean> {
@@ -506,15 +503,17 @@ function EditProject({
     setSaving(true)
     try {
       const outcome = await saveOpened(
-        () => update.mutateAsync(values),
+        () => update.mutateAsync(values.changed),
         openedDraft === null ? null : () => discardProjectDraft(project.id, openedDraft),
       )
-      void queryClient.invalidateQueries({ queryKey: PROJECT_DRAFTS_KEY })
-      const kept = savedOutcome(outcome)
-      if (mounted.current) {
-        if (kept.length === 0) onDone()
-        else setNotices(kept)
+      // The Draft is gone, and must not be offered again while the list of them is read.
+      if (openedDraft !== null && outcome.discardFailure === null) {
+        queryClient.setQueryData<ProjectDraft[]>(PROJECT_DRAFTS_KEY, (drafts) =>
+          drafts?.filter((d) => d.project_id !== project.id || d.created_at !== openedDraft),
+        )
       }
+      void queryClient.invalidateQueries({ queryKey: PROJECT_DRAFTS_KEY })
+      setNotices(savedOutcome(outcome))
       return true
     } catch {
       return false // refused: the mutation holds why, and the form shows it
@@ -543,12 +542,11 @@ function EditProject({
       )}
       <ProjectForm
         project={project}
-        submitLabel="Save"
         pending={saving}
         error={update.error?.message ?? null}
         errorData={update.error instanceof ApiError ? update.error.data : undefined}
         notices={saving || update.error ? [] : notices}
-        onListsReplaced={() => {
+        onOutcomeStale={() => {
           update.reset()
           setNotices([])
         }}

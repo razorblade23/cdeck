@@ -12,6 +12,10 @@ export const EMPTY_BACKEND: BackendFields = {
   contextSize: String(DEFAULT_CONTEXT_SIZE),
 }
 
+/** Whether any field was changed since the form opened with `opened`. */
+export const isBackendChanged = (fields: BackendFields, opened: BackendFields): boolean =>
+  (Object.keys(opened) as (keyof BackendFields)[]).some((key) => fields[key] !== opened[key])
+
 /**
  * The body to send for what was typed, or why it can't be sent. A blank context size means the
  * default; the server judges the rest.

@@ -13,7 +13,6 @@ import { areasChanged, draftsFromAreas, type AreaBody, type AreaDraft } from './
 import { draftsFromKinds, kindsChanged, type KindBody, type KindDraft } from './kinds.ts'
 import { nextKey } from './orderedList.ts'
 import {
-  afterSave,
   draftsFromTracks,
   neverMatchLines,
   ruleText,
@@ -262,10 +261,10 @@ export async function saveOpened<T extends SavedProject>(
   })
 }
 
-/** What keeps Edit project open after a save, each to be shown; with none, it closes. */
+/** What a save of Edit project leaves to say, each to be shown. */
 export function savedOutcome(outcome: DraftSaved<SavedProject>): string[] {
   return [
-    afterSave(outcome.written) === 'stay' &&
+    outcome.written.tracks_never_match.length > 0 &&
       'Saved, but some Tracks can never match. See the warning under Tracks.',
     outcome.newerDraft && NEWER_DRAFT_NOTICE,
     outcome.discardFailure !== null &&
