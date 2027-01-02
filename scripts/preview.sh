@@ -1323,6 +1323,8 @@ task = post(f"projects/{project}/tasks", {"title": "Write down when to prune", "
 db = sqlite3.connect(root / "cdeck.db")
 db.execute("pragma busy_timeout = 10000")
 db.execute("update task set worktree_branch = ?, worktree_path = ? where id = ?", (branch, str(worktree), task))
+# GitHub dates a Pull request in whole seconds: one of the second the Task was made in would count as older.
+db.execute("update task set created_at = datetime(created_at, '-1 minute') where id = ?", (task,))
 db.commit()
 print(f"export MERGE={task} MERGE_ORIGIN={origin} MERGE_HEAD={git(worktree, 'rev-parse', 'HEAD')}")
 PYTHON
