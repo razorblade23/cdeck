@@ -86,6 +86,7 @@ from cdeck.workflows import (
     run_blockers,
     stacking,
     step_values,
+    suggestion,
     suggestion_gate,
     task_text,
     track_changes,
@@ -118,9 +119,7 @@ from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.run_context import AttemptToStart, Look, RunEnded, _Due
 from cdeck.workflows.run_lookup import (
-    SUGGESTION_ACCEPT,
     SUGGESTION_GATE_KEY,
-    SUGGESTION_REFUSE,
     TRACK_GATE_KEY,
     TRACK_GO,
     TRACK_NO,
@@ -2600,8 +2599,7 @@ def answer_effects(
         effects[TRACK_NO] = f"Keeps the Assessment and leaves the Track at {old}, and ends the Run."
         return list(effects.items())
     if gate_key == SUGGESTION_GATE_KEY:
-        effects[SUGGESTION_ACCEPT] = "Ends the Run, and finishes the Task as wontfix."
-        effects[SUGGESTION_REFUSE] = "Saves the Assessment, and the Task goes on to its Track."
+        effects.update(suggestion.answer_effects(definition))
         return list(effects.items())
     stopped = guards.stopped_answers(definition, names)
     for name in stopped:

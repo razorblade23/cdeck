@@ -442,6 +442,6 @@ def test_the_sentence_of_a_step_says_that_it_may_wait_over_a_suggestion() -> Non
     [sentence] = step_sentences.sentences({"steps": [step]}).values()
 
     assert sentence.endswith(
-        "Where its `verdict` says that the Task should not be done, the Run waits at a Gate "
-        "for you."
+        "Where its `verdict` says that the Task should not be done, or is blocked by "
+        "another, the Run waits at a Gate for you."
     )

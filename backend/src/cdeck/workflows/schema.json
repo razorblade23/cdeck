@@ -332,7 +332,7 @@
                 "value": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "The required `enum` field of `output` that holds what is suggested: duplicate, already_done or not_worth_doing. Any other value suggests nothing."
+                  "description": "The required `enum` field of `output` that holds what is suggested: duplicate, already_done, not_worth_doing or blocked. Any other value suggests nothing."
                 },
                 "reason": {
                   "type": "string",
@@ -345,7 +345,7 @@
                   "description": "The field of `output` that lists the numbers of the Tasks the suggestion rests on (`type: array`, `items: {type: integer}`)."
                 }
               },
-              "description": "Optional. Where the output of the Task's first Assessment suggests that it should not be done, the Run waits for your Answer at a Gate cdeck adds (ADR-0089). Not on a Model step with a `backend`."
+              "description": "Optional. Where the output of the Task's first Assessment suggests that it should not be done, or is blocked by another, the Run waits for your Answer at a Gate cdeck adds (ADR-0089). Not on a Model step with a `backend`."
             },
             "overlaps": {
               "type": "string",

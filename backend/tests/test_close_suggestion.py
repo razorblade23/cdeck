@@ -28,7 +28,9 @@ from cdeck.workflows.models import Attempt, Run, Step
 
 FIELDS = """\
         found: {type: string}
-        suggestion: {type: string, enum: [none, duplicate, already_done, not_worth_doing, blocked]}
+        suggestion:
+          type: string
+          enum: [none, duplicate, already_done, not_worth_doing, blocked, needs_info]
         proof: {type: string}
         related: {type: array, items: {type: integer}}
 """
@@ -217,7 +219,7 @@ def test_already_done_and_not_worth_doing_wait_whatever_is_related(
     assert all(by_cdeck(client, t) == [] for t in related)
 
 
-@pytest.mark.parametrize("value", ["none", "blocked"])
+@pytest.mark.parametrize("value", ["none", "needs_info"])
 def test_any_other_value_suggests_nothing(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path, value: str
 ) -> None:

@@ -584,8 +584,8 @@ export function AssessFields({ source, path, agent }: Part) {
             list of whole numbers for the Tasks it overlaps. It can also name a text field that is left on
             the Task as a Note of the Category triage; a Model step with a Backend can't. Nor can
             it name the three fields of a suggestion: a required choice field whose duplicate,
-            already_done or not_worth_doing holds the Run at a Gate, a text field for why, and a
-            list of whole numbers for the related Tasks.
+            already_done, not_worth_doing or blocked holds the Run at a Gate, a text field for why,
+            and a list of whole numbers for the related Tasks.
           </small>
           <span>Assess when</span>
           <WhenValues source={source} path={path} agent={agent} list="assessWhen" />

@@ -135,7 +135,7 @@ def change_assessment(
     """Apply the Assessment the output of the Step the Run is at gave; True where the Run goes on
     to its next Step (an Escalate that leaves the Track as it was).
 
-    For an untriaged Task it is the first Assessment. A Close suggestion that counts holds the
+    For an untriaged Task it is the first Assessment. A suggestion that counts holds the
     Run At a Gate first, with nothing saved (ADR-0089). Otherwise it is saved, routing works out
     the Track, the Run ends Completed at once with every later Step Skipped, and the Workflow of
     the Track begins as a new Run on the ending Run's Approval. Where a Step had an Attempt on a
@@ -242,7 +242,7 @@ def first_assessment(
     by_answer: bool = False,
 ) -> None:
     """Save the Task's first Assessment, end the Run and begin the Workflow of its Track, as
-    Triage's Run does, whether it did so at once or after you refused its Close suggestion.
+    Triage's Run does, whether it did so at once or after your Answer to its suggestion.
     """
     found = routing.route(after, project.track_rules)
     _save_assessment(task, after, areas, "triage", run, reason)
