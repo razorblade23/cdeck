@@ -16,6 +16,7 @@ for (const group of GROUPS) {
     const visit = new Visit(page, cdeck, width === 'phone')
     const found: Record<string, Fault[]> = {}
     for (const surface of group.surfaces) {
+      if (surface.width && surface.width !== width) continue
       await test.step(surface.name, async () => {
         visit.faults = []
         await surface.open(visit)

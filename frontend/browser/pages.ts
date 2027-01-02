@@ -5,6 +5,8 @@ import type { Visit } from './visit.ts'
 
 export type Surface = {
   name: string
+  /** Where only one width has it. */
+  width?: 'phone' | 'desktop'
   /** The area its controls are in, if not the whole page. */
   scope?: string
   /** Only its presses are checked: the page itself is checked elsewhere. */
@@ -73,6 +75,21 @@ export const GROUPS: Group[] = [
         },
       },
       {
+        name: 'New Task form',
+        scope: '.new-task',
+        async open(v) {
+          await v.goto('/board')
+          await v.press(button(v, 'Add task to Now'), 'opening it', {
+            shows: v.page.locator('.new-task'),
+          })
+        },
+        async close(v) {
+          await v.press(button(v, 'Cancel'), 'closing it by Cancel', {
+            hides: v.page.locator('.new-task'),
+          })
+        },
+      },
+      {
         name: 'Labels filter',
         async open(v) {
           await v.goto('/board')
@@ -93,6 +110,26 @@ export const GROUPS: Group[] = [
     ],
   },
   {
+    // Its own cdeck, as its Project is the one the Board then shows.
+    name: 'Intake',
+    setup: 'intake_samples',
+    surfaces: [
+      {
+        name: 'Intake',
+        scope: '.intake',
+        async open(v) {
+          await v.goto('/board')
+          const toggle = v.phone
+            ? v.page.getByRole('button', { name: /^Intake/ })
+            : v.page.locator('.intake-toggle')
+          await v.press(toggle.first(), 'opening it', {
+            shows: v.page.getByText('Watering reminders arrive twice').first(),
+          })
+        },
+      },
+    ],
+  },
+  {
     name: 'header',
     setup: 'live_session',
     surfaces: [
@@ -106,6 +143,23 @@ export const GROUPS: Group[] = [
         async close(v) {
           await v.press(menuButton(v), 'closing it by its button', {
             hides: v.page.locator('.header-popover'),
+          })
+        },
+      },
+      {
+        // On the phone it is part of the Menu.
+        name: 'Notifications menu',
+        width: 'desktop',
+        scope: '.header-popover',
+        async open(v) {
+          await v.goto('/board')
+          await v.press(button(v, /^Notifications/), 'opening it', {
+            shows: v.page.getByRole('region', { name: 'Notifications' }),
+          })
+        },
+        async close(v) {
+          await v.press(button(v, /^Notifications/), 'closing it by its button', {
+            hides: v.page.getByRole('region', { name: 'Notifications' }),
           })
         },
       },
@@ -205,6 +259,20 @@ export const GROUPS: Group[] = [
         async close(v) {
           await v.press(button(v, 'Done'), 'closing it by Done', {
             hides: v.page.locator('.side-panel'),
+          })
+        },
+      },
+      {
+        name: 'Workflow settings',
+        scope: '.side-panel',
+        async open(v) {
+          await v.press(v.page.locator('.workflow-settings'), 'opening it', {
+            shows: v.page.getByRole('dialog', { name: 'Workflow settings' }),
+          })
+        },
+        async close(v) {
+          await v.press(button(v, 'Done'), 'closing it by Done', {
+            hides: v.page.getByRole('dialog', { name: 'Workflow settings' }),
           })
         },
       },

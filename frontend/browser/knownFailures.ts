@@ -11,7 +11,7 @@ export type KnownFailure = {
   rule: Rule
   /** As the failure's message names them. Each of them must still fail. */
   controls: string[]
-  /** Where it fails at one width alone. */
+  /** Where it fails at one width alone. Sizes are checked at the phone's only. */
   width?: Width
 }
 
@@ -27,9 +27,11 @@ export const KNOWN_FAILURES: KnownFailure[] = [
   { task: 'T-1288', page: 'Sessions drawer', rule: 'tab', controls: ['Tab reaches controls behind nav "Main"'], width: 'phone' },
   { task: 'T-1288', page: 'Settings', rule: 'tab', controls: ['Tab reaches controls behind nav "Main"'], width: 'phone' },
   { task: 'T-1288', page: 'Workflow editor', rule: 'tab', controls: ['Tab reaches controls behind nav "Main"'], width: 'phone' },
+  { task: 'T-1288', page: 'New Task form', rule: 'tab', controls: ['Tab reaches controls behind nav "Main"'], width: 'phone' },
   { task: 'T-1289', page: 'Menu', rule: 'tab', controls: ['Shift+Tab reaches controls behind nav "More"', 'Tab reaches controls behind nav "More"'], width: 'desktop' },
   { task: 'T-1289', page: 'Menu', rule: 'tab', controls: ['Shift+Tab reaches controls behind nav "Menu"', 'Tab reaches controls behind nav "Menu"'], width: 'phone' },
   { task: 'T-1289', page: 'Sessions drawer', rule: 'tab', controls: ['Shift+Tab reaches controls behind section "Live Sessions"', 'Tab reaches controls behind section "Live Sessions"'] },
+  { task: 'T-1289', page: 'Notifications menu', rule: 'tab', controls: ['Shift+Tab reaches controls behind section "Notifications"', 'Tab reaches controls behind section "Notifications"'], width: 'desktop' },
   { task: 'T-1290', page: 'Quick capture', rule: 'focus', controls: ['closing it by Escape'] },
   { task: 'T-1290', page: 'Quick capture', rule: 'size', controls: ['button "Cancel"', 'button "Capture"'] },
   { task: 'T-1290', page: 'Quick capture', rule: 'tab', controls: ['Shift+Tab reaches controls behind dialog "Quick capture"', 'Tab reaches controls behind dialog "Quick capture"'] },
@@ -42,6 +44,9 @@ export const KNOWN_FAILURES: KnownFailure[] = [
   { task: 'T-1292', page: 'Workflow editor', rule: 'focus', controls: ['opening a file'] },
   { task: 'T-1292', page: 'Workflow editor', rule: 'size', controls: ['summary "More · N"'] },
   { task: 'T-1292', page: 'Workflow editor', rule: 'tab', controls: ['Tab reaches controls behind group "Save"'] },
+  { task: 'T-1292', page: 'Workflow settings', rule: 'focus', controls: ['closing it by Done'] },
+  { task: 'T-1292', page: 'Workflow settings', rule: 'tab', controls: ['Shift+Tab reaches controls behind dialog "Workflow settings"', 'Tab reaches controls behind dialog "Workflow settings"'] },
+  { task: 'T-1292', page: 'Workflow settings', rule: 'tab', controls: ['Tab reaches controls behind group "Save"'], width: 'desktop' },
   { task: 'T-1293', page: 'Gate answered', rule: 'focus', controls: ['answering the Gate'] },
   { task: 'T-1294', page: 'Task panel', rule: 'focus', controls: ['closing it by Close'], width: 'phone' },
   { task: 'T-1295', page: 'Blocked view', rule: 'size', controls: ['button "Archive project"', 'button "Labels"', 'button "N open ideas"'] },
@@ -59,6 +64,7 @@ export const KNOWN_FAILURES: KnownFailure[] = [
   { task: 'T-1299', page: 'Read-only Terminal', rule: 'size', controls: ['button "Ctrl"', 'button "Ctrl+C"', 'button "Down arrow"', 'button "Esc"', 'button "File"', 'button "Left arrow"', 'button "Newline"', 'button "Paste"', 'button "Right arrow"', 'button "Select text"', 'button "Shift+Tab"', 'button "Tab"', 'button "Up arrow"'] },
   { task: 'T-1299', page: 'Terminal page', rule: 'size', controls: ['button "Ctrl"', 'button "Ctrl+C"', 'button "Down arrow"', 'button "Esc"', 'button "File"', 'button "Left arrow"', 'button "Newline"', 'button "Paste"', 'button "Right arrow"', 'button "Select text"', 'button "Shift+Tab"', 'button "Tab"', 'button "Up arrow"'] },
   { task: 'T-1300', page: 'Archived projects', rule: 'size', controls: ['button "Back to board"'] },
+  { task: 'T-1301', page: 'New Task form', rule: 'focus', controls: ['closing it by Cancel'] },
 ]
 
 /** What is wrong with what was found on the pages checked, one line each. */
@@ -69,7 +75,9 @@ export function againstKnown(
 ): string[] {
   const wrong: string[] = []
   for (const [page, faults] of Object.entries(found)) {
-    const listed = known.filter((k) => k.page === page && (k.width ?? width) === width)
+    const listed = known.filter(
+      (k) => k.page === page && (k.width ?? (k.rule === 'size' ? 'phone' : width)) === width,
+    )
     const isListed = (f: Fault) =>
       listed.some((k) => k.rule === f.rule && k.controls.includes(f.control))
     for (const f of faults.filter((f) => !isListed(f))) {
