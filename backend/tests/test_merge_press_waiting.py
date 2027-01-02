@@ -17,6 +17,7 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from merge_pacing import SkippingPacing
+from sqlmodel import Session
 from test_background_merge import body_of, post, progress, refused
 from test_merge_by_hand import assessed, head_of, kinds, task, task_of  # noqa: F401
 from test_sync import REPO, sync
@@ -31,6 +32,7 @@ from cdeck.board import (
     merging,
     pull_requests,
 )
+from cdeck.board.models import Task
 from cdeck.github import Checks, FailedCheck, GitHubError
 from cdeck.workflows import occupancy
 
@@ -532,6 +534,8 @@ def test_stopping_cdeck_ends_a_wait_at_once(
         time.sleep(0.01)
     checks(github, head, PASSED)
 
+    # As a signal to stop sets it (`closed_on_shutdown`). The test client can't send one: on its
+    # way out it ends the open requests before it shuts the app down.
     client.app.state.stopping.set()
     thread.join(5)  # a pause lasts 15 s
 
@@ -622,3 +626,36 @@ def test_an_agent_may_neither_skip_the_checks_nor_stop_a_wait(
         checks(github, head, PASSED)
 
     assert merges(github) == 1
+
+
+def test_a_task_that_took_the_id_of_the_waiting_one_is_not_merged(
+    client: TestClient, github: FakeGitHub, task: dict, head: str, merge_pacing: SkippingPacing
+) -> None:
+    checks(github, head, RUNNING)
+
+    def another_task_has_the_id() -> None:
+        with Session(client.app.state.engine) as db:
+            found = db.get(Task, task["id"])
+            assert found is not None
+            found.created_at += timedelta(days=1)
+            db.add(found)
+            db.commit()
+        checks(github, head, PASSED)
+
+    at(merge_pacing, 30, another_task_has_the_id)
+
+    assert post(client, task["id"], body_of(client, task["id"])).status_code == 202
+
+    assert merges(github) == 0
+    assert progress(client, task["id"])["state"] == "none"  # nothing of it is shown of the new one
+
+
+def test_merging_without_waiting_is_refused_as_any_press_is(
+    client: TestClient, git: FakeGit, project: dict, task: dict
+) -> None:
+    body = body_of(client, task["id"]) | {"skip_checks": True}
+    git.default_clashes[Path(project["working_dir"]), task["worktree_branch"]] = ["a.txt"]
+
+    assert post(client, task["id"], body).status_code == 202
+
+    assert progress(client, task["id"])["reason"] == "conflict"
