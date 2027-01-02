@@ -15,6 +15,7 @@ import {
   type ProjectDraft,
   type ProjectDraftSummary,
 } from './projectDraft.ts'
+import { tracksBody } from './tracksEditor.ts'
 
 const track = (name: string, workflow: string, efforts: string[] | null = null) => ({
   name,
@@ -53,6 +54,7 @@ const SUMMARY: ProjectDraftSummary = {
   stale: false,
   starts_on: [],
   starts_off: [],
+  priorities_changed: [],
 }
 
 test('only the lists and the lines with something to say are shown', () => {
@@ -284,4 +286,40 @@ test('says which Tracks it switches on and off, and what each becomes', () => {
       ],
     },
   ])
+})
+
+test('a changed Priority is shown as a word, and a save sends it', () => {
+  const draft: ProjectDraft = {
+    ...DRAFT,
+    tracks: [
+      track('human', 'human'),
+      { ...track('small', 'flow', ['small']), priority: 'urgent' },
+      { ...track('maps', 'flow'), priority: 'low' },
+      { ...track('default', 'human'), priority: 'normal' },
+    ],
+  }
+  const saved = { ...SAVED, tracks: [...SAVED.tracks.slice(0, 2), { ...track('default', 'human'), priority: 'high' as const }] }
+  const view = draftSummaryView(saved, draft, {
+    ...SUMMARY,
+    tracks: { ...NONE, added: ['maps'], changed: ['small', 'default'] },
+    priorities_changed: ['small', 'maps', 'default'],
+  })
+  const [tracks] = view.lists
+  assert.deepEqual(tracks.lines.at(-1), {
+    label: 'Priority changed',
+    items: ['small: Normal → Urgent', 'maps: Normal → Low', 'default: High → Normal'],
+  })
+  assert.deepEqual(
+    tracks.changed.map((one) => [one.before, one.after]),
+    [
+      ['Effort small → flow', 'Effort small → flow, Priority Urgent'],
+      ['everything else → human, Priority High', 'everything else → human'],
+    ],
+  )
+  const opened = openedLists(draft, openedLists(saved, { kinds: [], areas: [], rules: [] }))
+  assert.equal(listsChanged(opened, saved), true)
+  assert.deepEqual(
+    tracksBody(opened.rules).map((rule) => rule.priority),
+    [null, 'urgent', 'low', 'normal'],
+  )
 })

@@ -218,7 +218,8 @@ is refused:
 - with `draft_reason_empty` for an empty reason, and `project_archived` for an archived Project.
 
 A Draft's `tracks` replace the whole list, so a Track it lists without `start_when_taken_on` has it
-off, also where the Project has it on. A Draft that leaves `tracks` out keeps each switch.
+off, also where the Project has it on. In the same way a Track it lists without a
+[`priority`](#priority) is Normal. A Draft that leaves `tracks` out keeps each switch and Priority.
 
 Two things a save refuses don't refuse a Draft: a picked Workflow that is missing, invalid or
 doesn't name the Project, and a dropped Kind or Area that is in use. They show in its summary as
@@ -236,6 +237,9 @@ Project as it is now:
   Task is waiting when it is assessed, not in Done and has no Unfinished Run.
 - `starts_on` and `starts_off`: the names of the Draft's Tracks whose [Start when taken
   on](#start-when-taken-on) a save would turn on, a new Track included, or off.
+- `priorities_changed`: the names of the Draft's Tracks whose [Priority](#priority) a save would
+  change, a new Track that isn't Normal included. The panel of Edit project writes each with the
+  level before and after.
 - `stale`: one of the three lists has changed since the `version` it was written against. Another
   setting of the Project doesn't count.
 

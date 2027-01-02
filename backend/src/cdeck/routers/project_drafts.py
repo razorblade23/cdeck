@@ -102,6 +102,7 @@ class ProjectDraftSummaryRead(BaseModel):
     # The names of the Tracks whose Start when taken on a save would turn on, or off.
     starts_on: list[str]
     starts_off: list[str]
+    priorities_changed: list[str]  # the names of the Tracks whose Priority a save would change
 
 
 def _read(db: SessionDep, draft: ProjectDraft) -> ProjectDraftRead:
