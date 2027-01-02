@@ -182,7 +182,7 @@ Why a drag on the Board was refused stays with the Board, for when you are back.
 
 ### State markers
 
-The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label; in the panel only, as a Card has the lock alone, see below), **Claimed** when a Session has [Claimed](task-command.md#claims) it, how many of its Child Tasks are done, as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
+The **state markers** are one wrapping row, on the Card and at the top of the panel, which shows only what applies to the Task: **Blocked** (a lock, in the danger colour, so that it is not taken for a Label; in the panel only, as a Card has the lock alone, see below), **Claimed** when a Session has [Claimed](task-command.md#claims) it, [how far its Child Tasks are](#how-far-the-child-tasks-are), as `3/8 done` with a small bar (on the Card only, as the panel says it at its Child Tasks), and what is going on below it. Each marker says what it means in its tooltip. Under them the panel says whose Claim it is and lets you **Release** it.
 
 A Blocked Task's Card has the lock alone, without the word, in a small square at the right end of its first line, so that it takes no row of its own. Hover it, click or tap it, or move the keyboard's focus to it, and it names the blockers that are not in Done by their numbers, such as `Blocked by T-627, T-631`. Pressing it doesn't open the Task, and no drag starts from it.
 
@@ -204,15 +204,23 @@ A Child Task that is neither in Now nor in Done is **Open**, a name for what is 
 
 ### Child Tasks in the panel
 
-The heading **Child Tasks** has a bar and says how many are in Done, such as `3/8 done`; only the Task's own Child Tasks are counted, not theirs. It folds the list, which is open at first unless all are done.
+The heading **Child Tasks** says [how far they are](#how-far-the-child-tasks-are). It folds the list, which is open at first unless all are done.
 
-Each Child Task is one button, which opens it in the panel: an icon for where it is, its number, its title and, at the end, its place (**Now** or **Open**) or the state of its latest Run. While that Run is **Queued**, **Running**, **At a Join**, **At a Gate**, **Failed** or Asking (**Has questions**), the state stands there in its colour in place of **Now** or **Open**; the icon and the title's weight still tell one in Now. A Completed or Cancelled Run, or none, leaves the place, and a Child Task in Done always reads **Done**. A Blocked one has a lock before that text, named Blocked, so a row is one line high unless its title wraps. The unfinished ones come first, and **Show 3 done** under them shows those in Done. If all are done, opening the list shows them at once.
+Each Child Task is one button, which opens it in the panel: an icon for where it is, its number, its title and, at the end, its place (**Now** or **Open**) or the state of its latest Run. While that Run is **Queued**, **Running**, **At a Join**, **At a Gate**, **Failed** or Asking (**Has questions**), or once it is **Completed** while the Child Task is Open, the state stands there in its colour in place of **Now** or **Open**; the icon and the title's weight still tell one in Now. A Completed Run doesn't move the Child Task to Done, which for its work waits for the merge, so the row reads **Completed** until then. A Cancelled Run, or none, leaves the place, as a Completed one does for a Child Task in Now. A Child Task in Done always reads **Done**. A Blocked one has a lock before that text, named Blocked, so a row is one line high unless its title wraps. The unfinished ones come first, and **Show 3 done** under them shows those in Done. If all are done, opening the list shows them at once.
 
 **Add a Child Task** is a field at the end of the list. A Task with no Child Tasks has only a button of that name, which turns into the field. What the Task says of itself, such as that all its Child Tasks are done, and [**Run children**](workflows/run-children.md) show with the list folded too.
 
+### How far the Child Tasks are
+
+A Parent Task's Card and its **Child Tasks** heading say the same. Only the Task's own Child Tasks are counted, not theirs, and an open one is one that is neither in Done nor in Intake.
+
+- **How many are in Done**, with a small bar, such as `3/8 done`.
+- **How many open ones have a Completed Run**, after it: `0/12 done · 3 completed`, by each one's latest Run, whichever Workflow it was of. They don't count as done until they are in Done, which for a Run's work is once it is merged. Nothing is added at zero.
+- **While the Parent Task has an unfinished Run**, and an open Child Task has a Run, the bar and both counts give way to the latest Runs of the open Child Tasks by state, such as `2 Running · 7 Queued · 3 Completed`. The states have the colours and order of the [Desk](desk.md)'s line for Child Runs. Unlike that line, it counts by the Child Task and not by the Parent Run, and leaves out those in Done.
+
 ### One Card per Parent Task
 
-A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count, except an Open one whose Parent Task is in Done: it is not inside anything then, so it has a Card of its own in Later, with the line `Under T-40`, which stays where it is; the Parent Task's Card shows how many are in Done, such as `3/8 done`, with a small bar. The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
+A Parent Task is one Card, and its Child Tasks have none of their own, except while they are in Now. Open and Done Child Tasks are not on the board and are not in a Column's count, except an Open one whose Parent Task is in Done: it is not inside anything then, so it has a Card of its own in Later, with the line `Under T-40`, which stays where it is; the Parent Task's Card shows [how far they are](#how-far-the-child-tasks-are). The Parent Task's place on the board decides where its Open Child Tasks are. Open one from its Parent Task's panel.
 
 The Card of a Parent Task also shows what is going on anywhere below it, at any level: how many Tasks have a Session or a Run that needs you, how many have a live Session, and how many have a Run that is Queued, Running or At a Join. These share one row with the Card's other state markers, and each says what it means in its tooltip. Only those with something to count show.
 

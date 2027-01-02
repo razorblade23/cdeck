@@ -45,7 +45,7 @@ Said of a Note that another Note or a Task of the same Project has taken the pla
 _Avoid_: Outdated, obsolete, archived, resolved
 
 **Parent Task**:
-A Task that holds Child Tasks and shows how many of them are in Done. It may itself be a Child Task. A Child Task in Intake under a Parent Task that is not does not count, as open or at all, until taken on.
+A Task that holds Child Tasks and shows how many of them are in Done or, while its Run is unfinished and they have Runs, their Runs by state. It may itself be a Child Task. A Child Task in Intake under a Parent Task that is not does not count, as open or at all, until taken on.
 _Avoid_: Epic, group
 
 **Child Task**:

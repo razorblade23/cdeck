@@ -46,6 +46,8 @@
 #            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED, and of a branch that moved since the tests:
 #            $MERGE_MOVED (Failed, its Retry goes back to them) $MERGE_RETESTED (after such a Retry)
+#   parent_runs   adds two Parent Tasks whose Child Runs finished: $JOINED_PARENT, whose Run is At a
+#            Join with a Child Run in each of several states, and $WORKED_PARENT, with no Run of its own
 #   live_session   adds the Task $LIVE with a live Session in Ready, of a stand-in Agent that reports
 #            through cdeck's own hook: a prompt typed into it, as Continue fresh does, begins a turn,
 #            which ends once you call `reply TEXT`, with that reply. `/clear` begins a new
@@ -1333,6 +1335,57 @@ match arguments[:2]:
 PYTHON
 
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'
+
+cat >> "$S/api.sh" <<SH
+parent_runs() {
+  "$PY" "$S/parents.py" "$S/cdeck.db" > "$S/parents" && . "$S/parents"
+}
+SH
+cat > "$S/parents.py" <<'PYTHON'
+import json, os, sqlite3, sys, urllib.request
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def make(title, **fields):
+    return post("projects/1/tasks", {"title": title} | fields)["id"]
+
+def run(task, title):
+    return post(f"tasks/{task}/runs", {"workflow_id": "sample", "approved": {"title": title, "body": ""}})["id"]
+
+def parent(title, states):
+    of = make(title, column="next")
+    runs = []
+    for number, state in enumerate(states, 1):
+        name = f"{title}, part {number}"
+        child = make(name, column="later", parent_id=of)
+        if state:
+            runs.append((run(child, name), state))
+    return of, runs
+
+db = sqlite3.connect(sys.argv[1], timeout=10)
+joined, children = parent("Parent whose Run is joining", ["completed"] * 3 + ["at_gate", "queued", None])
+worked, done = parent("Parent whose Child Runs finished", ["completed", "completed", None])
+joining = run(joined, "Parent whose Run is joining")
+for child, state in children + done:
+    db.execute("update run set state = ? where id = ?", (state, child))
+    if state == "completed":
+        db.execute("update step set state = 'succeeded' where run_id = ?", (child,))
+for child, _ in children:
+    db.execute("update run set parent_run_id = ?, parent_step_key = 'delegate' where id = ?", (joining, child))
+db.execute("update run set state = 'at_join' where id = ?", (joining,))
+output = {"runs": [{"index": i, "run_id": child} for i, (child, _) in enumerate(children)]}
+db.execute("update step set type = 'delegate', key = 'delegate', state = 'succeeded', output = ? where run_id = ?",
+           (json.dumps(output), joining))
+db.execute("insert into step (run_id, key, position, type, state, took_otherwise, accepted, finish_owed, checks_seen, started_at) "
+           "values (?, 'join', 1, 'join', 'running', 0, 0, 0, 0, datetime('now'))", (joining,))
+db.commit()
+print(f"export JOINED_PARENT={joined} WORKED_PARENT={worked}")
+PYTHON
 
 mkdir -p "$SHOTS"
 sh -c ". \"$S/api.sh\"; $1"
