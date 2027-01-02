@@ -9,6 +9,7 @@ export const NOTE_CATEGORIES = [
   'decision',
   'research',
   'report',
+  'triage',
   'continuation',
   'carry-over',
 ] as const
@@ -23,6 +24,7 @@ const NAMES: Record<CategoryOrPlain, string> = {
   decision: 'Decision',
   research: 'Research',
   report: 'Report',
+  triage: 'Triage',
   continuation: 'Continuation',
   'carry-over': 'Carry-over',
   plain: 'Plain',

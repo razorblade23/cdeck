@@ -37,9 +37,10 @@ test('the Categories offered are those the file takes', () => {
     'decision',
     'research',
     'report',
+    'triage',
     'continuation',
   ])
-  assert.deepEqual(WRITTEN_CATEGORIES, ['spec', 'brief', 'decision', 'research', 'report'])
+  assert.deepEqual(WRITTEN_CATEGORIES, ['spec', 'brief', 'decision', 'research', 'report', 'triage'])
 })
 
 test('narrowing starts from every Category, and undoing it leaves the file as it was', () => {

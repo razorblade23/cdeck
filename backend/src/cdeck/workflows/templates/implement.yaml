@@ -29,7 +29,7 @@ grants:
 steps:
   - id: build
     type: agent
-    notes: [spec, brief, decision, research, plain]
+    notes: [spec, brief, decision, research, triage, plain]
     skill: mattpocock-skills:implement
     model: sonnet
     thinking: high
