@@ -379,6 +379,34 @@ Notification has no buttons.
 
 A Run cancelled at this Gate is not retried.
 
+### A blocker suggestion (ADR-0089)
+
+The same `suggest:` may say that a Task is `blocked`: it can't be begun before another. It is not a
+Close suggestion, and the Task goes to its Track either way. It counts only for the first
+Assessment, and the related Tasks are read as for a Close suggestion.
+
+| Suggested | With related Tasks | What happens |
+|---|---|---|
+| `blocked` | open Tasks that may block this one and don't yet | Gate, listing those |
+| `blocked` | none such | no Gate: the Task goes on |
+
+A related Task counts as none where it is in Done, is in Intake or below one there, already blocks
+this Task, or would be refused as its [blocker](../board.md#blockers): among others, one that waits for
+this Task, or is above or below it in the tree.
+
+The Gate, its record, what the reads give as `suggestion`, and who answers are as for a
+[Close suggestion](#a-close-suggestion-adr-0089).
+
+- **`accept`.** The listed Tasks are added as blockers, as yours, and the Task goes on as on a
+  refusal. The Follow-on Run waits for them as any Run on a Blocked Task does. One that was deleted
+  or finished meanwhile is left out; with none left the Task goes on without a blocker. One that can
+  no longer be added is refused with the reason a blocker is refused for, which names it; nothing
+  changes and the Gate stays.
+- **`refuse`.** No blocker is added. The rest is as for a refused Close suggestion: the Assessment,
+  the Track, the Approval, a Kind or Area removed meanwhile and your note.
+
+The suggestion is not what finishes the Task later, so a Task read in Done does not give it.
+
 ### The Carry-over Note
 
 When Triage's Run ends by setting the Assessment, cdeck writes a Note on the Task, by `cdeck`

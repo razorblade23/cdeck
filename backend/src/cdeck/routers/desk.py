@@ -95,7 +95,7 @@ class NeedsYouRun(RunItem):
     # to; None for any other.
     track_from: Track | None
     track_to: Track | None
-    # The Close suggestion of a Run At its Gate (ADR-0089); None for any other.
+    # The suggestion of Triage's of a Run At its Gate (ADR-0089); None for any other.
     suggestion: SuggestionRead | None = None
     # Of a Run Cancelled because a blocker was dropped: that blocker's Task and title.
     dropped_blocker_id: int | None = None

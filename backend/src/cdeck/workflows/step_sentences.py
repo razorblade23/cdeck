@@ -77,8 +77,8 @@ def _noting(step: dict) -> str:
     if value is None:
         return noted
     return (
-        f"{noted} Where its `{value}` says that the Task should not be done, the Run waits at a "
-        "Gate for you."
+        f"{noted} Where its `{value}` says that the Task should not be done, or is blocked by "
+        "another, the Run waits at a Gate for you."
     )
 
 

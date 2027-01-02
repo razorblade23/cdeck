@@ -506,7 +506,7 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
   Candidates are the Parent's Child Runs that are Cancelled with `parent_cancelled` or `blocker_cancelled`; those Cancelled by `user`, `given_up`, `task_done`, `task_deleted` or `blocker_dropped` are never listed.
   A child that was Cancelled while Queued, with no Step, can come back, and goes back to Queued.
   A candidate **stays Cancelled** if its own Retry would be refused for another reason, with these reason codes:
-  `task_done` (its Task is in Done), `task_occupied` (its Task has another unfinished Run), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `suggestion_gate` (it is at the Gate of a Close suggestion), `merge_made` (it is at a Merge step whose merge was made), `combine_not_put_back` (it is at a Combine step whose branch is yet to be put back) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
+  `task_done` (its Task is in Done), `task_occupied` (its Task has another unfinished Run), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `suggestion_gate` (it is at the Gate of a Close or a blocker suggestion), `merge_made` (it is at a Merge step whose merge was made), `combine_not_put_back` (it is at a Combine step whose branch is yet to be put back) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
   Then, down the stacks, a candidate comes back only if every blocker of it that is Cancelled comes back in the same Retry; otherwise it stays Cancelled with `builds_on_cancelled`, naming that child (`blocker_task_id`), or `builds_on_deleted` where the child it built on is gone with its Task.
   Each excluded child has its Task id, title, reason `code` and the `message` the form shows; each returning child has its Task id, title and current text, which the Parent's one Retry approves.
 - **Retry of a Parent Run cancelled At a Join (ADR-0047).**
@@ -1244,9 +1244,9 @@ It describes the Task, and the Project's Tracks decide where it goes.
   An empty field writes none and marks nothing, and nothing is written where nothing is assessed (the output doesn't match `when`, or `ask` or a failed check holds the Step).
   A text longer than a Note may be (200,000 characters) is cut off.
 - <a id="a-suggestion-adr-0089"></a>**A suggestion** ([ADR-0089](../adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)).
-  `suggest` needs all three keys. `value` names a required field with an `enum`; `duplicate`, `already_done` and `not_worth_doing` suggest closing the Task, and any other value suggests nothing. `reason` names a text field (`type: string`), and `related` an array of Task numbers (`items: {type: integer}`).
+  `suggest` needs all three keys. `value` names a required field with an `enum`; `duplicate`, `already_done` and `not_worth_doing` suggest closing the Task, `blocked` suggests a blocker, and any other value suggests nothing. `reason` names a text field (`type: string`), and `related` an array of Task numbers (`items: {type: integer}`).
   A Model step with a `backend` may not have it.
-  It counts only for a first Assessment. [Tracks](tracks.md#a-close-suggestion-adr-0089) says when the Run waits at the Gate `cdeck:suggestion`, and what `accept` and `refuse` do.
+  It counts only for a first Assessment. [Tracks](tracks.md#a-close-suggestion-adr-0089) says when the Run waits at the Gate `cdeck:suggestion`, and what `accept` and `refuse` do; for `blocked`, see [a blocker suggestion](tracks.md#a-blocker-suggestion-adr-0089).
 - **`track:` is invalid**, and its message says to use `assess:`.
   There is no automatic rewrite of your own Workflow files.
 - **What cdeck offers.**

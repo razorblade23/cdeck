@@ -133,7 +133,7 @@ REASONS = {
             SUGGESTION_GATE,
             "run_not_retryable",
             _NOT_RETRYABLE,
-            "It is at the Gate of a Close suggestion.",
+            "It is at the Gate of a suggestion of Triage.",
         ),
         Reason(CHILD_RUN, "run_not_retryable", _NOT_RETRYABLE),
         Reason(

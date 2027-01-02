@@ -213,7 +213,7 @@ class TaskRead(BaseModel):
     track: Track | None = None
     track_place: int | None = None
     track_awaits_dispatch: bool = False  # waiting for your ▷ Run; the Run that set it says why
-    # The Close suggestion that waits for your Answer on the Task, or, for one in Done, that you
+    # The suggestion that waits for your Answer on the Task, or, for one in Done, the Close one you
     # accepted (ADR-0089); None otherwise.
     suggestion: SuggestionRead | None = None
     has_unfinished_run: bool = (

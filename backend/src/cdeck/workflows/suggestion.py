@@ -1,5 +1,6 @@
-"""A Close suggestion (ADR-0089): what a Step's `assess.suggest` says should become of a Task that
-Triage just assessed, and the Gate cdeck adds for it, which is in no file.
+"""A suggestion of Triage's (ADR-0089): what a Step's `assess.suggest` says should become of a Task
+that Triage just assessed, and the Gate cdeck adds for it, which is in no file. A Close suggestion
+is that the Task should not be done; `blocked` is that it can't be begun before another.
 
 This module reads the suggestion from the output, decides whether it counts, opens the Gate and
 gives it as data. `suggestion_gate` carries out your Answer. Nothing here commits.
@@ -13,6 +14,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
 from cdeck.board import note_marks, notes, routing, task_numbers
+from cdeck.board.blockers import Blockers
 from cdeck.board.models import ColumnName, Note, Project, Task, as_utc
 from cdeck.board.projects import get_project
 from cdeck.board.task_tree import TaskTree
@@ -27,11 +29,13 @@ from cdeck.workflows.run_lookup import (
 )
 
 DUPLICATE = "duplicate"
+BLOCKED = "blocked"
 # The values of the field `suggest.value` that suggest something. Any other suggests nothing.
 SUGGESTIONS = {
     DUPLICATE: "is a duplicate of another Task",
     "already_done": "is already done",
     "not_worth_doing": "is not worth doing",
+    BLOCKED: "is blocked by another Task",
 }
 
 
@@ -76,6 +80,10 @@ def hold(
     on; a duplicate of nothing but Tasks in Intake gets each of those a Note first.
     """
     related = _named(db, task, suggested.related)
+    if suggested.value == BLOCKED:
+        related = _may_block(db, task, related)
+        if not related:
+            return False
     if suggested.value == DUPLICATE:
         tree = TaskTree.load(db, [task.project_id])
         waiting = [t for t in related if _in_intake(tree, t)]
@@ -114,6 +122,21 @@ def _named(db: Session, task: Task, numbers: list[int]) -> list[Task]:
     )
     found = {t.number: t for t in db.exec(query)}
     return [found[n] for n in dict.fromkeys(numbers) if n in found]
+
+
+def _may_block(db: Session, task: Task, named: list[Task]) -> list[Task]:
+    """Those of the named Tasks that are open, that may block the Task and don't yet."""
+    assert task.id is not None
+    tree = TaskTree.load(db, [task.project_id])
+    waits = Blockers.load(db, [task.project_id], tree)
+    held = {b.id for b in waits.blockers_of(task.id)}
+    return [
+        t
+        for t in named
+        if t.id not in held
+        and is_open(tree, t)
+        and waits.blocker_refusal(t.id, task.id, None) is None
+    ]
 
 
 def _in_intake(tree: TaskTree, task: Task) -> bool:
@@ -160,9 +183,16 @@ def _open_gate(
     ctx: RunContext, db: Session, run: Run, project: Project, record: dict[str, Any]
 ) -> None:
     assert run.id is not None
+    if record["value"] == BLOCKED:
+        them = "it" if len(record["related"]) == 1 else "them"
+        choices = (
+            f"Accept to add {_blockers_named(record)}, or refuse to go on without {them}. "
+            "The Task goes to its Track either way."
+        )
+    else:
+        choices = "Accept to finish it as wontfix, or refuse to go on with it."
     lines = [
-        f"Triage suggests that this Task {SUGGESTIONS[record['value']]}. Accept to finish it as "
-        "wontfix, or refuse to go on with it.",
+        f"Triage suggests that this Task {SUGGESTIONS[record['value']]}. {choices}",
         f"Reason given: {record['reason']}",
     ]
     if record["related"]:
@@ -187,6 +217,25 @@ def _open_gate(
     )
     db.add(step)
     ctx.wait_at_gate(db, run, step)
+
+
+def answer_effects(definition: dict[str, Any]) -> dict[str, str]:
+    """What each Answer of the Gate that `definition` describes will do."""
+    record = definition["suggestion"]
+    if record["value"] != BLOCKED:
+        return {
+            SUGGESTION_ACCEPT: "Ends the Run, and finishes the Task as wontfix.",
+            SUGGESTION_REFUSE: "Saves the Assessment, and the Task goes on to its Track.",
+        }
+    rest = "saves the Assessment, and the Task goes on to its Track."
+    return {
+        SUGGESTION_ACCEPT: f"Adds {_blockers_named(record)}, {rest}",
+        SUGGESTION_REFUSE: f"Adds no blocker, {rest}",
+    }
+
+
+def _blockers_named(record: dict[str, Any]) -> str:
+    return "the blocker" if len(record["related"]) == 1 else "the blockers"
 
 
 def assessment_of(stored: dict[str, Any]) -> routing.Assessment:
@@ -218,7 +267,7 @@ class SuggestionRead(BaseModel):
     """What Triage suggested at the Gate cdeck added for it. The reason is text from an Agent."""
 
     run_id: int
-    value: str  # duplicate, already_done or not_worth_doing
+    value: str  # duplicate, already_done, not_worth_doing or blocked
     reason: str
     related: list[RelatedTaskRead]  # those that still exist
     assessment: SuggestedAssessmentRead  # what Triage gave, saved only if you refuse
@@ -239,7 +288,7 @@ def of_run(db: Session, run: Run) -> SuggestionRead | None:
 
 def of_tasks(db: Session, tasks: Sequence[Task]) -> dict[int, SuggestionRead]:
     """By Task id, what each Task's Card says: the suggestion that waits at its latest Run's Gate,
-    or, for a Task in Done, the one you accepted and so finished it.
+    or, for a Task in Done, the Close suggestion you accepted and so finished it.
     """
     latest = latest_of_each_task([t.id for t in tasks if t.id is not None])
     query = (
@@ -263,6 +312,8 @@ def _on_the_card(task: Task, run: Run, step: Step) -> bool:
         return step.state == "waiting"
     if task.column != "done" or (step.output or {}).get("answer") != SUGGESTION_ACCEPT:
         return False
+    if (step.definition or {})["suggestion"]["value"] == BLOCKED:
+        return False  # accepting it added a blocker, and did not finish the Task
     # Taken out of Done since, it is not what finished it this time.
     left = task.left_done_at
     return left is None or step.finished_at is None or as_utc(left) < as_utc(step.finished_at)

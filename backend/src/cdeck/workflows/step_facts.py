@@ -41,7 +41,7 @@ def is_track_gate(step: Step) -> bool:
 
 
 def is_suggestion_gate(step: Step) -> bool:
-    """Whether the Step is the Gate cdeck added for a Close suggestion, which a Retry refuses."""
+    """Whether the Step is the Gate cdeck added for a suggestion, which a Retry refuses."""
     return step.key == SUGGESTION_GATE_KEY
 
 

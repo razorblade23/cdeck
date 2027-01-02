@@ -645,7 +645,7 @@ class RunRead(BaseModel):
     dropped_blocker_title: str | None
     steps: list[StepRead]
     gate: GateRead | None
-    # The Close suggestion this Run waits at, or had your Answer on (ADR-0089).
+    # The suggestion of Triage's this Run waits at, or had your Answer on (ADR-0089).
     suggestion: SuggestionRead | None = None
     asking: AskingRead | None
     # Of a Child Run, the Run that began it and the Answer that approved it; None for any other.
