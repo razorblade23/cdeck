@@ -161,7 +161,7 @@ In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`wh
   It may say with `resolve` that an Agent may [resolve the Conflicts](#letting-an-agent-resolve-conflicts-adr-0038) it meets.
   Later Steps read `{{ <combine>.combined }}`, `{{ <combine>.branch }}`, `{{ <combine>.tip }}` and `{{ <combine>.resolved }}`.
 - **merge:** no field beyond `id`.
-  cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
+  cdeck, with no Agent, merges the Task's branch through its Pull request if the Project and the Task's Track allow it (see [Merging](#merging-adr-0042)).
   The Project says how (its Merge method), and when it is read: as the step begins.
 - **repeat** (version 2 only): `max`, `until` and `steps`, all required.
   Runs its `steps` as [Passes](#repeat-steps-and-passes-adr-0063).

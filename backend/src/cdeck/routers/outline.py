@@ -45,7 +45,7 @@ def _detail(step: dict[str, Any]) -> str | None:
                 changes.append("note")
             return " ".join(changes) or None
         case "merge":
-            return "merges the Task's branch if the Project lets Runs merge"
+            return "merges the Task's branch if the Project and the Task's Track let it"
         case "resolve":
             return "resolves the Conflict with the default branch, and merges nothing"
     return None

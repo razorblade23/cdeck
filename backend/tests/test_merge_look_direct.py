@@ -25,6 +25,7 @@ from cdeck.workflows.models import Attempt, Run, Step
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 
