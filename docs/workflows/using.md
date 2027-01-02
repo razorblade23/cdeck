@@ -341,7 +341,7 @@ The order is strict: a Low Run waits for as long as higher ones keep coming.
 - With no such Run ahead and nothing else to wait for, the Step starts at once.
   Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run.
   After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
-- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of Queued Runs of its own Priority or lower, but only where its next step counts under the same limit as the step it just finished (changing files, read-only, or local); a step of another kind queues by Priority and age.
+- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of Queued Runs of its own Priority or lower, however old, but only where its next step counts under the same limit as the step it just finished (changing files, read-only, or local); a step of another kind queues by Priority and age.
   A Queued Run of higher Priority that could use the place gets it: the Run going on shows Queued, waiting for a free place, and goes on by itself when its turn comes, with its Worktree and earlier output as they were.
   The step that is running is never stopped.
   A higher Run that can't start, or competes for no place with it, doesn't make it wait.

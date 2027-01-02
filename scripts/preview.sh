@@ -47,6 +47,10 @@
 #            $MERGE_MOVED (Failed, its Retry goes back to them) $MERGE_RETESTED (after such a Retry)
 #   parent_runs   adds two Parent Tasks whose Child Runs finished: $JOINED_PARENT, whose Run is At a
 #            Join with a Child Run in each of several states, and $WORKED_PARENT, with no Run of its own
+#   priorities   runs `run_states` and `parent_runs`, gives the Track small the Priority High, and
+#            sets a Priority on two Tasks: $URGENT, whose Run is Queued, and $PARENT_LOW, whose
+#            Child Task $CHILD_LOW has a Queued Run. $NORMAL has a Queued Run of Priority Normal,
+#            $ASSESSED its Track's and $UNTRIAGED none
 #   live_session   adds the Task $LIVE with a live Session in Ready, of a stand-in Agent that reports
 #            through cdeck's own hook: a prompt typed into it, as Continue fresh does, begins a turn,
 #            which ends once you call `reply TEXT`, with that reply. `/clear` begins a new
@@ -1246,6 +1250,55 @@ db.execute("insert into step (run_id, key, position, type, state, took_otherwise
            "values (?, 'join', 1, 'join', 'running', 0, 0, 0, 0, datetime('now'))", (joining,))
 db.commit()
 print(f"export JOINED_PARENT={joined} WORKED_PARENT={worked}")
+PYTHON
+
+# The Priorities a Task can have, by where each comes from, and a Queue of several of them.
+cat >> "$S/api.sh" <<SH
+priorities() {
+  run_states && parent_runs && "$PY" "$S/priorities.py" "$S/cdeck.db" "\$QUEUED" "\$JOINED_PARENT" > "$S/priorities" && . "$S/priorities"
+}
+SH
+cat > "$S/priorities.py" <<'PYTHON'
+import json, os, sqlite3, sys, urllib.request
+
+database, queued, joined = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+
+def call(method, path, body=None):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", None if body is None else json.dumps(body).encode(),
+        {"Content-Type": "application/json"}, method=method,
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+tracks = [{"name": "human", "workflow": "human", "kinds": ["human"]},
+          {"name": "gated", "workflow": "sample", "areas": ["auth"]},
+          {"name": "small", "workflow": "sample", "efforts": ["trivial", "small"], "priority": "high"},
+          {"name": "default", "workflow": "human"}]
+call("PATCH", "projects/1", {"tracks": tracks})
+title = "Task that waits as Normal"
+normal = call("POST", "projects/1/tasks", {"title": title, "column": "next"})["id"]
+run = call("POST", f"tasks/{normal}/runs", {"workflow_id": "sample", "approved": {"title": title, "body": ""}})["id"]
+
+db = sqlite3.connect(database, timeout=10)
+urgent = db.execute("select task_id from run where id = ?", (queued,)).fetchone()[0]
+call("PUT", f"tasks/{urgent}/priority", {"priority": "urgent"})
+call("PUT", f"tasks/{joined}/priority", {"priority": "low"})
+child = db.execute(
+    "select run.task_id from run join task on task.id = run.task_id where task.parent_id = ? and run.state = 'queued'",
+    (joined,),
+).fetchone()[0]
+# As `run_states` leaves its Queued Run: it waits for a free place, which the Running one holds.
+workflow = json.loads(db.execute("select workflow from run where id = ?", (run,)).fetchone()[0])
+db.execute("update run set state = 'queued', workflow = ? where id = ?",
+           (json.dumps(workflow | {"steps": [{"id": "fix", "type": "agent", "prompt": "Build it."}]}), run))
+db.execute("update step set type = 'agent', key = 'fix', state = 'waiting', waiting_for = 'cap' where run_id = ?", (run,))
+db.commit()
+
+def number(task):
+    return call("GET", f"tasks/{task}")["number"]
+
+print(f"export URGENT={number(urgent)} NORMAL={number(normal)} PARENT_LOW={number(joined)} CHILD_LOW={number(child)}")
 PYTHON
 
 mkdir -p "$SHOTS"

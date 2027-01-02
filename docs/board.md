@@ -129,7 +129,7 @@ If a file doesn't arrive the others still do, and the form stays open with the T
 
 ## Card controls
 
-A Card keeps to its title and one row of controls under it, the controls shown as icons that name themselves in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:
+A Card keeps to its title, [its own Priority](#priority) where one is set, and one row of controls under it, the controls shown as icons that name themselves in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:
 
 - the [Session state](sessions.md#session-state), then **Open terminal** and **Stop**, while a Session is live; in the [phone layout](phone.md#phone-layout) the state is a line of its own above the icons, so that they keep to one row;
 - otherwise, while the Task has an unfinished Run and isn't in Done, the [Run's line](workflows/using.md#on-the-card), in words, in the place of **Start**, **Resume**, **Start fresh** and the pickers. Only the Card leaves those out: the Task panel, the Focus view and the Terminal page offer them as before;
@@ -142,7 +142,7 @@ What a control opens, such as the pickers, the Track form or the list of Workflo
 
 ## Priority
 
-A Task has a [Priority](workflows/tracks.md#priority), which decides where its Queued Run stands in the [Queue](workflows/using.md#queued-runs). You can set one on a single Task, `urgent`, `high`, `normal` or `low`, with `PUT /api/tasks/{id}/priority` (`{"priority": "high"}`), and take it off again with `null`. It wins over the Track's and, on a Child Task, over its Parent Run's. It can be set whatever the Task's Runs are doing, and a Queued Run moves at once. It changes neither the [Assessment](workflows/tracks.md) nor the Track, and is no part of the text approved at Dispatch. An unknown level is refused, and an Agent may not set or take off a Priority (`agent_forbidden`).
+A Task has a [Priority](workflows/tracks.md#priority), which decides where its Queued Run stands in the [Queue](workflows/using.md#queued-runs). You can set one on a single Task, `urgent`, `high`, `normal` or `low`, in the Task panel or with `PUT /api/tasks/{id}/priority` (`{"priority": "high"}`), and take it off again there or with `null`. It wins over the Track's and, on a Child Task, over its Parent Run's. It can be set whatever the Task's Runs are doing, and a Queued Run moves at once. It changes neither the [Assessment](workflows/tracks.md) nor the Track, and is no part of the text approved at Dispatch. An unknown level is refused, and an Agent may not set or take off a Priority (`agent_forbidden`).
 
 A Task is read with `priority`, `own_priority` (the one set on it, or null) and `priority_source`, where the Priority comes from:
 
@@ -150,6 +150,10 @@ A Task is read with `priority`, `own_priority` (the one set on it, or null) and 
 - `parent`: the Task's unfinished Run is a [Child Run](workflows/using.md#child-runs), and this is its Parent Run's; `priority_parent_number` is the Parent Task's number;
 - `track`: it is the Priority of the Task's Track, named in `track`;
 - `default`: `normal`, as the Task is untriaged.
+
+In the [Task panel](#the-task-panel), **Priority** is a row that folds, and says the level with its source: "Urgent, set by you", "High, from Track bug", "Low, from the Parent Run of T-40" or "Normal, as the Task is untriaged". A long one wraps. Unfolded, it names the Task's Track where the source doesn't, and has one button each for `Urgent`, `High`, `Normal` and `Low`, before them the way back to no Priority of its own: **From Track bug**, **From the Parent Run** or **None of its own** (for an untriaged Task, or a Child Task with a Priority of its own and an unfinished Run, which may go back to either). The pressed one is what is set on the Task. A press saves at once, also while the Task has an unfinished Run. A refusal shows under the row as text.
+
+A Card says a level only where the Task has its own, as "High priority", under its title, and also where that is Normal. A Priority never changes the order of the Cards.
 
 ## The Task panel
 
@@ -161,7 +165,7 @@ The panel reads top to bottom, in one column up to 1199 px:
 4. **Start** or **Resume** as the one large button, or for a live Session its state, **Open terminal** and **Stop**. **Move** stands beside them and changes the Task's Column, as in the [phone layout](phone.md#move). The Agent and model pickers are on the line below. A live Session also has [**Continue fresh**](sessions.md#continue-fresh) under its controls, with its Context use after it, as **Ctx 42%** (a Codex Session has the figure alone).
 5. **The body**, shortened (see below).
 6. **Child Tasks**, with **Run children** (see [Child Tasks in the panel](#child-tasks-in-the-panel)).
-7. **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) (with **Merge**, see [Merging a Task](worktrees.md#merging-a-task)) show under the row, folded or not.
+7. [**Priority**](#priority), **Parent Task**, **Blocked by**, **Labels** and, if the Task has one, its **Worktree**, each a row that unfolds. Folded, the row says in short what is in it: the Priority and its source, the parent's number and title, how many blockers and how many Tasks it blocks, how many Labels, the branch. **Blocked by** is open at first while the Task is Blocked, and **Worktree** while it holds unfinished work. An error, a warning and the [Pull request](worktrees.md#opening-a-pull-request) (with **Merge**, see [Merging a Task](worktrees.md#merging-a-task)) show under the row, folded or not.
 8. Its **Handoff note**, then the timeline of Notes and Comments. Both are always open. A Superseded Note is folded to one line there, and Notes of two or more Categories can be [filtered](comments.md#in-the-timeline).
 9. On a Local Task of a Project with a GitHub repo, **Publish as Issue** and **Link to issue**.
 10. **Delete**, at the very end.
