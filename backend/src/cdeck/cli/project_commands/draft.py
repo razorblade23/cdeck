@@ -38,6 +38,8 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
                 "never_match": summary["never_match"],
                 "starts_on": summary["starts_on"],
                 "starts_off": summary["starts_off"],
+                "merges_on": summary["merges_on"],
+                "merges_off": summary["merges_off"],
                 "priorities_changed": summary["priorities_changed"],
             }
         )
@@ -46,9 +48,10 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         f"Submitted a Draft of the Kinds, Areas and Tracks of {project['name']}. Nothing changes "
         "until the person saves it: they will find it in Edit project."
     ]
-    for way, names in (("on", summary["starts_on"]), ("off", summary["starts_off"])):
-        if names:
-            lines += ["", f"Saving it turns {way} Start when taken on for: {', '.join(names)}."]
+    for what, key in (("Start when taken on", "starts"), ("May merge without you", "merges")):
+        for way in ("on", "off"):
+            if names := summary[f"{key}_{way}"]:
+                lines += ["", f"Saving it turns {way} {what} for: {', '.join(names)}."]
     if summary["priorities_changed"]:
         names = ", ".join(summary["priorities_changed"])
         lines += ["", f"Saving it changes the Priority of: {names}."]

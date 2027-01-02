@@ -1,5 +1,6 @@
 """A Merge step (ADR-0042): merging the Task's branch through its Pull request, by the Project's
-method, once the Project lets Runs merge without you. It holds back rather than guesses: anything
+method, once the Project and the Tracks let it merge without you (`merge_permission`). It holds
+back rather than guesses: anything
 it can't tell, or doesn't like, Fails the step and leaves the branch as it is.
 
 `Runs` carries the step out with no transaction open, since GitHub and git's network are asked
@@ -28,7 +29,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git
 from cdeck.github import FailedCheck, GitHub
-from cdeck.workflows import branch_merging
+from cdeck.workflows import branch_merging, merge_permission
 from cdeck.workflows.combining import entries
 from cdeck.workflows.merge_verdict import Claims
 from cdeck.workflows.models import Run, Step
@@ -44,6 +45,8 @@ SKIP_TEXT = {
         "The Project does not let Runs merge without you (Let Runs merge without you is off), "
         "so nothing was merged. The Task waits To review: Merge it yourself."
     ),
+    # Said after the Task and its Track (`Skipped.why`).
+    "track_off": "Nothing was merged. The Task waits To review: Merge it yourself.",
     "untested": (
         "Nothing tested the commit that holds an Agent's Resolution: no Verify command ran on it "
         "and no GitHub check passed on it, so nothing was merged. The Resolution stays on the "
@@ -90,7 +93,7 @@ class Facts:
     task_id: int
     is_child_run: bool
     repo: str | None
-    switch_on: bool
+    held: merge_permission.Refusal | None  # why the work may not merge without you, if not
     method: str
     branch: str | None
     wait_for_checks: bool  # read as the step begins, and kept for the attempt
@@ -139,6 +142,15 @@ def made_by(step: Step) -> list[str] | None:
 class Skipped:
     reason: str  # a code of SKIP_TEXT
     output: dict[str, Any] | None = None  # of a step that had pushed by then
+    why: str = ""  # of `track_off`, which Task and Track, said before the reason's words
+
+    @property
+    def text(self) -> str:
+        return f"{self.why} {SKIP_TEXT[self.reason]}".lstrip()
+
+
+def held_back(held: merge_permission.Refusal) -> Skipped:
+    return Skipped(held.code, why=held.why)
 
 
 @dataclass(frozen=True)
@@ -239,7 +251,7 @@ class Stopped:
 Outcome = Skipped | Failed | Merged | Waiting | Fix | Resolve | Stopped
 
 # Asked again just before something is written to GitHub: None if the step may go on, else the
-# outcome it comes to now (the Run was ended, or the Project's switch was turned off).
+# outcome it comes to now (the Run was ended, or the work may no longer merge without you).
 Recheck = Callable[[], Skipped | Stopped | None]
 Clock = Callable[[], datetime]
 
@@ -284,7 +296,7 @@ def facts_of(
         task_id=task.id,
         is_child_run=run.parent_run_id is not None,
         repo=project.github_repo,
-        switch_on=project.merge_without_you,
+        held=merge_permission.refusal(db, project, task),
         method=project.merge_method,
         branch=task.worktree_branch,
         worktree=task.worktree_path,
@@ -328,11 +340,12 @@ def skip_of(facts: Facts) -> Skipped | None:
         return Skipped("child_run")
     if facts.repo is None:
         return Skipped("no_repo")
-    if not facts.switch_on:
-        return Skipped("switch_off")
+    # A Child Task left out blocks the verdict, so it is said before what only a Track forbids.
+    if facts.held is not None and facts.held.code != "track_off":
+        return held_back(facts.held)
     if facts.left_out:
         return Skipped("left_out")
-    return None
+    return None if facts.held is None else held_back(facts.held)
 
 
 def carry_out(
@@ -433,9 +446,9 @@ def _merge(
     recheck: Recheck,
     checks_passed: bool = False,
 ) -> Stopped | Skipped | Failed | Merged:
-    """Merge, once the Run and the switch are asked again, on every path: the push and the wait
-    for checks took time. GitHub's refusal Fails the step. A commit that holds a Resolution and
-    that nothing tested is left to the user (ADR-0068).
+    """Merge, once the Run, the switch and the Tracks are asked again, on every path: the push and
+    the wait for checks took time. GitHub's refusal Fails the step. A commit that holds a
+    Resolution and that nothing tested is left to the user (ADR-0068).
     """
     if (stop := recheck()) is not None:
         return stop
@@ -554,9 +567,9 @@ def _look_again(
     now: Clock,
     wait: Wait,
 ) -> Outcome:
-    """A later look of a step that waits: the Run and the switch, then whether it was merged by
-    hand, then the checks. Once they allow it, everything that may have changed meanwhile is
-    assessed afresh and the step merges, or Fails on what it finds.
+    """A later look of a step that waits: the Run, the switch and the Tracks, then whether it was
+    merged by hand, then the checks. Once they allow it, everything that may have changed
+    meanwhile is assessed afresh and the step merges, or Fails on what it finds.
     """
     if (stop := recheck()) is not None:
         return stop

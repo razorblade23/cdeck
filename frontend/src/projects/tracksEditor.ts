@@ -23,6 +23,7 @@ export type RuleDraft = {
   areas: string[]
   workflow: string
   startWhenTakenOn: boolean
+  mergeWithoutYou: boolean
   /** The fixed first rule has none: its Normal here is never shown or sent. */
   priority: Priority
 }
@@ -45,6 +46,7 @@ export const draftsFromTracks = (tracks: TrackBody[]): RuleDraft[] =>
     areas: rule.areas ?? [],
     workflow: rule.workflow,
     startWhenTakenOn: rule.start_when_taken_on,
+    mergeWithoutYou: rule.merge_without_you,
     priority: rule.priority ?? DEFAULT_PRIORITY,
   }))
 
@@ -58,10 +60,29 @@ export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
     kinds: orNull(rule.kinds),
     efforts: orNull(rule.efforts),
     areas: orNull(rule.areas),
-    // A `human` Workflow runs nothing. The form keeps the tick in case you pick another again.
+    // A `human` Workflow runs nothing. The form keeps the ticks in case you pick another again.
     start_when_taken_on: rule.workflow !== 'human' && rule.startWhenTakenOn,
+    merge_without_you: rule.workflow !== 'human' && rule.mergeWithoutYou,
     priority: place === 0 ? null : rule.priority,
   }))
+
+/**
+ * What Edit project says above the rules about May merge without you: that it counts only while
+ * the Project's switch is on, or that no Run will merge while no Track is ticked.
+ */
+export function mergeNote(
+  drafts: RuleDraft[],
+  switchOn: boolean,
+): { warning: boolean; text: string } | null {
+  if (!switchOn) {
+    const text =
+      'May merge without you counts only while Let Runs merge without you is on, under Merging.'
+    return { warning: false, text }
+  }
+  if (tracksBody(drafts).some((rule) => rule.merge_without_you)) return null
+  const text = 'No Run will merge without you: no Track says May merge without you.'
+  return { warning: true, text }
+}
 
 /** A saved rule in the same shape {@link tracksBody} gives, so the two can be compared. */
 const normalised = (rule: TrackBody, place: number): TrackBody => ({
@@ -71,6 +92,7 @@ const normalised = (rule: TrackBody, place: number): TrackBody => ({
   efforts: rule.efforts ?? null,
   areas: rule.areas ?? null,
   start_when_taken_on: rule.start_when_taken_on,
+  merge_without_you: rule.merge_without_you,
   priority: place === 0 ? null : (rule.priority ?? DEFAULT_PRIORITY),
 })
 
@@ -107,6 +129,7 @@ export function addRule(drafts: RuleDraft[]): RuleDraft[] {
     areas: [],
     workflow: '',
     startWhenTakenOn: false,
+    mergeWithoutYou: false,
     priority: DEFAULT_PRIORITY,
   }
   return [...drafts.slice(0, -1), added, ...drafts.slice(-1)]
@@ -120,7 +143,7 @@ export function removeRule(drafts: RuleDraft[], key: number): RuleDraft[] {
 
 /**
  * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow, its
- * Priority and whether it starts when taken on.
+ * Priority, whether it starts when taken on and whether it may merge without you.
  */
 export function editRule(
   drafts: RuleDraft[],
@@ -135,6 +158,7 @@ export function editRule(
       ? {
           workflow: change.workflow,
           startWhenTakenOn: change.startWhenTakenOn,
+          mergeWithoutYou: change.mergeWithoutYou,
           priority: change.priority,
         }
       : change

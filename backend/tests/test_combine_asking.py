@@ -13,7 +13,7 @@ from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import get_run, retry_run
+from run_helpers import dispatched, get_run, retry_run
 from test_combine_resolutions import (  # noqa: F401  (`parent` is a fixture)
     CANNOT,
     GATE,
@@ -23,7 +23,7 @@ from test_combine_resolutions import (  # noqa: F401  (`parent` is a fixture)
     resolving,
     until,
 )
-from test_combine_steps import go, step_of
+from test_combine_steps import ended, go, step_of
 from test_delegate_steps import children_commit  # noqa: F401  (an autouse fixture)
 from test_gate_steps import answer as answer_gate
 from test_join_steps import settle
@@ -31,9 +31,21 @@ from test_run_notifications import sent
 from test_run_restarts import restarted
 from test_start import start, started
 from test_steering import steer_request
+from test_sync import REPO
 from test_web_push import register
+from track_helpers import assess, lanes
+from workflow_helpers import write_workflow
+from worktree_helpers import updated
 
 from cdeck.git import GitError
+
+MERGING = """\
+version: 1
+projects: [{project}]
+steps:
+  - {{id: craft, type: agent, prompt: Craft it.}}
+  - {{id: merge, type: merge}}
+"""
 
 
 class Stopped(Exception):
@@ -712,3 +724,66 @@ def test_another_cdeck_finds_the_run_asking_and_nothing_half_merged(
         answered(parent, "Keep it.", again)
         at_gate = settle(again, parent.id, "at_gate")
         assert at_gate["gate"]["step_key"] == GATE
+
+
+@pytest.mark.parametrize("retried", [False, True], ids=["cancelled", "retried"])
+def test_a_branch_left_with_a_childs_work_still_waits_for_that_childs_track(
+    client: TestClient, parent: Parent, github: FakeGitHub, workflows: Path, retried: bool
+) -> None:
+    github.add_repo(REPO)
+    asking(parent, resolved_before=True)
+    parent.git.commit(parent.path)
+    if retried:  # and the Retry fails before it has merged anything
+        carried_on(parent)
+        (parent.path / "stray.txt").write_text("not committed")
+        assert retry_run(client, parent.id).status_code == 200
+        settle(client, parent.id, "failed")
+    else:
+        cancel(parent)
+    assert parent.head != parent.start  # it holds your commit, and the first child's work
+    asked_for_its_track(client, parent, workflows)
+
+
+def test_a_branch_kept_by_a_task_done_at_the_gate_still_waits_for_each_childs_track(
+    client: TestClient, parent: Parent, github: FakeGitHub, workflows: Path
+) -> None:
+    github.add_repo(REPO)
+    parent.begin(resolving("a.txt"))
+    parent.conflict(1, "a.txt")
+    parent.settled("at_gate")
+    merged = parent.head
+    for task_id in (*(c["task_id"] for c in parent.children), parent.task_id):
+        moved(client, task_id, "done")
+    assert parent.run["cancelled_by"] == "task_done"
+    assert parent.git.branches_of(parent.tmp_path)[parent.branch] == merged != parent.start
+    moved(client, parent.task_id, "later")
+
+    asked_for_its_track(client, parent, workflows)
+
+    before = len(github.writes)
+    later = ended(client, dispatched(client, parent.task_id, "later")["id"])
+    merge = step_of(later, "merge")
+    assert merge["state"] == "skipped", merge
+    assert "is on the hold Track" in merge["skip_reason"]
+    assert github.writes[before:] == []
+
+
+def asked_for_its_track(client: TestClient, parent: Parent, workflows: Path) -> None:
+    """A later Run may merge the branch until the first child's Track no longer allows it."""
+    project_id = parent.run["project_id"]
+    updated(client, project_id, github_repo=REPO, merge_without_you=True)
+    lanes(client, project_id)
+    [named] = [p["name"] for p in client.get("/api/projects").json() if p["id"] == project_id]
+    write_workflow(workflows, "later", MERGING.format(project=named))
+    task_id = parent.run["task_id"]
+    assert assess(client, task_id).status_code == 200
+    found = client.get(f"/api/projects/{project_id}/tasks").json()
+    children = sorted((t for t in found if t["parent_id"] == task_id), key=lambda t: t["id"])
+    for child in children:
+        assert assess(client, child["id"]).status_code == 200
+    sheet = f"/api/tasks/{task_id}/workflows/later/sheet"
+    assert client.get(sheet).json().get("merges_without_you") is True, client.get(sheet).text
+
+    assert assess(client, children[0]["id"], effort="large").status_code == 200
+
+    assert client.get(sheet).json()["merges_without_you"] is False

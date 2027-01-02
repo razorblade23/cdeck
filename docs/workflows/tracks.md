@@ -155,11 +155,11 @@ it may be gone from the list, and neither does a missing built-in Kind.
 
 In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
 The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
-Remove, the first has no fields, and the catch-all has only its Workflow, [Priority](#priority)
-and Start when taken on. Each of your own rules has a name, ticks for Kinds, Efforts and Areas
+Remove, the first has no fields, and the catch-all has only its Workflow, [Priority](#priority),
+Start when taken on and May merge without you. Each of your own rules has a name, ticks for Kinds, Efforts and Areas
 (nothing ticked matches anything), a Workflow pick (none, `human` or a Workflow that names the
-Project), a Priority pick, [Start when taken on](#start-when-taken-on), and Move up, Move down
-and Remove;
+Project), a Priority pick, [Start when taken on](#start-when-taken-on), [May merge without you](#may-merge-without-you),
+and Move up, Move down and Remove;
 **Add a Track** adds one just above the catch-all. The Kinds and Areas offered are those in the form
 as it is now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
@@ -194,6 +194,43 @@ The switch matters only for the Approval a Take on gave ([below](#what-approves-
 In Edit project the switch is on every Track whose Workflow is not `human` (none picked included),
 and is saved with the list. Picking `human` takes it away; it is saved off. A
 [Draft](#drafts-of-the-lists) may propose it.
+
+### May merge without you
+
+Each Track has a checkbox, **May merge without you**
+([ADR-0088](../adr/0088-a-run-merges-without-you-only-where-its-tasks-track-allows-it-too.md)):
+whether a Run on a Task of this Track may merge it by itself, where the Project's
+[**Let Runs merge without you**](spec.md#merging-adr-0042) is on too. The switch overrides every
+Track: while it is off, nothing merges. It is off by default, also for the Tracks that were there
+before it, so a Project with the switch on merges nothing until you tick Tracks. It is saved with the
+list, as `merge_without_you` of each entry of `tracks`; an entry that leaves it out has it off. The
+`human` Track and a Track whose Workflow is `human` never have it, whatever is sent. Only you can
+save it; a [Draft](#drafts-of-the-lists) may propose it. It is no condition.
+
+A Task's work may merge without you only when all of this holds, as the rules are at that moment:
+
+- the Project has a GitHub repo and the switch is on;
+- the Task is on a ticked Track. An untriaged Task is on none;
+- every Task whose work its branch took in, at any depth, is on a ticked Track too: what a Combine
+  step of any of its Runs combined, and what a Child Run of it was stacked on.
+
+An untriaged Child Task that a Run of its Parent Task made (a `task` Step) counts as the Parent
+Task. Once it has an Assessment, its own Track counts. The Track that counts is the Task's, whichever
+Workflow the Run is of. Where the branch holds the work of a Task that was deleted, its Track can't
+be told, so the answer is no.
+
+Where a Merge step may not merge for this, it is Skipped with the reason, which names the Task and
+its Track, nothing is written to GitHub and you Merge the Task yourself. The step asks again just
+before each write to GitHub, so a box you clear while a Run works, waits for checks, fixes them or
+resolves a Conflict is obeyed. The Run is still judged [ready to merge](spec.md#ready-to-merge-adr-0073)
+or not. [Run children](run-children.md#merging-when-all-children-are-done) can't be told to Merge
+while a Task doesn't allow it. The Dispatch sheet and the Take on sheet say that a Run may merge
+without you only where it may; for an untriaged Task whose Run is of the Triage Workflow, which
+assesses it first, where any Track allows it.
+
+In Edit project the box is on every Track, disabled where the Workflow is `human`. It can be ticked
+while the switch is off, with a line saying that it counts only when the switch is on; with the
+switch on and nothing ticked, a warning says that no Run will merge.
 
 ### Picks and their warning
 
@@ -230,8 +267,9 @@ is refused:
 - with `draft_reason_empty` for an empty reason, and `project_archived` for an archived Project.
 
 A Draft's `tracks` replace the whole list, so a Track it lists without `start_when_taken_on` has it
-off, also where the Project has it on. In the same way a Track it lists without a
-[`priority`](#priority) is Normal. A Draft that leaves `tracks` out keeps each switch and Priority.
+off, also where the Project has it on, and the same goes for `merge_without_you`. In the same way a
+Track it lists without a [`priority`](#priority) is Normal. A Draft that leaves `tracks` out keeps each
+switch, box and Priority.
 
 Two things a save refuses don't refuse a Draft: a picked Workflow that is missing, invalid or
 doesn't name the Project, and a dropped Kind or Area that is in use. They show in its summary as

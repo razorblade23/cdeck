@@ -1190,7 +1190,7 @@ class Runs:
             assert last is not None
             verify_rounds.ask_again(last, retried=True)
         else:
-            step.output = None
+            step.output = branch_merging.kept_on_rerun(step)
         step.fallback_note = None  # a Retry starts on the Step's own Backend
         step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
         step.checks_seen = False
@@ -1322,7 +1322,7 @@ class Runs:
         attempt.answer = text
         # As at a Retry: what the Step last gave is not its result while it runs again.
         step.state, step.finished_at = "running", None
-        step.output = step.ref_changes = None
+        step.output, step.ref_changes = branch_merging.kept_on_rerun(step), None
         step.accepted = False
         run.state = "running"
         steps = list(

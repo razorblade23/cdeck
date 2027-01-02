@@ -137,7 +137,7 @@ Each Child Task gets a Run of its own, a **Child Run**. One that builds on anoth
 
 A Child Run that fails or asks appears on the Desk, and the rest that don't build on it go on. At the end you have one branch to read.
 
-**Merge when all children are done** also merges that branch, unread. It needs a GitHub repo and **Let Runs merge without you** in the Project's settings.
+**Merge when all children are done** also merges that branch, unread. It needs a GitHub repo, **Let Runs merge without you** in the Project's settings, and [**May merge without you**](/cdeck/workflows/tracks/#may-merge-without-you) on the Track of the Parent Task and of each Child Task. A Child Task that a Run made and that isn't assessed counts as its Parent; one you made needs an Assessment.
 
 ## A Workflow that splits the Task
 

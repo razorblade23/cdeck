@@ -14,6 +14,8 @@ Amended by [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-an
 
 Amended by [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md): the Merge step says whether a Run is ready to merge, also where it merges nothing, and the dialog says when it is not.
 
+Amended by [ADR-0088](0088-a-run-merges-without-you-only-where-its-tasks-track-allows-it-too.md): the Task's Track must allow it too.
+
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
 
 **You can Merge from cdeck.** The dialog that opened a draft now offers **Merge** too, for any Task with a Worktree branch, whether a Run or a Session worked on it. It opens the Pull request if there is none, marks a draft as ready, and merges it. cdeck then finishes the Task at once, as Sync does for a merge it finds, so a waiting Run needs no Sync. The state of the checks is shown but not waited for: you have the last word, and GitHub may still refuse.

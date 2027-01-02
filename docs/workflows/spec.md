@@ -161,7 +161,7 @@ In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`wh
   It may say with `resolve` that an Agent may [resolve the Conflicts](#letting-an-agent-resolve-conflicts-adr-0038) it meets.
   Later Steps read `{{ <combine>.combined }}`, `{{ <combine>.branch }}`, `{{ <combine>.tip }}` and `{{ <combine>.resolved }}`.
 - **merge:** no field beyond `id`.
-  cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
+  cdeck, with no Agent, merges the Task's branch through its Pull request if the Project and the Task's Track allow it (see [Merging](#merging-adr-0042)).
   The Project says how (its Merge method), and when it is read: as the step begins.
 - **repeat** (version 2 only): `max`, `until` and `steps`, all required.
   Runs its `steps` as [Passes](#repeat-steps-and-passes-adr-0063).
@@ -699,10 +699,10 @@ What happens in a Run:
 ### Merging (ADR-0042)
 
 A Merge step lets a Run merge its Task's branch by itself, at the place where the Workflow's checks passed.
-Two things say so: the Workflow, with the step, and the Project, with the switch **Let Runs merge without you** (off by default, and set only by you: an Agent is refused with `agent_forbidden`).
+Three things say so: the Workflow, with the step; the Project, with the switch **Let Runs merge without you**; and the Task's [Track](tracks.md#may-merge-without-you), with **May merge without you** (both off by default, and set only by you: an Agent is refused with `agent_forbidden`).
 A Workflow file that is copied or shared can therefore hold a Merge step without merging anything.
 The Approval that let the Run begin covers the merge; a Gate before the step asks you first.
-The Dispatch sheet says, in a line, when the Run may merge without you (`merges_without_you` of its API answer): the Workflow has a Merge step, and the Project has a GitHub repo and the switch on.
+The Dispatch sheet says, in a line, when the Run may merge without you (`merges_without_you` of its API answer): the Workflow has a Merge step, the Project has a GitHub repo and the switch on, and the [Tracks allow it](tracks.md#may-merge-without-you).
 
 ```yaml
 - id: merge
@@ -715,9 +715,9 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   A file where it isn't is invalid, with the reason, and the error is put at the offending step (the Merge step's `type`, or the later step's).
 - **`reviewed` and `tested`** are optional and name the steps whose word says that the work is good ([Ready to merge](#ready-to-merge-adr-0073)).
 - **Skipped.**
-  The step is Skipped, the Run goes on, and the Task waits To review with its Merge button, when: the Project's switch is off, the Project has no GitHub repo, the Run is a Child Run (its work reaches the default branch through its Parent Run), or a Combine step before it in the same Run left a Child Task out (its `left_out` is not empty).
+  The step is Skipped, the Run goes on, and the Task waits To review with its Merge button, when: the Project's switch is off, the [Tracks don't allow it](tracks.md#may-merge-without-you), the Project has no GitHub repo, the Run is a Child Run (its work reaches the default branch through its Parent Run), or a Combine step before it in the same Run left a Child Task out (its `left_out` is not empty).
   The Run page shows a Skipped Merge step with its reason (`skip_reason`).
-  The Run and the switch are read as the step begins and asked again right before cdeck merges, however the step waits (the push and the checks take time): a Cancel, or the switch turned off, while a Run is under way stops the merge, and nothing is merged after that.
+  The Run, the switch and the Tracks are read as the step begins and asked again right before cdeck merges, however the step waits (the push and the checks take time): a Cancel, the switch turned off, or a Track that no longer allows it, while a Run is under way stops the merge, and nothing is merged after that.
   If the Pull request was opened or marked ready by then, it stays so.
   Where it is Skipped, cdeck still makes its checks and [judges the Run](#ready-to-merge-adr-0073).
 - **It holds back rather than guesses.**
@@ -745,7 +745,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   The wait is stored with its start (the moment the commit was prepared), so it survives a restart of cdeck with the same start.
   The Run observer looks again on its usual round, but GitHub is asked at most once in 15 seconds for each waiting step, and nothing is asked while it waits between those looks, so other Runs are not slowed.
   A waiting step takes no place under any step limit.
-  At a look, in this order: the Run is still unfinished and the Project's switch still on (else Stopped, or Skipped with nothing merged); the Task's branch is not already merged (you may merge by hand meanwhile: the step then succeeds without merging); the checks are read.
+  At a look, in this order: the Run is still unfinished and the Project's switch and the Tracks still allow it (else Stopped, or Skipped with nothing merged); the Task's branch is not already merged (you may merge by hand meanwhile: the step then succeeds without merging); the checks are read.
   A failed check Fails the step (`merge_check_failed`).
   Its message names each failing check, the step that failed where GitHub Actions reports one, and the URL of the check's page, one line per check.
   Checks that passed count at a look made 60 seconds or more after the wait began, as a quick check passes before a slower one has appeared, and while a suite with a check in it is unfinished they are still running, as a job that waits for another is listed only once that one ended.
@@ -757,7 +757,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   GitHub that can't be asked is asked again at the next look, until the 60 minutes are over: the step then Fails with `merge_checks_unread`, which says so.
   Cancel stops the wait and merges nothing (a merge GitHub made in the very moment of a Cancel is recorded, as above).
   The Wait for checks setting is read when the step begins and kept for that attempt (a Retry reads it again); with it off, the step does not read the checks at all, and GitHub's refusal of a merge (a required check, say) Fails it with GitHub's reason, `merge_refused`.
-  Turning **Let Runs merge without you** off while it waits Skips the step.
+  Turning **Let Runs merge without you** off while it waits Skips the step, and so does a change to the rules or an Assessment after which the [Tracks no longer allow it](tracks.md#may-merge-without-you).
   A Sync leaves a Task alone while its Run's Merge step is waiting.
   A Retry begins a fresh wait.
 - **`resolve:` (ADR-0068)** is an optional block that opts the step in to resolving its Conflict with the default branch.
@@ -902,7 +902,7 @@ A default branch that moved without a Conflict begins none.
   Files you edit while a Verify round waits for a place fail it with `merge_worktree_dirty`, and a Cancel leaves them and the branch as they are.
   While an Attempt runs, what is in the Worktree counts as its own, as for a Combine step.
 - **Cancel** puts the branch back, at once or once the Agent or the commands have stopped. A restart of cdeck carries the round on.
-- **The switch** turned off, noticed while a round waits, Skips the step with nothing merged: a finished Resolution stays on the branch, and an unfinished one is put back.
+- **The switch** turned off, or a Track that no longer allows it, noticed while a round waits, Skips the step with nothing merged: a finished Resolution stays on the branch, and an unfinished one is put back.
 - **Retry** begins the step afresh, with every round. What the branch still holds stays, and is merged only if tested.
   Limits raised on the Retry are those of every resolving Attempt from then on, its Verify rounds included (as for a press). With `fix_checks:` too they are not those of the Attempts that fix checks, and where the last Attempt was one of those a Retry offers no limits and refuses any sent (`limit_not_taken`).
 - **Accept** is offered for a round that failed only because other branches or tags changed (`refs_changed`): it puts what the Agent resolved back onto the branch, then runs the Verify commands again.

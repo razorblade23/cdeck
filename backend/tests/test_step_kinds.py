@@ -335,6 +335,7 @@ def test_the_merge_kind_begins_a_step_that_is_carried_out_at_the_look(
         assert ctx.settled == [("merge", CarryOutAtLook())]
 
 
+@pytest.mark.usefixtures("tracks_may_merge")
 def test_the_merge_kind_look_merges_and_settles_the_step_as_done(
     merge_scene: Scene, ctx: StepContext, client: TestClient
 ) -> None:
@@ -353,6 +354,7 @@ def test_the_merge_kind_look_merges_and_settles_the_step_as_done(
         assert "merge_commit" in step.output
 
 
+@pytest.mark.usefixtures("tracks_may_merge")
 def test_the_merge_kind_look_settles_a_missing_github_as_failed(
     merge_scene: Scene, ctx: StepContext, client: TestClient
 ) -> None:

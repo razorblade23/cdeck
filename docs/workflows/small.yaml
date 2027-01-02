@@ -7,8 +7,8 @@
 # (ADR-0061). The Agent commits what it changed to the Task's branch, never pushing, so you can open
 # a Pull request. It is unusable where Parallel Sessions are off, because /implement changes files.
 # A Merge step follows a passed full test suite and merges the Task's Pull request, but only where
-# the Project's "Let Runs merge without you" is on: otherwise it is Skipped and the Task waits to be
-# reviewed.
+# the Project's "Let Runs merge without you" is on and the Task's Track may merge: otherwise it is
+# Skipped and the Task waits to be reviewed.
 #
 # The review and its fix are a Repeat of at most three Passes (ADR-0070). One plain review lists
 # findings, each judged by one bar, and a Page check uses the pages that changed. Only blocking
@@ -684,8 +684,8 @@ steps:
         description: { type: string, description: "The Pull request's description, as Markdown" }
     pull_request: { body: description }
   # Merges the Task's Pull request only if the review and the Page check were clean (or you
-  # overruled what blocked), the suite passed on the very commit to be merged, and the Project lets
-  # Runs merge without you: otherwise it is Skipped or fails.
+  # overruled what blocked), the suite passed on the very commit to be merged, and both the
+  # Project and the Task's Track let it merge without you: otherwise it is Skipped or fails.
   # With `resolve`, an Agent resolves a Conflict with the default branch. What it resolved is merged
   # without you only if tested: a Project with no checks on GitHub needs `verify` commands here.
   - id: merge
@@ -697,4 +697,4 @@ steps:
       grants: [python, node, tests]
   - id: report-merged
     type: notify
-    message: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite passed. Merged, or waiting for your review if the Project doesn't let Runs merge."
+    message: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite passed. Merged, or waiting for your review if the Project or the Task's Track doesn't let it merge."

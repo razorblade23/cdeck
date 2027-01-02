@@ -23,6 +23,8 @@ from worktree_helpers import switched_on, updated
 from cdeck.board import tasks
 from cdeck.board.models import Task
 
+pytestmark = pytest.mark.usefixtures("tracks_may_merge")
+
 AGENT = {"X-Cdeck-Author": "agent"}
 GATE = """\
 version: 1

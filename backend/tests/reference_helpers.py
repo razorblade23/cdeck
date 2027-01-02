@@ -17,7 +17,7 @@ from run_helpers import approved_text, dispatched, finished, get_run
 from test_findings import finding
 from test_tasks import board
 from test_triage_pipeline import REPO, a_project
-from track_helpers import pick
+from track_helpers import assess, pick, tick_all
 from worktree_helpers import updated
 
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
@@ -163,6 +163,8 @@ def a_run_of(
     project, task = installed(client, github, tmp_path, workflows, name)
     if allowed:
         updated(client, project["id"], merge_without_you=True)
+        tick_all(client, project["id"])
+        assert assess(client, task["id"], effort=name).status_code == 200
     script(claude, *results)
     run = dispatched(client, task["id"], name, approved_text("It crashes", "Help."))
     if name == "small":

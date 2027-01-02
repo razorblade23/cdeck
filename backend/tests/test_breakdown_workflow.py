@@ -72,6 +72,8 @@ from worktree_helpers import updated
 from cdeck.workflows import starting_points
 from cdeck.workflows.models import Step
 
+pytestmark = pytest.mark.usefixtures("tracks_may_merge")
+
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
 SHIPPED = WORKFLOWS / "breakdown.yaml"
 FOLDERS = pytest.mark.parametrize(
@@ -918,8 +920,9 @@ def test_a_clean_review_skips_the_merge_step_with_the_switch_off_and_still_notif
 
     assert (took(done)["merge"], took(done)["tell-merged"]) == ("skipped", "succeeded")
     assert github.writes == []
-    assert "waiting for your review if the Project doesn't let Runs merge" in the_message(
-        push_sender
+    assert (
+        "waiting for your review if the Project or the Task's Track doesn't let it merge"
+        in the_message(push_sender)
     )
 
 

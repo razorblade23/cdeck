@@ -8,10 +8,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from helpers import moved
+from sqlmodel import Session
 from test_projects import make_project
 from test_tasks import make_task
+from test_track_run import delete_file, version_of
 from track_helpers import add_kinds, assess, project_of, rule
 from workflow_helpers import minimal
+
+from cdeck.board.models import Project
 
 AGENT = {"X-Cdeck-Author": "agent"}
 HUMAN_RULE = rule("human", "human", kinds=["human"])
@@ -304,6 +308,88 @@ def test_the_settings_tracks_endpoints_and_the_tracks_left_out_warning_are_gone(
     assert client.get("/api/tracks").status_code == 404
     assert client.post("/api/tracks", json={}).status_code in (404, 405)
     assert client.get(f"/api/projects/{project['id']}/tracks-left-out").status_code == 404
+
+
+# --- May merge without you (ADR-0088) ---------------------------------------------------------
+
+
+def ticked(track: dict) -> dict:
+    return track | {"merge_without_you": True}
+
+
+def may_merge(project: dict) -> list[str]:
+    return [track["name"] for track in project["tracks"] if track["merge_without_you"]]
+
+
+def test_rules_saved_without_the_key_may_not_merge_and_leave_the_lists_version(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    gated = rule("gated", "careful", areas=["auth"])
+    old = [
+        {k: v for k, v in track.items() if k != "merge_without_you"}
+        for track in (HUMAN_RULE, gated, CATCH_ALL)
+    ]
+
+    before = save(client, project["id"], old).json()
+    off = save(client, project["id"], [HUMAN_RULE, gated, CATCH_ALL]).json()
+    on = save(client, project["id"], [HUMAN_RULE, ticked(gated), CATCH_ALL]).json()
+
+    assert may_merge(before) == []
+    assert off["lists_version"] == before["lists_version"] != on["lists_version"]
+    with Session(client.app.state.engine) as db:
+        assert "merge_without_you" not in db.get(Project, project["id"]).tracks[0]
+
+
+def test_a_human_track_can_never_be_ticked_and_becoming_one_unticks_it(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    gated = ticked(rule("gated", "careful", areas=["auth"]))
+
+    saved = save(client, project["id"], [ticked(HUMAN_RULE), gated, ticked(CATCH_ALL)])
+
+    assert saved.status_code == 200, saved.text
+    assert may_merge(saved.json()) == ["gated"]
+    turned = save(client, project["id"], [HUMAN_RULE, gated | {"workflow": "human"}, CATCH_ALL])
+    assert may_merge(turned.json()) == []
+    back = save(client, project["id"], [HUMAN_RULE, gated | {"workflow": "careful"}, CATCH_ALL])
+    assert may_merge(back.json()) == ["gated"]  # ticked anew by this list
+
+
+def test_other_saves_and_a_renamed_or_deleted_workflow_keep_the_ticks(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    gated = ticked(rule("gated", "careful", areas=["auth"]))
+    pages = ticked(rule("pages", "quick", areas=["ui"]))
+    catch_all = ticked(CATCH_ALL | {"workflow": ""})
+    assert save(client, project["id"], [HUMAN_RULE, gated, pages, catch_all]).status_code == 200
+
+    def now() -> list[str]:
+        return may_merge(project_of(client, project["id"]))
+
+    assert client.patch(f"/api/projects/{project['id']}", json={"name": "beta"}).is_success
+    assert now() == ["gated", "pages", "default"]
+    assert save(client, project["id"], [HUMAN_RULE, pages, gated, catch_all]).is_success
+    assert now() == ["pages", "gated", "default"]
+    assert client.patch(f"/api/projects/{project['id']}", json={"name": "mine"}).is_success
+    body = {"new_id": "renamed", "version": version_of(client, "careful")}
+    assert client.post("/api/workflow-files/careful/rename", json=body).status_code == 200
+    assert delete_file(client, "quick").status_code == 204
+    assert now() == ["pages", "gated", "default"]
+
+
+def test_an_agent_may_not_tick_a_track(client: TestClient, tmp_path: Path, workflows: Path) -> None:
+    project = a_project(client, tmp_path, workflows)
+    tracks = [HUMAN_RULE, ticked(rule("gated", "careful", areas=["auth"])), CATCH_ALL]
+
+    response = client.patch(
+        f"/api/projects/{project['id']}", json={"tracks": tracks}, headers=AGENT
+    )
+
+    assert (response.status_code, response.json()["reason"]) == (403, "agent_forbidden")
+    assert may_merge(project_of(client, project["id"])) == []
 
 
 def test_a_track_is_saved_and_read_with_its_priority_and_one_left_out_is_normal(

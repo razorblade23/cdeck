@@ -15,7 +15,7 @@ from cdeck.board.projects import get_project
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedText
-from cdeck.workflows import files, keeping_model, queue_wait, task_text
+from cdeck.workflows import files, keeping_model, merge_permission, queue_wait, task_text
 from cdeck.workflows.models import Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.run_lookup import latest_of_each_task
@@ -39,8 +39,8 @@ class SheetRead(BaseModel):
     # The Tasks a Run Dispatched now would wait for, its blockers that hold it; none if free.
     held_by: list[HeldBy]
     # Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042): it has a
-    # Merge step, and the Project has a GitHub repo and lets Runs merge without you. What an
-    # Approval then covers.
+    # Merge step, the Project has a GitHub repo and lets Runs merge without you, and the Tracks
+    # allow it (ADR-0088). What an Approval then covers.
     merges_without_you: bool
 
 
@@ -66,13 +66,17 @@ class RunSummary(BaseModel):
     issue_edit_note: str | None
 
 
-def merges_without_you(project: Project, document: dict[str, Any]) -> bool:
-    """Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042)."""
-    return (
-        project.merge_without_you
-        and project.github_repo is not None
-        and any(step["type"] == "merge" for step in files.walk(document["steps"]))
-    )
+def merges_without_you(
+    db: Session, project: Project, task: Task, workflow_id: str, document: dict[str, Any]
+) -> bool:
+    """Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042). Triage,
+    which assesses an untriaged Task first, may where any Track allows it. Another Workflow that
+    declares `assess` may only Escalate, so the Task is judged as it is.
+    """
+    if not any(step["type"] == "merge" for step in files.walk(document["steps"])):
+        return False
+    triage = workflow_id == project.triage_workflow and files.declares_assessment(document)
+    return merge_permission.refusal(db, project, task, will_assess=triage) is None
 
 
 @router.get("/tasks/{task_id}/workflows/{workflow_id}/sheet", response_model=SheetRead)
@@ -102,7 +106,9 @@ def read_sheet(
         keeps_model=keeping_model.keeping(files.walk(workflow.document["steps"])),
         approved=approved,
         held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
-        merges_without_you=merges_without_you(project, workflow.document),
+        merges_without_you=merges_without_you(
+            session, project, task, workflow_id, workflow.document
+        ),
     )
 
 

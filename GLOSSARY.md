@@ -78,7 +78,7 @@ The proposal on GitHub to bring a Task's Worktree branch into the default branch
 _Avoid_: PR (in prose about the model), merge request
 
 **Merge**:
-To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you. Where its Workflow allows, a Merge step may run an Agent on a failed check or a Conflict and try the merge again.
+To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you, and the Task's Track, and that of every Task whose work its branch holds, says it may. Where its Workflow allows, a Merge step may run an Agent on a failed check or a Conflict and try the merge again.
 _Avoid_: Land, ship, auto-merge, combine (which gathers Child Runs' work onto one branch)
 
 **Local merge**:
@@ -267,7 +267,7 @@ A sequence of Steps, with branches, that you write in a file for cdeck to carry 
 _Avoid_: Pipeline, automation, definition
 
 **Track**:
-A Project's rule that, from a Task's Assessment, picks the Workflow the Task runs. Each Project lists its own; `human`, built into every Project, gets no Workflow. cdeck works out a Task's Track; Triage never chooses it.
+A Project's rule that, from a Task's Assessment, picks the Workflow the Task runs. Each Project lists its own. A Track also says whether a Run on its Tasks may merge without you. `human`, built into every Project, gets no Workflow and may never merge. cdeck works out a Task's Track; Triage never chooses it.
 _Avoid_: Size, tier, lane, priority, route
 
 **Assessment**:

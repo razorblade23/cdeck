@@ -10,7 +10,7 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck.board.models import Project, Task, as_utc
-from cdeck.workflows import branch_merging, merge_verdict, round_hooks
+from cdeck.workflows import branch_merging, merge_permission, merge_verdict, round_hooks
 from cdeck.workflows.merge_step import deciding, fixing
 from cdeck.workflows.merge_step.finishing import finish_owed
 from cdeck.workflows.models import Attempt, Run, Step
@@ -43,10 +43,8 @@ def stands(
         project = fresh.get(Project, task.project_id) if task else None
         if project is None:
             return deciding.Stopped()
-        if project.github_repo is None:
-            return deciding.Skipped("no_repo")
-        if not project.merge_without_you:
-            return deciding.Skipped("switch_off")
+        if (held := merge_permission.refusal(fresh, project, task)) is not None:
+            return deciding.held_back(held)
     return None
 
 
@@ -72,13 +70,14 @@ def _kept_wait(step: Step) -> deciding.Wait | None:
 
 
 def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
-    """Merge the Task's branch through its Pull request, if the Project lets Runs merge without
-    you and nothing doubtful was found, and carry the Run on; or Skip the step, or fail it,
-    leaving the branch as it is. Whether anything changed.
+    """Merge the Task's branch through its Pull request, if the Project and the Tracks let it
+    merge without you and nothing doubtful was found, and carry the Run on; or Skip the step, or
+    fail it, leaving the branch as it is. Whether anything changed.
 
     GitHub and git's network are asked with no transaction open and the write lock free. The
-    Run is read again just before anything is written to GitHub, and so is the Project's
-    switch: a Cancel or a switch turned off since then is obeyed. A Cancel that comes between
+    Run is read again just before anything is written to GitHub, and so are the Project's
+    switch and rules: a Cancel, a switch turned off or a Track that no longer allows it since
+    then is obeyed. A Cancel that comes between
     that and GitHub's merge can't be: the merge is then recorded on the Step, the Run stays
     Cancelled, and the Task is finished all the same, as its code is on the default branch.
     The step only records the merge: the Task is finished once the Run has ended
@@ -169,7 +168,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             if outcome.output is not None:
                 step.output = outcome.output
             branch_merging.leave_rounds(ctx, step)
-            ctx.settle(db, run, step, Skipped(deciding.SKIP_TEXT[outcome.reason]))
+            ctx.settle(db, run, step, Skipped(outcome.text))
         else:
             ctx.settle(db, run, step, Failed(outcome.code, outcome.message))
     ctx.commit(db)

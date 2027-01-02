@@ -31,6 +31,7 @@ from test_run_restarts import restarted
 from test_sync import REPO
 from test_tasks import make_task
 from test_web_push import register
+from track_helpers import lanes, no_longer
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
@@ -40,7 +41,11 @@ from cdeck.github import Checks, FailedCheck
 from cdeck.workflows import records
 from cdeck.workflows.models import Attempt
 
-pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
+pytestmark = [
+    pytest.mark.heavy,
+    pytest.mark.parallel_sessions(),
+    pytest.mark.usefixtures("tracks_may_merge"),
+]
 
 VERIFIED = """\
     resolve:
@@ -1382,3 +1387,19 @@ def test_work_that_did_not_pass_is_neither_resolved_nor_merged(scene: Resolving)
     assert step["failure_reason"] == "merge_not_tested", done
     assert step["attempts"] == []  # no round begins
     put_back(scene, ours)
+
+
+@pytest.mark.parametrize("phase", ["attempt", "waiting"])
+def test_nothing_is_merged_once_the_track_no_longer_allows_it(scene: Resolving, phase: str) -> None:
+    ours, release = held_at(scene, phase)
+    lanes(scene.client, scene.project["id"])
+    no_longer(scene.client, scene.project["id"], "box_cleared")
+    release.touch()
+
+    done = scene.ended()
+
+    step = scene.merge(done)
+    assert step["state"] == "skipped", step
+    assert "Track" in step["skip_reason"]
+    assert "merge" not in kinds(scene.github)
+    assert scene.pushed is None

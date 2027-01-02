@@ -19,6 +19,7 @@ from test_readiness import notes_of, press, run_readiness
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 

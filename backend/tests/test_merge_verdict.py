@@ -25,6 +25,7 @@ from worktree_helpers import updated
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
     pytest.mark.usefixtures("no_ci_is_found_at_once", "agent_commits"),
+    pytest.mark.usefixtures("tracks_may_merge"),
 ]
 
 

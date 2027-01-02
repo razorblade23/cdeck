@@ -60,6 +60,9 @@ class TrackBody(BaseModel):
     # Whether the Workflow begins once Triage, begun by a Take on, gives a Task this Track
     # (ADR-0082). Left out it is off, and `human` never has it.
     start_when_taken_on: bool | None = None
+    # Whether a Run on a Task of this Track may merge without you, where the Project's
+    # `merge_without_you` is on too (ADR-0088). Left out it is off, and `human` never has it.
+    merge_without_you: bool | None = None
     # A level of Priority (ADR-0087). Left out it is Normal. The fixed first Track has none. A
     # plain string here, so that an unknown one is refused at its Track's place.
     priority: str | None = None
@@ -67,6 +70,7 @@ class TrackBody(BaseModel):
 
 class TrackRead(TrackBody):
     start_when_taken_on: bool = False
+    merge_without_you: bool = False
     priority: Priority | None = None  # None only for the fixed first Track
 
     @model_validator(mode="after")
