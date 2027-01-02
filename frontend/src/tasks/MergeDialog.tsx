@@ -1,6 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react'
 import { useDialogProps } from '../dialogProps'
+import { Icon } from '../icons'
 import { keepFocusIn } from '../keepFocusIn'
 import { openRun, useBackToClose } from '../navigation'
 import { useMergeAssessment, useMergeTask, useOpenPullRequest, useResolveConflict } from './api'
@@ -20,6 +29,7 @@ import {
   mergingLine,
   needsLookingAgain,
   notTestedLine,
+  offersSkip,
   openingDraftLine,
   pullRequestRequest,
   resolveOffer,
@@ -277,6 +287,16 @@ function Assessed({
   const local = mode === 'merge-local'
   const unavailable = pending || waits || !canMerge(assessment, title)
   const checks = mode !== 'finish' && mode !== 'refused' && !local ? checksLine(assessment) : null
+  const skippable = offersSkip(assessment)
+  const [skipOpen, setSkipOpen] = useState(false)
+  const more = useRef<HTMLButtonElement>(null)
+  /** Escape closes what is open under the buttons, and leaves the dialog open. */
+  const closeSkip = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !skipOpen) return
+    e.stopPropagation()
+    setSkipOpen(false)
+    more.current?.focus()
+  }
 
   return (
     <>
@@ -307,6 +327,7 @@ function Assessed({
             ) : (
               "Pushes the Task's branch as it is, opens a Pull request ready for review and merges it."
             )}{' '}
+            {skippable && 'It merges only once the checks allow it. '}
             This cannot be taken back.
           </p>
         )
@@ -403,17 +424,43 @@ function Assessed({
             {resolving ? 'Starting…' : 'Let an Agent resolve it'}
           </button>
         )}
-        <button
-          type="button"
-          data-variant={offer?.offered ? undefined : 'primary'}
-          // Not `disabled`, which would drop the focus where a quiet re-read takes it away.
-          aria-disabled={unavailable || undefined}
-          onClick={() => {
-            if (!unavailable) onMerge(mergeRequest(assessment, title, body, chosen))
-          }}
-        >
-          {mergeButtonLabel(mode, merging, mergesAnyway(assessment.readiness))}
-        </button>
+        <span className={skippable ? 'merge-split' : undefined}>
+          <button
+            type="button"
+            data-variant={offer?.offered ? undefined : 'primary'}
+            // Not `disabled`, which would drop the focus where a quiet re-read takes it away.
+            aria-disabled={unavailable || undefined}
+            onClick={() => {
+              if (!unavailable) onMerge(mergeRequest(assessment, title, body, chosen))
+            }}
+          >
+            {mergeButtonLabel(mode, merging, mergesAnyway(assessment.readiness))}
+          </button>
+          {skippable && (
+            <button
+              ref={more}
+              type="button"
+              data-variant="primary"
+              aria-label="More ways to merge"
+              aria-expanded={skipOpen}
+              aria-disabled={unavailable || undefined}
+              onClick={() => {
+                if (!unavailable) setSkipOpen(!skipOpen)
+              }}
+              onKeyDown={closeSkip}
+            >
+              <Icon name="chevronDown" />
+            </button>
+          )}
+        </span>
+        {skippable && skipOpen && (
+          <SkipChecks
+            disabled={unavailable}
+            onPress={() => onMerge(mergeRequest(assessment, title, body, chosen, true))}
+            onKeyDown={closeSkip}
+            onFocusLost={onFocusLost}
+          />
+        )}
         {!local && !assessment.pull_request_url && !assessment.merged_url && (
           <button
             type="button"
@@ -438,6 +485,47 @@ function Assessed({
         </button>
       </div>
     </>
+  )
+}
+
+/**
+ * The other way to merge, on a line of its own under the dialog's buttons. It follows the button
+ * that opens it in the order of Tab, and is not given the focus: a second Enter would merge.
+ * `onFocusLost` is called where it has the focus as it goes.
+ */
+function SkipChecks({
+  disabled,
+  onPress,
+  onKeyDown,
+  onFocusLost,
+}: {
+  disabled: boolean
+  onPress: () => void
+  onKeyDown: (e: KeyboardEvent) => void
+  onFocusLost: () => void
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const own = button.current
+    // Runs while the button is still in the page, and so still has the focus.
+    return () => {
+      if (own === document.activeElement) onFocusLost()
+    }
+  }, [onFocusLost])
+  return (
+    <div className="merge-skip">
+      <button
+        ref={button}
+        type="button"
+        aria-disabled={disabled || undefined}
+        onClick={() => {
+          if (!disabled) onPress()
+        }}
+        onKeyDown={onKeyDown}
+      >
+        Merge without waiting for checks
+      </button>
+    </div>
   )
 }
 

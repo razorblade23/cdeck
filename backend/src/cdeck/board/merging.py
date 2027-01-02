@@ -735,12 +735,15 @@ def merge_by_hand(
     method: str | None,
     expected_head: str,
     on_assessed: Callable[[Assessment], object] = lambda _: None,
+    await_checks: Callable[[Assessment, Prepared], tuple[Assessment, Prepared]] | None = None,
 ) -> MergeOutcome:
     """The press of Merge: assess the branch, refuse if a finding of `press_refusal` or a moved
     branch says so, merge, and finish the Task. The caller has the Queue looked at. A Project with
     no GitHub repo merges with git (`merge_locally`), and has no method to choose.
 
-    The checks are not read again: they never refuse a press, and the dialog has shown them.
+    With `await_checks`, the checks of the pushed commit are waited for between the push and the
+    merge (ADR-0086): it is given the assessment and what was prepared, and returns both as they are
+    to be merged. A Local merge and a head GitHub merged already have nothing to wait for.
     """
     assessment = assess(db, git, github, task_id, read_checks=False, host=host)
     on_assessed(assessment)
@@ -752,12 +755,16 @@ def merge_by_hand(
         raise RuleViolation(refusal.code, refusal.message, task_id=task_id)
     if assessment.head != expected_head:
         raise branch_moved(task_id)
+    merged_before = assessment.merged is not None
     if assessment.local:
         done = merge_locally(db, git, host, changed, task_id, assessment)
     else:
-        merged = merge(
-            git, github, task_id, assessment, method or assessment.default_method, title, body
-        )
+        method = method or assessment.default_method
+        prepared = prepare(git, github, task_id, assessment, method, title, body)
+        if await_checks is not None and prepared.merged is None:
+            assessment, prepared = await_checks(assessment, prepared)
+            merged_before = prepared.merged is not None
+        merged = complete(github, task_id, assessment, prepared)
         outcome = finish_after_merge(db, git, host, changed, task_id, merged)
         done = MergeOutcome(
             merged.url,
@@ -767,7 +774,7 @@ def merge_by_hand(
             outcome.finished,
             outcome.note,
         )
-    if assessment.merged is None:  # else GitHub had merged it: this press only finishes the Task
+    if not merged_before:  # else GitHub had merged it: this press only finishes the Task
         _note_merged_anyway(db, task_id, done.head)
     return done
 

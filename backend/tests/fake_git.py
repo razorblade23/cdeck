@@ -90,6 +90,7 @@ class FakeGit:
         self._began_at: dict[tuple[Path, str], str] = {}
         # Every branch pushed, in order, as (the Worktree's top directory, the branch).
         self.pushed: list[tuple[str, str]] = []
+        self.pushed_heads: dict[str, str] = {}  # where each branch was pushed
         # What each branch changes against the default branch, by the repository and the branch's
         # name; a branch left out changes nothing.
         self.diffs: dict[tuple[Path, str], list[FileDiff]] = {}
@@ -875,6 +876,7 @@ class FakeGit:
         if self.push_failure is not None:
             raise GitError(self.push_failure)
         self.pushed.append((worktree, branch))
+        self.pushed_heads[branch] = self.branch_head(worktree, branch)
 
     def merge_target(self, worktree: str, branch: str) -> MergeTarget:
         if self.merge_target_failure is not None:

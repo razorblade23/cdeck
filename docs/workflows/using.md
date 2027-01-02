@@ -737,7 +737,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   In the editor the Step's card says what they name; you change them in the file.
 - While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button.
   Turning the switch off while a Run is under way stops the merge at once.
-- A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off.
+- A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off. So does [your own **Merge**](../worktrees.md#waiting-for-checks-at-your-press).
   The Run stays Running, and its page says "waiting for checks" and since when.
   It merges once they passed, but no sooner than 60 seconds after it began to wait, so that every check has time to appear; it Fails if one failed, and gives up after 60 minutes (the Run is listed under Needs you; Retry starts a fresh wait).
   If no check appears in the first 60 seconds, it takes it there are none and merges.

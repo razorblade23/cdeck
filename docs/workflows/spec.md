@@ -726,7 +726,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   You can still press Merge yourself, except on a conflict.
   With `resolve:`, a Conflict begins a round of [resolving it](#resolving-a-conflict-adr-0068) instead.
 - **What git or GitHub can't tell also Fails the step.**
-  A button only warns; a step does not go on: `merge_unchecked` (git could not tell whether the branch conflicts, or what it changes under `.github/`), `merge_worktree_dirty` (the Worktree's state can't be checked), `merge_checks_unread` (GitHub could not be asked for the checks for the whole wait of 60 minutes), `merge_branch_unknown` (the Run recorded no head to compare with) and `merge_github_unavailable`.
+  A button only warns (a press that [waits for checks](../worktrees.md#waiting-for-checks-at-your-press) gives up on them as a step does); a step does not go on: `merge_unchecked` (git could not tell whether the branch conflicts, or what it changes under `.github/`), `merge_worktree_dirty` (the Worktree's state can't be checked), `merge_checks_unread` (GitHub could not be asked for the checks for the whole wait of 60 minutes), `merge_branch_unknown` (the Run recorded no head to compare with) and `merge_github_unavailable`.
   A push git refuses is `merge_push_failed`, and a merge GitHub refuses, in GitHub's words, `merge_refused`.
   So is a request GitHub took but did not make, as with a merge queue or auto-merge (`gh pr merge` exits 0 without merging): where GitHub answers that the Pull request is not merged but still open, the step Fails with words saying so, nothing is recorded, and once GitHub merges it a Sync finishes the Task.
   Only a GitHub that could not be asked leaves the merge taken as made, to be read back by a Sync.

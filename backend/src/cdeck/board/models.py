@@ -52,7 +52,8 @@ class Project(SQLModel, table=True):
     merge_method: str = "merge"  # how Merge merges: merge, squash or rebase (ADR-0042)
     # Whether a Run's Merge step may merge without you; off until you say so (ADR-0042).
     merge_without_you: bool = False
-    # Whether a Merge step waits for the checks of the commit it merges (ADR-0042).
+    # Whether a Merge step (ADR-0042) and your press of Merge (ADR-0086) wait for the checks of the
+    # commit they merge.
     wait_for_checks: bool = True
     colour: str | None = None  # `#rrggbb` the user chose; none: the automatic one, by id
     # The Workflow (file id) picked for Triage (ADR-0026). Whether a pick is usable is read afresh

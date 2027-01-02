@@ -35,13 +35,30 @@ The verdict is for one commit. Commit to the branch afterwards and the Run goes 
 
 Only commits are merged. cdeck never commits for you, so if the dialog warns about uncommitted work, ask the Agent for a commit first.
 
-Other warnings, such as a failed check on GitHub, don't stop you either. Read them: a merge can't be taken back from cdeck.
+Other warnings don't stop you either. Read them: a merge can't be taken back from cdeck. The exception is GitHub's checks, which cdeck [waits for](#it-waits-for-the-checks).
 
 ## While it merges
 
 Press **Merge** in the dialog and it closes. The merge carries on without you: the button says **Merging…**, and a line under it says what cdeck is doing. Close the page or pick up your phone, and it is still there. The result takes the line's place. If the merge fails, the reason stands under the button and you can press it again.
 
 Until it is over, cdeck starts no Run on that Task, nor on the Child Tasks whose work it merges. A restart of cdeck forgets the line, so look at the Task afterwards.
+
+## It waits for the checks
+
+For a Project with a GitHub repo, **Merge** pushes the branch, opens the Pull request or takes the open one, and waits for the checks GitHub runs on that commit. The line under the button says **Waiting for checks…**.
+
+- **They pass:** cdeck merges.
+- **One fails:** nothing is merged, and the line names the failed checks.
+- **None appear within a minute:** cdeck takes it that there are none, and merges.
+- **They still run after 60 minutes:** nothing is merged.
+
+Skipped and neutral checks don't hold it back. If the branch moves or a Conflict appears while you wait, nothing is merged.
+
+**Stop waiting**, under the button, calls the merge off and leaves the Pull request open. So does moving the Task to Done or deleting it. A restart of cdeck ends the wait too, so press **Merge** again afterwards.
+
+To merge at once, open the arrow beside **Merge** in the dialog and press **Merge without waiting for checks**. To never wait, turn off **Wait for checks** in **Edit project** under **Merging**. That saves the minute in a repository without checks.
+
+Checks that take more than a minute to show up on GitHub can be merged past. If one must pass, require it in the branch's rules on GitHub.
 
 ## When a Run isn't ready to merge
 
@@ -55,7 +72,7 @@ The verdict is about one commit. Commit something after the Run, and the dialog 
 
 cdeck does this through the [GitHub CLI](https://cli.github.com/), which must be logged in.
 
-- **Merge** pushes the branch, opens a Pull request and merges it at once. You can edit the title and the description first. If a Pull request is open already, that one is merged.
+- **Merge** pushes the branch, opens a Pull request and merges it once its [checks](#it-waits-for-the-checks) allow it. You can edit the title and the description first. If a Pull request is open already, that one is merged.
 - **Open draft** pushes the branch and opens a draft Pull request, for others to review or for GitHub's checks to run. Come back and press **Merge** later.
 
 For a Task that came from an Issue, the description begins with `Closes #` and its number, so that GitHub closes the Issue too.

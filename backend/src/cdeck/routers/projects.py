@@ -124,7 +124,7 @@ class ProjectUpdate(BaseModel):
     merge_method: str | None = None  # merge, squash or rebase; needs a GitHub repo
     # Whether a Merge step of a Run may merge; turning it on needs a GitHub repo.
     merge_without_you: bool | None = None
-    # Whether a Merge step waits for checks; needs a GitHub repo to be changed.
+    # Whether a Merge step, and your Merge, wait for checks; needs a GitHub repo to be changed.
     wait_for_checks: bool | None = None
     colour: str | None = None
     # The Workflow picked for Triage; null clears it, and leaving it out keeps it.

@@ -22,6 +22,10 @@
 #   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
 #   not_ready_run   adds the Project Ledger with a Completed Run that is not ready to merge, on a
 #            branch with a Worktree, and sets $NOT_READY, its Run, and $NOT_READY_TASK, its Task
+#   github_merge   `not_ready_run`, then gives Ledger a GitHub repo of the stand-in `gh`, with an open Pull
+#            request whose check never ends, and sets $MERGE_HEAD. The Merge dialog of $URL/runs/$NOT_READY then
+#            waits for checks; a press, or `api POST tasks/$NOT_READY_TASK/merge
+#            "{\"method\":\"merge\",\"expected_head\":\"$MERGE_HEAD\"}"`, shows the wait under the button
 #   unnamed_run   the same Run, of a Workflow whose Merge step names no review and no test step:
 #            sets $NOT_READY and $NOT_READY_TASK to a Run that is ready and says so of both
 #   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`, and a
@@ -281,6 +285,24 @@ cat > "$S/gh.py" <<'PYTHON'
 import json, os, re, sys, time
 
 fields = dict(argument.split("=", 1) for before, argument in zip(sys.argv, sys.argv[1:]) if before == "-f")
+
+# What a merge of `github_merge`'s asks: its one open Pull request, whose check is still running.
+pulls = os.environ["CDECK_PREVIEW_ISSUES"] + ".pulls"
+if os.path.exists(pulls):
+    if sys.argv[1:3] == ["repo", "view"]:
+        allowed = {"mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True}
+        print("main" if "defaultBranchRef" in sys.argv else json.dumps(allowed))
+        sys.exit()
+    if sys.argv[1:3] == ["pr", "list"]:
+        with open(pulls) as file:
+            print(file.read())
+        sys.exit()
+    for kind, listed in (("check-runs", "check_runs"), ("status", "statuses"), ("check-suites", "check_suites")):
+        if any(argument.endswith("/" + kind) for argument in sys.argv):
+            found = [{"name": "build", "status": "in_progress", "conclusion": None}] if kind == "check-runs" else []
+            print(json.dumps({"total_count": len(found), listed: found}))
+            sys.exit()
+
 if "graphql" not in sys.argv:
     print("[]")
     sys.exit()
@@ -324,6 +346,8 @@ elif "issues(states: OPEN" in query:
     repository["issues"] = {"pageInfo": {"hasNextPage": False},
                             "nodes": [node(n) for n, issue in issues.items() if not issue.get("closed")]}
 else:
+    for alias in re.findall(r"(b\d+): pullRequests", query):  # none of the branch is merged
+        repository |= {alias: {"nodes": []}, "defaultBranchRef": {"name": "main"}}
     # Other lookups: Issues no longer open, or their links. A closed one is as if gone.
     for alias, number in re.findall(r"(i\d+): issue\(number: (\d+)\)", query):
         if "parent {" in query:
@@ -1109,6 +1133,34 @@ db.execute(
 )
 db.commit()
 print(f"export NOT_READY={run} NOT_READY_TASK={task}")
+PYTHON
+
+# The Ledger on GitHub, for a Merge that waits for checks (ADR-0086).
+cat >> "$S/api.sh" <<SH
+github_merge() {
+  not_ready_run && "$PY" "$S/github_merge.py" "$S" > "$S/github_merge" && . "$S/github_merge"
+}
+SH
+cat > "$S/github_merge.py" <<'PYTHON'
+import json, os, pathlib, subprocess, sys, urllib.request
+
+root = pathlib.Path(sys.argv[1])
+origin, repo = root / "ledger-origin.git", root / "ledger"
+subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(origin)], check=True)
+subprocess.run(["git", "-C", str(repo), "push", "-q", "origin", "main"], check=True)
+head = subprocess.run(["git", "-C", str(repo), "rev-parse", "T-1/round-totals"], check=True, capture_output=True, text=True).stdout.strip()
+(root / "issues.json.pulls").write_text(json.dumps([
+    {"url": "https://github.com/sample/ledger/pull/7", "isDraft": False, "baseRefName": "main", "headRefOid": head}
+]))
+with urllib.request.urlopen(f"{os.environ['URL']}/api/projects") as answer:
+    project = next(p["id"] for p in json.load(answer) if p["name"] == "Ledger")
+request = urllib.request.Request(
+    f"{os.environ['URL']}/api/projects/{project}", json.dumps({"github_repo": "sample/ledger"}).encode(),
+    {"Content-Type": "application/json"}, method="PATCH",
+)
+urllib.request.urlopen(request).close()
+print(f"export MERGE_HEAD={head}")
 PYTHON
 
 # The Ledger's Run again, as of a copy of a Workflow made before `reviewed` and `tested`.

@@ -315,7 +315,7 @@ function ParallelSessionsSwitch(props: {
 
 /**
  * The Merging heading of Edit project: the Merge method, whether Runs may merge without you and
- * whether a Merge step waits for checks.
+ * whether a Merge step and your Merge wait for checks.
  */
 function MergingPanel(props: {
   project: Project
@@ -389,7 +389,8 @@ function MergeWithoutYouSwitch(props: {
 }
 
 /**
- * Wait for checks: whether a Merge step waits for the checks of the commit it merges. On by default.
+ * Wait for checks: whether a Merge step, and your Merge, wait for the checks of the commit they
+ * merge. On by default.
  * Off, it reads no checks and GitHub alone may refuse the merge.
  */
 function WaitForChecksSwitch(props: {
@@ -402,8 +403,9 @@ function WaitForChecksSwitch(props: {
       <span className="setting-text">
         <span className="setting-label">Wait for checks</span>
         <span className="setting-description">
-          A Merge step waits for the checks of the commit it merges, up to 60 minutes. Off, it does
-          not look at checks: it merges, and GitHub may still refuse, for a required check.
+          A Merge step, and Merge pressed by you, wait for the checks of the commit they merge, up
+          to 60 minutes. Off, neither looks at checks: they merge, and GitHub may still refuse, for a
+          required check.
         </span>
       </span>
       <input

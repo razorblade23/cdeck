@@ -540,6 +540,16 @@ export function useMergeTask(taskId: number) {
   })
 }
 
+/** **Stop waiting**: end a merge that waits for checks, merging nothing. */
+export function useStopWaiting(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<MergeProgress>(`/tasks/${taskId}/merge/stop`, {}),
+    // Also after a refusal: the merge has gone on, which the progress says.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: mergeProgressKey(taskId) }),
+  })
+}
+
 /** Begin the Run that has an Agent resolve the Task branch's Conflict with the default branch. */
 export function useResolveConflict(taskId: number) {
   const queryClient = useQueryClient()
