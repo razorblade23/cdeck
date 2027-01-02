@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Completed tasks do not show up on the board, but are completed as runs in desk. ([#744](https://github.com/razorblade23/cdeck/pull/744))
+
 ## 0.2.4 - 2027-01-02
 
 - Saving a Task or a Note takes a tenth of a second instead of 3 to 5 ([#743](https://github.com/razorblade23/cdeck/pull/743))
