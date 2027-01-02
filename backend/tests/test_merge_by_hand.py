@@ -310,7 +310,9 @@ def test_the_state_of_the_checks_is_shown_and_running_or_failed_ones_only_warn(
     assert shown["checks"] == state
     assert [f["code"] for f in shown["findings"]] == ([code] if code else [])
     assert all(not f["refuses"] for f in shown["findings"])
-    assert press(client, task["id"]).status_code == 200
+    # Running and failed checks hold a press back only while it waits for them.
+    skip = state in ("running", "failed")
+    assert press(client, task["id"], skip_checks=skip).status_code == 200
 
 
 def test_checks_that_cannot_be_read_are_said_so_and_do_not_stop_the_dialog(
@@ -738,7 +740,7 @@ def test_no_thread_of_the_assessment_is_left_when_github_cannot_be_asked(
     assert assess_threads() == []
 
 
-def test_a_press_does_not_read_the_checks_again(
+def test_a_press_that_does_not_wait_does_not_read_the_checks(
     client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
 ) -> None:
     head = head_of(git, project, task)
@@ -749,7 +751,13 @@ def test_a_press_does_not_read_the_checks_again(
 
     response = client.post(
         f"/api/tasks/{task['id']}/merge",
-        json={"title": "t", "body": "", "method": "merge", "expected_head": shown["head"]},
+        json={
+            "title": "t",
+            "body": "",
+            "method": "merge",
+            "expected_head": shown["head"],
+            "skip_checks": True,
+        },
     )
 
     assert response.status_code == 202, response.text

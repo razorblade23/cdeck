@@ -3,10 +3,12 @@ the Task, and `carry_out` then does the merge itself, with a database session of
 keeps what came of it in `merge_progress`. The rules of the merge are those of `merging`.
 
 FastAPI runs `carry_out` after the answer is sent. The server gives a request only a few seconds
-to end when it is told to stop, so the app waits for a working merge as it shuts down (`main`).
+to end when it is told to stop, so the app waits for a working merge as it shuts down (`main`). A
+wait for checks (`merge_waiting`) ends at once then, and merges nothing.
 """
 
 import logging
+import threading
 from collections.abc import Callable
 
 from sqlalchemy import Engine
@@ -15,11 +17,13 @@ from sqlmodel import Session
 from cdeck.board import (
     merge_finishes_children,
     merge_progress,
+    merge_waiting,
     merging,
     pull_requests,
     task_numbers,
 )
 from cdeck.board.errors import DomainError, InvalidInput, RuleViolation
+from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
@@ -112,6 +116,9 @@ def carry_out(
     body: str,
     method: str | None,
     expected_head: str,
+    skip_checks: bool,
+    pacing: merge_waiting.Pacing,
+    stopping: threading.Event,
 ) -> None:
     """Merge the claimed Task. Whatever happens ends as progress that says so, which releases
     the Task.
@@ -131,6 +138,25 @@ def carry_out(
     try:
         with Session(engine) as db:
             name = task_numbers.name_of(db, task_id)
+            project = get_project(db, get_task(db, task_id).project_id)
+            waits = project.wait_for_checks and not skip_checks
+            db.commit()
+
+            def await_checks(
+                found: merging.Assessment, prepared: merging.Prepared
+            ) -> tuple[merging.Assessment, merging.Prepared]:
+                return merge_waiting.wait_for_checks(
+                    db,
+                    git,
+                    github,
+                    task_id,
+                    found,
+                    prepared,
+                    pacing=pacing,
+                    stopping=stopping,
+                    changed=changed,
+                )
+
             try:
                 outcome = merging.merge_by_hand(
                     db,
@@ -144,6 +170,7 @@ def carry_out(
                     method=method,
                     expected_head=expected_head,
                     on_assessed=assessed,
+                    await_checks=await_checks if waits else None,
                 )
             except DomainError as error:
                 logger.warning("The merge of %s did not go through: %s", name, error.message)

@@ -14,7 +14,7 @@ begins only with it held, so one of the two always sees the other.
 import threading
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
@@ -46,6 +46,9 @@ class Progress:
     draft: bool = False
     target_branch: str | None = None  # of a Local merge
     pushes: bool = False
+    waiting_since: float | None = None  # `time.monotonic` as the wait for checks began
+    stop_asked: bool = False  # **Stop waiting** was pressed
+    wake: threading.Event = field(default_factory=threading.Event)  # ends a pause of the wait
     reason: str | None = None  # of a failure: a stable code
     message: str | None = None  # and the words for it
     result: "MergeOutcome | None" = None
@@ -96,6 +99,44 @@ class Merges:
                 finishes=frozenset(finishes),
             )
         return found
+
+    def claimed(self, task_id: int) -> Progress:
+        """The Progress of a Task that is claimed."""
+        with self._changed:
+            return self._by_task[task_id]
+
+    def start_waiting(self, task_id: int) -> Progress:
+        """The merge waits for checks from now on, and may be stopped."""
+        with self._changed:
+            found = replace(self._by_task[task_id], waiting_since=time.monotonic())
+            self._by_task[task_id] = found
+        return found
+
+    def start_merging(self, task_id: int) -> bool:
+        """End the wait to merge; False if it was asked to stop. From now on it can't be."""
+        with self._changed:
+            found = self._by_task[task_id]
+            if found.stop_asked:
+                return False
+            self._by_task[task_id] = replace(found, waiting_since=None)
+        return True
+
+    def stop(self, task_id: int) -> bool:
+        """Ask a waiting merge to end without merging; False if none is waiting."""
+        with self._changed:
+            found = self._by_task.get(task_id)
+            if found is None or found.state != "working" or found.waiting_since is None:
+                return False
+            self._by_task[task_id] = replace(found, stop_asked=True)
+        found.wake.set()
+        return True
+
+    def wake(self, task_id: int) -> None:
+        """Have a waiting merge look now."""
+        with self._changed:
+            found = self._by_task.get(task_id)
+        if found is not None:
+            found.wake.set()
 
     def update(self, task_id: int, **changes: Any) -> None:
         with self._changed:
@@ -184,3 +225,20 @@ def _was_unfinished(session: BaseSession, run: Run) -> bool:
         return False
     stored = session.connection().execute(select(Run.state).where(Run.id == run.id)).scalar()
     return stored in UNFINISHED_RUN_STATES
+
+
+# The Tasks a transaction deletes, whose waiting merges look again once it is committed.
+_DELETED = "cdeck_merges_of_deleted_tasks"
+
+
+@event.listens_for(BaseSession, "before_flush")
+def _note_deleted_tasks(session: BaseSession, context: object, instances: object) -> None:
+    for gone in session.deleted:
+        if isinstance(gone, Task):
+            session.info.setdefault(_DELETED, set()).add(gone.id)
+
+
+@event.listens_for(BaseSession, "after_commit")
+def _wake_merges_of_deleted_tasks(session: BaseSession) -> None:
+    for task_id in session.info.pop(_DELETED, ()):
+        of(session.get_bind()).wake(task_id)

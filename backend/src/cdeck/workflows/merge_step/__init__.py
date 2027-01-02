@@ -1,6 +1,6 @@
 """The Merge step's one front (ADR-0042, ADR-0048, ADR-0055): the Step kind `MERGE`, which `Runs`
-finds in the registry (ADR-0056), what a look at the checks comes to (`deciding`) and a round of
-fixing failed checks (`fixing`).
+finds in the registry (ADR-0056), what a look at the checks comes to (`deciding`, which a press of
+Merge that waits asks too) and a round of fixing failed checks (`fixing`).
 
 Outside code imports from this package and nothing under it; `tests/test_merge_step_imports.py`
 checks it. The one reach past it is `conftest.py`'s monkeypatch of `deciding.NO_CHECK_AFTER`, a
@@ -14,17 +14,22 @@ git and the models, so that `run_lookup`, which `kind` and `fixing` build on, ca
 from typing import TYPE_CHECKING, Any
 
 from cdeck.workflows.merge_step.deciding import (
+    GIVE_UP_AFTER,
+    LOOK_EVERY,
     SKIP_TEXT,
     Failed,
     Fix,
+    Go,
     Merged,
     Skipped,
     Stopped,
+    Wait,
     Waiting,
     accepted_head,
     agent_definition,
     facts_of,
     failed_checks_message,
+    judge,
     stored_output,
 )
 from cdeck.workflows.merge_step.finishing import finish_owed
@@ -47,13 +52,17 @@ def __getattr__(name: str) -> Any:
 
 
 __all__ = [
+    "GIVE_UP_AFTER",
+    "LOOK_EVERY",
     "MERGE",
     "SKIP_TEXT",
     "Failed",
     "Fix",
+    "Go",
     "Merged",
     "Skipped",
     "Stopped",
+    "Wait",
     "Waiting",
     "accepted_head",
     "agent_definition",
@@ -61,6 +70,7 @@ __all__ = [
     "facts_of",
     "failed_checks_message",
     "finish_owed",
+    "judge",
     "stands",
     "stored_output",
 ]

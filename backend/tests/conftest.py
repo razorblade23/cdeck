@@ -44,6 +44,7 @@ from fake_session_host import FakeSessionHost
 from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from hook_events import Session
+from merge_pacing import SkippingPacing
 from migrated_database import fill_migrated
 from process_cleanup import end_processes, processes_of_this_one
 from run_helpers import GOOD_OUTPUT
@@ -178,10 +179,17 @@ def wip_limit() -> int | None:
 
 
 @pytest.fixture
+def merge_pacing() -> SkippingPacing:
+    """The time a press of Merge waits by: no pause is slept, and each moves its clock on."""
+    return SkippingPacing()
+
+
+@pytest.fixture
 def client(
     tmp_path: Path,
     app_clock: Callable[[], datetime] | None,
     wip_limit: int | None,
+    merge_pacing: SkippingPacing,
     database_file: Path,
     github: FakeGitHub,
     session_host: FakeSessionHost,
@@ -203,6 +211,8 @@ def client(
         frontend_dist=tmp_path / "no-dist",
         **({} if wip_limit is None else {"wip_limit": wip_limit}),
     )
+    # The fake git knows where a branch was pushed; some modules give a real one, which does not.
+    github.pushed_head = lambda branch: getattr(git, "pushed_heads", {}).get(branch)
     app = create_app(
         settings,
         # The homes tests make are under pytest's temporary directory, which is under /tmp, so a
@@ -220,6 +230,7 @@ def client(
         push_sender=push_sender,
         git=git,
         **({} if app_clock is None else {"now": app_clock}),
+        merge_pacing=merge_pacing,
     )
     fill_migrated(app.state.engine)
     with TestClient(app) as client:

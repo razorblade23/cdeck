@@ -50,6 +50,10 @@ class Hold:
             raise AssertionError("A held read of GitHub was never released.")
 
 
+# The head of a Pull request given none: the one the branch was last pushed at is shown.
+NO_HEAD = "0" * 40
+
+
 class FakeGitHub:
     """An in-memory GitHub. A test changes it, then syncs over HTTP.
 
@@ -58,6 +62,8 @@ class FakeGitHub:
     """
 
     def __init__(self) -> None:
+        # Where a branch was last pushed: GitHub shows its Pull request there.
+        self.pushed_head: Callable[[str], str | None] = lambda branch: None
         self._open: dict[str, dict[int, Issue]] = {}
         self._closed: dict[str, dict[int, ClosedIssue]] = {}
         # Each Issue's Comments, each with whether it is hidden.
@@ -365,10 +371,11 @@ class FakeGitHub:
         *,
         draft: bool = False,
         base: str | None = None,
-        head: str = "0" * 40,
+        head: str = NO_HEAD,
     ) -> str:
         """Have a Pull request from the branch be open, as one made by hand is: a draft if asked,
-        into `base` (the default branch unless given), with the branch at `head`.
+        into `base` (the default branch unless given), with the branch at `head`, or where it was
+        last pushed.
         """
         url = f"https://github.com/{repo}/pull/{number}"
         self._pull_requests[repo, branch] = url
@@ -391,7 +398,10 @@ class FakeGitHub:
 
     def pull_request(self, repo: str, branch: str) -> OpenPullRequest | None:
         self._fail_if_asked(repo)
-        return self._pull_details.get((repo, branch))
+        found = self._pull_details.get((repo, branch))
+        if found is None or found.head_commit != NO_HEAD:
+            return found
+        return replace(found, head_commit=self.pushed_head(branch) or NO_HEAD)
 
     def default_branch(self, repo: str) -> str:
         self._fail_if_asked(repo)

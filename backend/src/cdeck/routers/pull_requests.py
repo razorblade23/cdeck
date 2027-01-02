@@ -1,10 +1,13 @@
 import time
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from anyio import CapacityLimiter, to_thread
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 
 from cdeck.board import background_merge, merge_progress, merging, pull_requests
+from cdeck.board.errors import RuleViolation
+from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import user_only
@@ -94,6 +97,7 @@ class MergeAssessmentRead(BaseModel):
     findings: list[FindingRead]
     refusal: str | None  # the words of the finding that refuses a press
     local: bool  # no GitHub repo: Merge merges with git, with no title, checks or method
+    waits_for_checks: bool  # a press waits for the checks before it merges (ADR-0086)
     target_branch: str | None  # the branch a local merge goes into
     pushes: bool  # a local merge is pushed to `origin`
     remote_host: str | None  # the host of `origin`, where a local merge is pushed to it
@@ -111,6 +115,7 @@ class MergeRequest(BaseModel):
     method: str | None = None  # none for a Local merge
     expected_head: str
     new_pull_request: bool = False  # the dialog showed that one is opened, so it needs a title
+    skip_checks: bool | None = None  # merge without waiting for checks; omitted, the press waits
 
 
 class MergeRead(BaseModel):
@@ -129,6 +134,7 @@ class MergeProgressRead(BaseModel):
 
     state: Literal["none", "working", "failed", "merged"]
     seconds: int = 0  # since a working merge began
+    waiting_seconds: int | None = None  # since it began to wait for checks; None unless it waits
     # What a working merge does, once it has looked at the branch.
     mode: Literal["finish", "merge-local", "merge-open", "merge-new"] | None = None
     draft: bool = False
@@ -152,6 +158,9 @@ def _progress(session: SessionDep, task_id: int) -> MergeProgressRead:
     return MergeProgressRead(
         state=found.state,
         seconds=int(time.monotonic() - found.began) if found.state == "working" else 0,
+        waiting_seconds=int(time.monotonic() - found.waiting_since)
+        if found.state == "working" and found.waiting_since is not None
+        else None,
         mode=found.mode,
         draft=found.draft,
         target_branch=found.target_branch,
@@ -196,6 +205,9 @@ def assess_merge(
         ],
         refusal=refusal.message if refusal else None,
         local=found.local,
+        waits_for_checks=found.repo is not None
+        and found.merged is None
+        and get_project(session, get_task(session, task_id).project_id).wait_for_checks,
         target_branch=found.target,
         pushes=found.pushes,
         remote_host=found.remote_host,
@@ -240,6 +252,7 @@ def resolve_conflict(
 def merge_task(
     task_id: int,
     body: MergeRequest,
+    request: Request,
     session: SessionDep,
     git: GitDep,
     github: GitHubDep,
@@ -262,8 +275,9 @@ def merge_task(
         new_pull_request=body.new_pull_request,
     )
     engine = session.get_bind()
+    pacing, stopping = request.app.state.merge_pacing, request.app.state.stopping
 
-    def merge() -> None:
+    def carry_out() -> None:
         background_merge.carry_out(
             engine,
             git,
@@ -275,12 +289,39 @@ def merge_task(
             body=body.body,
             method=body.method,
             expected_head=body.expected_head,
+            skip_checks=bool(body.skip_checks),
+            pacing=pacing,
+            stopping=stopping,
         )
         # So that a Run that waited for the Task begins at once, and one a Trigger began while
         # the merge held the Task is not left waiting for a Sync.
         runs.look()
         runs.begin_triggered(project_id)
 
+    async def merge() -> None:
+        # A merge may wait an hour for its checks: on a thread of its own, so that waiting merges
+        # never use up the threads that answer requests.
+        await to_thread.run_sync(carry_out, limiter=CapacityLimiter(1))
+
     background.add_task(merge)
     changed()
+    progress = _progress(session, task_id)
+    session.commit()  # the request's session lives as long as the merge does
+    return progress
+
+
+@router.post(
+    "/tasks/{task_id}/merge/stop",
+    response_model=MergeProgressRead,
+    dependencies=[user_only("stop a waiting merge")],
+)
+def stop_waiting(task_id: int, session: SessionDep):
+    """**Stop waiting**: end a merge that waits for checks, merging nothing. The Pull request stays
+    open. Refused once the merge itself has begun.
+    """
+    get_task(session, task_id)
+    if not merge_progress.of(session.get_bind()).stop(task_id):
+        raise RuleViolation(
+            "merge_not_waiting", "No merge of this Task is waiting for checks.", task_id=task_id
+        )
     return _progress(session, task_id)
