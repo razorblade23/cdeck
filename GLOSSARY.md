@@ -37,7 +37,7 @@ A message on a Task, kept in cdeck, by you, an Agent, or cdeck for what a Run's 
 _Avoid_: Comment (which is on an Issue), Handoff note (a Task has only one)
 
 **Category**:
-What a Note is for, from a list that is the same in every Project. A Note has at most one, and one without is a **plain Note**. They are spec, brief, decision, research (what an experiment, a prototype, an investigation or a diagnosis found), report (what was done), continuation and carry-over. It says nothing of who wrote the Note. Two of them, the Continuation Note's and the Carry-over Note's, only cdeck gives.
+What a Note is for, from a list that is the same in every Project. A Note has at most one, and one without is a **plain Note**. They are spec, brief, decision, research (what an experiment, a prototype, an investigation or a diagnosis found), report (what was done), triage (what Triage found out about the Task), continuation and carry-over. It says nothing of who wrote the Note. Two of them, the Continuation Note's and the Carry-over Note's, only cdeck gives.
 _Avoid_: Kind (which is a Task's), type, Label (which is on a Task), finding for research (a Finding is a review's)
 
 **Superseded**:
@@ -287,8 +287,12 @@ A part of a Project that a Task's work touches, such as `finance`, `auth` or `do
 _Avoid_: Subsystem, scope, component, module
 
 **Triage**:
-The Workflow a Project picks to run on an untriaged Task, which ends by setting its Assessment.
+The Workflow a Project picks to run on an untriaged Task, which ends by setting its Assessment, unless you accept its Close suggestion.
 _Avoid_: Intake, sorting
+
+**Close suggestion**:
+What Triage says of a Task it thinks should not be done, and why: it is a duplicate of another Task, it is already done, or it is not worth doing. It waits for you at a Gate. Accepting it moves the Task to Done with `wontfix`; refusing it lets the Task go on to its Track with the Assessment Triage gave. Triage never closes a Task itself.
+_Avoid_: Verdict, rejection, Turn down (which you do to a Task in Intake)
 
 **Escalate**:
 To revise a Task's Assessment from inside a Run. If that gives the Task another Track, the Run ends there, and the move passes a Gate unless the new Track is `human`.
