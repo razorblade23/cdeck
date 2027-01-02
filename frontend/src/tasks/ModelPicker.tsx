@@ -1,15 +1,43 @@
-import { useNarrowScreen } from '../layout'
+import { useAgents } from '../agents/api'
+import { installedAgents } from '../agents/agents'
 import { useModels } from './api'
+import { ChoicePicker } from './ChoicePicker'
 import {
-  agentModelGroup,
-  dispatchModelGroups,
   dispatchOptionValue,
+  dispatchPickerGroups,
   fromDispatchOptionValue,
   fromOptionValue,
-  NO_MODEL,
   optionValue,
+  startPickerGroups,
   type DispatchModel,
 } from './modelChoices'
+
+const loadProblem = (error: Error | null) =>
+  error && `Could not load the models: ${error.message}`
+
+/** Which installed Agent to Start with, the default one first chosen. Nothing if only one is. */
+export function AgentPicker({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string | null
+  onChange: (agent: string) => void
+  disabled?: boolean
+}) {
+  const installed = installedAgents(useAgents().data)
+  if (installed.length < 2) return null
+  const options = installed.map((agent) => ({ value: agent.key, label: agent.display_name }))
+  return (
+    <ChoicePicker
+      label="Agent"
+      groups={[{ key: '', heading: null, options }]}
+      value={value ?? ''}
+      onChange={onChange}
+      disabled={disabled}
+    />
+  )
+}
 
 type Props = {
   /** The chosen model's id, or null for the default. */
@@ -25,35 +53,16 @@ type Props = {
  * choice, such as "Model: Default (Opus)", and remembers nothing: the caller holds the choice.
  */
 export function ModelPicker({ value, onChange, disabled, agent }: Props) {
-  const narrow = useNarrowScreen()
   const models = useModels()
-  const options = (models.data && agentModelGroup(models.data, agent)?.options) || []
-
   return (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-      Model:
-      <select
-        value={optionValue(value)}
-        onChange={(e) => onChange(fromOptionValue(e.target.value))}
-        disabled={disabled}
-        title={models.error ? `Could not load the models: ${models.error.message}` : undefined}
-        // In the phone layout, big enough to tap, and text large enough that it isn't zoomed in on.
-        style={narrow ? { minHeight: '2.75rem', fontSize: '1rem' } : undefined}
-      >
-        {/* Before the models are known, Default alone, so that the choice still shows. */}
-        {options.length === 0 && <option value={NO_MODEL}>Default</option>}
-        {/* A chosen model not (yet) listed stays shown, so that the select doesn't hide it. */}
-        {value !== null &&
-          !options.some((o) => o.value === value) && (
-            <option value={value}>{value}</option>
-          )}
-        {options.map((option) => (
-          <option key={optionValue(option.value)} value={optionValue(option.value)}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <ChoicePicker
+      label="Model"
+      groups={startPickerGroups(models.data, agent, value)}
+      value={optionValue(value)}
+      onChange={(next) => onChange(fromOptionValue(next))}
+      disabled={disabled}
+      problem={loadProblem(models.error)}
+    />
   )
 }
 
@@ -72,39 +81,15 @@ type DispatchProps = {
  * steps use. It remembers nothing: the caller holds the choice.
  */
 export function DispatchModelPicker({ value, onChange, disabled, agents }: DispatchProps) {
-  const narrow = useNarrowScreen()
   const models = useModels()
-  const groups = models.data ? dispatchModelGroups(models.data, agents) : []
-  const current = dispatchOptionValue(value)
-  const listed = groups.some((g) => g.options.some((o) => `${g.key}/${o.value}` === current))
-
   return (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-      Model:
-      <select
-        value={current}
-        onChange={(e) => onChange(fromDispatchOptionValue(e.target.value))}
-        disabled={disabled}
-        title={models.error ? `Could not load the models: ${models.error.message}` : undefined}
-        style={narrow ? { minHeight: '2.75rem', fontSize: '1rem' } : undefined}
-      >
-        <option value={NO_MODEL}>Default</option>
-        {value !== null && !listed && <option value={current}>{value.model}</option>}
-        {groups.map((group) => {
-          const options = group.options.map((option) => (
-            <option key={`${group.key}/${option.value}`} value={`${group.key}/${option.value}`}>
-              {option.label}
-            </option>
-          ))
-          return groups.length === 1 ? (
-            options
-          ) : (
-            <optgroup key={group.key} label={group.agent}>
-              {options}
-            </optgroup>
-          )
-        })}
-      </select>
-    </label>
+    <ChoicePicker
+      label="Model"
+      groups={dispatchPickerGroups(models.data, agents, value)}
+      value={dispatchOptionValue(value)}
+      onChange={(next) => onChange(fromDispatchOptionValue(next))}
+      disabled={disabled}
+      problem={loadProblem(models.error)}
+    />
   )
 }

@@ -155,7 +155,7 @@ On a Track whose Workflow is `human`, a line under the Card's controls says that
 Nothing falls back to another Workflow.
 The picks are in the Project's settings.
 
-**Run another Workflow…** beside it Dispatches any Workflow by hand.
+**Run another Workflow**, in the Card's [**⋯** menu](../board.md#more-ways-to-start), Dispatches any Workflow by hand.
 It is shown only where **▷ Run** is, so a Task on a Track whose Workflow is `human` needs another Assessment, or the Project other Tracks, before a Workflow can be Dispatched from its Card.
 It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read.
 One that can't be used stays in the list, disabled, with its reason:

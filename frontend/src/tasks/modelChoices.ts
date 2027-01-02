@@ -1,3 +1,4 @@
+import { agentOf, type Agents } from '../agents/agents.ts'
 import type { components } from '../api/schema'
 
 export type Models = components['schemas']['ModelsRead']
@@ -8,7 +9,7 @@ export type ModelOption = { value: string | null; label: string }
 /** An Agent's choices: Default first, then its models. */
 export type ModelGroup = { agent: string; options: ModelOption[] }
 
-/** How a `<select>` holds null, for which it has no value of its own. */
+/** How a picker or a `<select>` holds null, for which it has no value of its own. */
 export const NO_MODEL = ''
 
 export const optionValue = (model: string | null): string => model ?? NO_MODEL
@@ -60,7 +61,7 @@ export function dispatchModelGroups(
   })
 }
 
-/** How a `<select>` holds a Dispatch model: the Agent's key, a slash, the id. Default is NO_MODEL. */
+/** How a picker holds a Dispatch model: the Agent's key, a slash, the id. Default is NO_MODEL. */
 export const dispatchOptionValue = (choice: DispatchModel | null): string =>
   choice ? `${choice.agent}/${choice.model}` : NO_MODEL
 
@@ -69,6 +70,94 @@ export function fromDispatchOptionValue(value: string): DispatchModel | null {
   return value === NO_MODEL || slash < 0
     ? null
     : { agent: value.slice(0, slash), model: value.slice(slash + 1) }
+}
+
+/** The choices of a picker under one heading, or under none. */
+export type PickerGroup = {
+  key: string
+  heading: string | null
+  options: { value: string; label: string }[]
+}
+
+/**
+ * What the model picker of a Start lists for the Agent of this key. Before the models are known, or
+ * where they can't be read, Default alone. A chosen model that isn't listed stays, after Default.
+ */
+export function startPickerGroups(
+  models: Models | undefined,
+  agentKey: string,
+  chosen: string | null,
+): PickerGroup[] {
+  const found = (models && agentModelGroup(models, agentKey)?.options) || []
+  const options = found.length > 0 ? found : [{ value: null, label: 'Default' }]
+  const unlisted = chosen !== null && !options.some((option) => option.value === chosen)
+  const [first, ...rest] = options
+  const shown = [first, ...(unlisted ? [{ value: chosen, label: chosen }] : []), ...rest]
+  return [
+    {
+      key: '',
+      heading: null,
+      options: shown.map(({ value, label }) => ({ value: optionValue(value), label })),
+    },
+  ]
+}
+
+/**
+ * What the Dispatch sheet's model picker lists: Default by itself, then the models of the Agents of
+ * these keys, each Agent's under its name unless only one has any. A chosen model that isn't listed
+ * stays, after Default.
+ */
+export function dispatchPickerGroups(
+  models: Models | undefined,
+  agentKeys: string[],
+  chosen: DispatchModel | null,
+): PickerGroup[] {
+  const listed = (models ? dispatchModelGroups(models, agentKeys) : []).map((group, _, all) => ({
+    key: group.key,
+    heading: all.length > 1 ? group.agent : null,
+    options: group.options.map((option) => ({
+      value: `${group.key}/${option.value}`,
+      label: option.label,
+    })),
+  }))
+  const current = dispatchOptionValue(chosen)
+  const unlisted =
+    chosen !== null && !listed.some((group) => group.options.some((o) => o.value === current))
+  return [
+    {
+      key: '',
+      heading: null,
+      options: [
+        { value: NO_MODEL, label: 'Default' },
+        ...(unlisted ? [{ value: current, label: chosen.model }] : []),
+      ],
+    },
+    ...listed,
+  ]
+}
+
+/**
+ * The Agent and model chosen for a Start, such as "Codex · GPT-5", without those that are the
+ * default: null where both are. A model goes by its label, or by its id until that is known.
+ */
+export function startChoice(
+  agents: Agents | undefined,
+  models: Models | undefined,
+  agentKey: string | null,
+  model: string | null,
+): string | null {
+  const agent = agentOf(agents, agentKey)
+  const parts = [
+    agentKey !== null && agentKey !== agents?.default ? agent?.display_name : null,
+    model !== null ? (models ? modelLabel(models, model, agent?.key) : model) : null,
+  ]
+  return parts.filter(Boolean).join(' · ') || null
+}
+
+/** The line that says what was chosen, for a Card that offers this; null for the defaults. */
+export function startChoiceLine(offer: 'start' | 'resume', choice: string | null): string | null {
+  if (choice === null) return null
+  return offer === 'resume' ? `Start fresh uses ${choice}` : `Starts with ${choice}`
 }
 
 /** One Agent's choices: Default first, labelled with what it resolves to, then its models. */

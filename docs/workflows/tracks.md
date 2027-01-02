@@ -406,7 +406,7 @@ step's target.
 ## Running a Task
 
 `▷ Run` on the Card begins the Workflow of the Task's Track, or the Project's Triage Workflow when
-the Task is untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by
+the Task is untriaged. **Run another Workflow**, under **⋯**, still Dispatches any Workflow of the Project by
 hand. The Card shows neither where the Track's Workflow is `human`: change the Assessment or the
 Project's Tracks to run one there. A Trigger works as before: a Trigger on the Triage Workflow,
 such as `needs-triage`, begins triage, and its Approval carries over to the Track's Workflow.

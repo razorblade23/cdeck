@@ -96,7 +96,8 @@ Every list and panel has all three:
 - **Work that takes long and needs nothing more of you** is started by the press, which closes the dialog and answers at once, as **Merge** does. The button that opened it says **Merging…** and stays focusable (`aria-disabled`), and the line with the loading ring stands under it, then the result or the reason in its place. The server holds how it goes, so a reload and another device show it too. Use the ring, not a progress bar, where the length isn't known.
 - **Whether an action is offered is the backend's to say** (`can_steer`, `can_accept`, `retry`); the page only formats it.
 - **A control that can't be used now** is disabled and says why, in its tooltip or beside it. One that could never apply here isn't shown.
-- **A control opens in place** (pickers under the row, a fold, the panel) before it opens a dialog.
+- **A control opens in place** (a form under the row, a fold, the panel) before it opens a dialog. On a Card, what is rarely chosen is in its **⋯** menu, over the Cards below (`CardMenu`).
+- **An Agent or a model is chosen with one picker** everywhere a start is offered (`ChoicePicker`): a field that says its label and current choice, and unfolds its list under itself. Arrows, Home, End and a letter move in it, Enter and Space choose, and Escape closes the list alone. Forms of settings keep `select`.
 - **Only you decide.** Approving a Run, answering a Gate, opening a Pull request and merging one are always a press of yours, with the text you approve in view, or a Merge step you allowed on a Project (ADR-0042). Where it can't be taken back, say so before: "Your Answer is final."
 
 ### Asking first

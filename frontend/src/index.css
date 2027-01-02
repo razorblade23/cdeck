@@ -223,8 +223,15 @@ button:not(.icon-button)[data-variant='danger'][aria-disabled='true']:focus-visi
   border-color: color-mix(in srgb, var(--raised-border) 50%, transparent);
 }
 
-.chip-button[data-marked][aria-disabled='true']:focus-visible {
-  border-color: color-mix(in srgb, var(--warning) 50%, transparent);
+/* The Track's chip shows a state, which isn't dimmed: its tooltip says why it can't be pressed. */
+.chip-button[data-tone][aria-disabled='true']:focus-visible {
+  border-color: var(--chip-edge);
+  -webkit-text-fill-color: currentcolor;
+}
+
+.icon-button[data-variant='outline'][aria-disabled='true']:focus-visible {
+  background-color: color-mix(in srgb, var(--button-bg) 50%, transparent);
+  border-color: color-mix(in srgb, var(--button-border) 50%, transparent);
 }
 
 .continue-fresh-line .chip-button[aria-disabled='true']:focus-visible {
@@ -722,8 +729,8 @@ a.panel-primary {
   color: var(--muted);
 }
 
-.panel-pickers > label {
-  flex: 1 1 auto;
+.panel-pickers > .choice-picker {
+  flex: 1 1 11rem;
 }
 
 .panel-pickers > small {
@@ -1820,11 +1827,15 @@ a.panel-primary {
 .new-session-pickers {
   order: 1;
   flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: flex-end;
+  gap: 0.375rem 0.5rem;
 }
 
-.new-session-pickers label {
-  white-space: nowrap;
+.new-session-pickers > .choice-picker {
+  flex: 0 1 18rem;
 }
 
 .card-list {
@@ -2195,8 +2206,8 @@ a.panel-primary {
   padding-inline: calc(0.5rem + 1px);
 }
 
-/* A field's label, such as Model:, keeps its word whole: the Card's break-anywhere wrapping is for
-   its long titles and labels, and the field beside it narrows instead. */
+/* A field's label keeps its word whole: the Card's break-anywhere wrapping is for its long titles
+   and labels, and the field beside it narrows instead. */
 :where(.card-part > *) {
   min-width: 0;
 }
@@ -2239,8 +2250,9 @@ a.panel-primary {
   gap: 0.25rem;
 }
 
-/* The Card's action bar: its Session state or its Run's line, then icons in one wrapping row. What a
-   control opens goes under the whole row, in the order the controls come. */
+/* The Card's action bar: its Session state or its Run's line, then icons in one wrapping row, the
+   last of them held at the right end of its last line. What a control opens goes under the whole
+   row, in the order the controls come: a part of the row, so it isn't put in a box within it. */
 .card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2260,7 +2272,21 @@ a.panel-primary {
   margin: 0.25rem 0 0;
 }
 
-.card-pickers,
+/* The menu of other ways to start and Move, which never part. */
+.card-actions-end {
+  display: inline-flex;
+  gap: inherit;
+  margin-left: auto;
+}
+
+/* The Agent and model chosen, where they aren't the defaults. */
+.card-choice {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .move-to {
   display: flex;
   flex-wrap: wrap;
@@ -2269,54 +2295,129 @@ a.panel-primary {
   font-size: 0.8125rem;
 }
 
-/* Move on a Card: a short menu of the Columns over the Cards below, the Task's own one ticked. */
-.move-menu-anchor {
+/* A Card's menu (CardMenu), over the Cards below: Move's, a short list of the Columns with the
+   Task's own one ticked, and the one of other ways to start, in headed parts. */
+.card-menu-anchor {
   position: relative;
   display: inline-flex;
 }
 
-.move-menu {
+.card-menu {
   position: absolute;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: 0.125rem;
   min-width: 9rem;
   padding: 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: var(--control-radius);
-  animation: move-menu-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: card-menu-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.move-menu button {
+/* Its own ring would be cut off by what is around it. */
+.card-menu:focus-visible {
+  outline-offset: -2px;
+}
+
+.start-menu {
+  width: 19rem;
+  border-radius: 10px;
+}
+
+.card-menu-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.125rem;
+  padding: 0.25rem;
+}
+
+.card-menu-part + .card-menu-part {
+  margin-top: 0.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.card-menu-heading {
+  margin: 0 0 0.25rem;
+  padding-inline: calc(0.625rem + 1px);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.start-menu-pickers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+}
+
+.start-menu-fresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  font-size: 0.875rem;
+}
+
+/* Loading, a problem, or why the Workflow above can't be used. */
+.card-menu-note {
+  display: block;
+  padding: 0 calc(0.625rem + 1px) 0.375rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.card-menu-row + .card-menu-note {
+  margin-top: -0.375rem;
+}
+
+.card-menu-note:not([role='alert']) {
+  color: var(--muted);
+}
+
+.card-menu-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
   min-height: 2.25rem;
-  padding: 0 0.625rem;
+  padding: 0.25rem 0.625rem;
   font-size: 0.875rem;
+  line-height: 1.35;
   text-align: left;
   background: transparent;
   border-color: transparent;
   border-radius: calc(var(--control-radius) - 2px);
 }
 
+/* Inside the menu, which would cut the ring off. */
+.card-menu-row:focus-visible {
+  outline-offset: -2px;
+}
+
 /* The Column the Task is in: named, ticked, and not a choice. Plain text, not dimmed. */
-.move-menu button[aria-current] {
+.card-menu-row[aria-current] {
   color: var(--muted);
   opacity: 1;
 }
 
-.move-menu button[aria-current] .icon {
+.card-menu-row[aria-current] .icon {
   color: var(--accent);
 }
 
 @media (hover: hover) {
-  .move-menu button:hover:not(:disabled) {
+  .card-menu-row:hover:not(:disabled) {
     background-color: var(--selected-bg);
     border-color: transparent;
   }
 }
 
-@keyframes move-menu-in {
+@keyframes card-menu-in {
   from {
     opacity: 0;
     transform: translateY(-4px) scale(0.98);
@@ -2324,9 +2425,145 @@ a.panel-primary {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .move-menu {
+  .card-menu {
     animation: none;
   }
+}
+
+/* The picker of an Agent or a model (ChoicePicker): a field with its label and current choice, which
+   unfolds its list in place, under it. */
+.choice-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.choice-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--text);
+}
+
+.choice-field[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+
+.choice-current {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice-label {
+  color: var(--muted);
+}
+
+.choice-field > .icon {
+  color: var(--muted);
+}
+
+.choice-problem {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.choice-list {
+  max-height: 16rem;
+  padding: 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+/* In a menu only the menu scrolls. */
+.card-menu .choice-list {
+  max-height: none;
+  overflow: visible;
+}
+
+.choice-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  border-radius: calc(var(--control-radius) - 2px);
+  cursor: pointer;
+}
+
+.choice-option:focus-visible {
+  outline-offset: -2px;
+}
+
+.choice-option[aria-selected='true'] {
+  background: var(--selected-bg);
+}
+
+.choice-option > .icon {
+  color: var(--label-text);
+}
+
+@media (hover: hover) {
+  .choice-option:not([aria-selected='true']):hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+}
+
+.choice-heading {
+  padding: 0.5rem 0.5rem 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+/* The phone layout: as tall as other controls to tap. These outrank its rules for buttons. */
+@media (max-width: 600px) {
+  .choice-picker .choice-field,
+  .choice-option {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+}
+
+/* Start, or Resume and Start fresh, in words with the pickers after them. */
+.start-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+.start-offer > small {
+  align-self: center;
+}
+
+.start-offer > button {
+  min-height: 2.25rem;
+}
+
+.start-offer > .choice-picker {
+  flex: 0 1 16rem;
+}
+
+/* The Dispatch sheet's. */
+.run-stack > .choice-picker {
+  max-width: 24rem;
 }
 
 /* The Assessment form under a Card's row: Kind and Effort side by side, the Areas as tick pills. */
@@ -2465,6 +2702,20 @@ section[aria-label='Priority'] .fold-summary {
   color: var(--danger);
 }
 
+/* As quiet as a default button, for an action that isn't the first one of its row. */
+.icon-button[data-variant='outline'] {
+  color: var(--text);
+  background-color: var(--button-bg);
+  border-color: var(--button-border);
+}
+
+@media (hover: hover) {
+  .icon-button[data-variant='outline']:hover:not([aria-disabled='true']) {
+    background-color: color-mix(in srgb, var(--accent) 12%, var(--button-bg));
+    border-color: var(--accent);
+  }
+}
+
 .icon-button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
@@ -2492,9 +2743,97 @@ section[aria-label='Priority'] .fold-summary {
   border-radius: 999px;
 }
 
-.chip-button[data-marked] {
-  color: var(--warning);
-  border-color: var(--warning);
+/* The Track's chip: its text and edge wear the colour of a state, never its ground. A long name is
+   cut, whole in the tooltip, and leaves room for what stands at the row's right end. */
+.chip-button[data-tone] {
+  --chip-tone: var(--muted);
+  --chip-edge: var(--raised-hover-border);
+  min-width: 0;
+  max-width: min(13rem, calc(100% - 4.75rem));
+  color: var(--chip-tone);
+  border-color: var(--chip-edge);
+  opacity: 1;
+}
+
+.chip-button[data-tone='needs-you'] {
+  --chip-tone: var(--warning);
+  --chip-edge: var(--warning);
+}
+
+.chip-button[data-tone='failed'] {
+  --chip-tone: var(--danger);
+  --chip-edge: var(--danger);
+}
+
+.chip-button:is([data-tone='running'], [data-tone='working']) {
+  --chip-tone: var(--state-working);
+  --chip-edge: var(--state-working);
+}
+
+.chip-button[data-tone='untriaged'] {
+  border-style: dashed;
+}
+
+.chip-name {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* While its Run is Running, one short light goes round the chip's edge, which is dimmer under it.
+   It follows a path, so that it is as fast along the sides as round the ends. The mask leaves only
+   the edge of it to see. Without motion the edge is whole and still. */
+.chip-light {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (offset-path: inset(0 round 1px)) and (mask-composite: exclude) {
+    .chip-button[data-tone='running'] {
+      --chip-edge: color-mix(in srgb, var(--state-working) 45%, transparent);
+    }
+
+    .chip-light {
+      display: block;
+      position: absolute;
+      inset: -1px;
+      padding: 1px;
+      border-radius: inherit;
+      overflow: hidden;
+      pointer-events: none;
+      mask:
+        linear-gradient(#000 0 0) content-box exclude,
+        linear-gradient(#000 0 0);
+    }
+
+    .chip-light::before {
+      content: '';
+      position: absolute;
+      width: 1.75rem;
+      height: 1.75rem;
+      background: radial-gradient(
+        closest-side,
+        color-mix(in srgb, var(--state-working) 30%, var(--text)),
+        var(--state-working) 45%,
+        transparent
+      );
+      offset-path: inset(0 round 999px);
+      offset-rotate: 0deg;
+      animation: chip-light 3s linear infinite;
+    }
+  }
+}
+
+@keyframes chip-light {
+  from {
+    offset-distance: 0%;
+  }
+
+  to {
+    offset-distance: 100%;
+  }
 }
 
 /* The phone layout: as tall as other controls to tap, a little narrower so that a Card's row of
@@ -2533,8 +2872,18 @@ section[aria-label='Priority'] .fold-summary {
     font-size: 0.75rem;
   }
 
-  /* Rows in the Move menu: as tall as other controls to tap, at the menu's own text size. */
-  .phone-column .move-menu button {
+  /* So that it stays on the one line with the icons of a Card that has a Pull request too. */
+  .phone-column .chip-button[data-tone] {
+    max-width: 8rem;
+  }
+
+  /* The same as in the wide layout, in full. */
+  .phone-column .card-title {
+    font-size: 0.95rem;
+  }
+
+  /* Rows in a Card's menu: as tall as other controls to tap, at the menu's own text size. */
+  .phone-column .card-menu :is(.card-menu-row, .start-menu-fresh) {
     min-height: 2.75rem;
     font-size: 1rem;
   }
@@ -2983,8 +3332,9 @@ form.fits-phone,
   height: 1.25rem;
 }
 
-/* Room between a Card's parts, so that one isn't tapped for another. */
-.phone-column li > * + * {
+/* Room between the parts of an item, so that one isn't tapped for another. A Card's have their own,
+   which an empty part doesn't add to. */
+.phone-column li:where(:not(.card)) > * + * {
   margin-top: 0.4rem;
 }
 
@@ -4010,12 +4360,6 @@ button.run-track-reason[aria-expanded='true'] {
     min-height: 2.25rem;
     padding-block: calc((2.25rem - 2px - 1.35em) / 2);
     font-size: 0.8125rem;
-  }
-
-  /* Up into the room under the title, which its own padding already leaves, so that the line sits
-     as close to the title as to the row below. */
-  .phone-column .card-runs > .run-card-line:first-child {
-    margin-top: -0.375rem;
   }
 }
 

@@ -11,6 +11,7 @@ import {
   toggleArea,
   trackLabel,
   trackSourceText,
+  trackState,
 } from './track.ts'
 
 test('a Task without a Track is shown as untriaged', () => {
@@ -143,4 +144,51 @@ test('a Track that started no Run says it waits for your Dispatch', () => {
     }),
     'Set by triage in Run #7: One file. It is waiting for your Dispatch (▷ Run)',
   )
+})
+
+const settled = { track: 'small', track_awaits_dispatch: false, has_unfinished_run: false }
+
+test('a Track’s chip shows the state of the latest Run that needs you, works or Failed', () => {
+  const task = { ...settled, has_unfinished_run: true }
+  for (const [latest, tone, words] of [
+    ['at_gate', 'needs-you', 'At a Gate'],
+    ['asking', 'needs-you', 'Has questions'],
+    ['running', 'running', 'Running'],
+    ['at_join', 'working', 'At a Join'],
+    ['queued', 'working', 'Queued'],
+    ['failed', 'failed', 'Last Run Failed'],
+  ] as const) {
+    assert.deepEqual(trackState(task, latest, false), { tone, words })
+  }
+})
+
+test('a Run’s state wins over a waiting Assessment, and over none', () => {
+  const waiting = { ...settled, track_awaits_dispatch: true }
+  assert.equal(trackState(waiting, 'failed', true).tone, 'failed')
+  assert.equal(trackState({ ...settled, track: null }, 'running', false).tone, 'running')
+})
+
+test('an Assessment waits for your Dispatch only where the Card offers Run', () => {
+  const waiting = { ...settled, track_awaits_dispatch: true }
+  const state = { tone: 'needs-you', words: 'Waits for your Dispatch' }
+  assert.deepEqual(trackState(waiting, undefined, true), state)
+  assert.deepEqual(trackState(waiting, 'completed', true), state)
+  assert.equal(trackState(waiting, undefined, false).tone, 'quiet')
+})
+
+test('a chip with nothing under way is grey, and says so', () => {
+  assert.deepEqual(trackState({ ...settled, track: null }, undefined, true), {
+    tone: 'untriaged',
+    words: 'Untriaged',
+  })
+  assert.deepEqual(trackState(settled, undefined, true), { tone: 'quiet', words: 'No Run yet' })
+  assert.deepEqual(trackState(settled, 'completed', true), {
+    tone: 'quiet',
+    words: 'Last Run Completed',
+  })
+  // The Runs not read yet: only what the Task itself tells.
+  assert.deepEqual(trackState({ ...settled, has_unfinished_run: true }, undefined, false), {
+    tone: 'quiet',
+    words: 'Has an unfinished Run',
+  })
 })

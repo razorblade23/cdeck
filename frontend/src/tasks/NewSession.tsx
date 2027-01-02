@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { useAgents } from '../agents/api'
 import { agentOf } from '../agents/agents'
 import { Icon } from '../icons'
-import { ModelPicker } from './ModelPicker'
-import { AgentPicker, type Opening } from './SessionControls'
+import { AgentPicker, ModelPicker } from './ModelPicker'
+import type { Opening } from './SessionControls'
 
 /**
  * **New session** for a Project: a button that makes a Local Task in Now and opens a Session on it
  * sent no prompt, as if the Agent were run in a terminal. The Agent and model pickers are behind a
- * chevron, as on a Card, and are Default until chosen. No Starter skill is asked about.
+ * chevron and are Default until chosen. No Starter skill is asked about.
  */
 export function NewSession({ projectId, opening }: { projectId: number; opening: Opening }) {
   const [model, setModel] = useState<string | null>(null)
@@ -36,11 +36,11 @@ export function NewSession({ projectId, opening }: { projectId: number; opening:
           aria-expanded={choosing}
           onClick={() => setChoosing(!choosing)}
         >
-          <Icon name="chevronDown" />
+          <Icon name="chevronDown" className="fold-chevron" />
         </button>
       </span>
       {choosing && (
-        <div className="card-pickers new-session-pickers">
+        <div className="new-session-pickers">
           <AgentPicker
             value={chosen?.key ?? null}
             onChange={(key) => {

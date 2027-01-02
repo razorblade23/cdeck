@@ -109,7 +109,7 @@ The [Task panel](#the-task-panel) of a Task in Intake shows **Take on** and **Tu
 
 ## New session
 
-**Now**'s heading carries **New session**, with a chevron for the Agent and model pickers: it makes a Local Task in **Now** and opens a [Session on it with no prompt](sessions.md#new-session). The Task counts towards the [WIP limit](#board-layout) like any other, so a full Now asks for a Swap.
+**Now**'s heading carries **New session**, with a chevron for the [Agent and model pickers](sessions.md#choosing-a-model): it makes a Local Task in **Now** and opens a [Session on it with no prompt](sessions.md#new-session). The Task counts towards the [WIP limit](#board-layout) like any other, so a full Now asks for a Swap.
 
 ## Adding a Task
 
@@ -132,13 +132,39 @@ If a file doesn't arrive the others still do, and the form stays open with the T
 A Card keeps to its title, [its own Priority](#priority) where one is set, and one row of controls under it, the controls shown as icons that name themselves in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:
 
 - the [Session state](sessions.md#session-state), then **Open terminal** and **Stop**, while a Session is live; in the [phone layout](phone.md#phone-layout) the state is a line of its own above the icons, so that they keep to one row;
-- otherwise, while the Task has an unfinished Run and isn't in Done, the [Run's line](workflows/using.md#on-the-card), in words, in the place of **Start**, **Resume**, **Start fresh** and the pickers. Only the Card leaves those out: the Task panel, the Focus view and the Terminal page offer them as before;
-- otherwise **Start**, or **Resume** and **Start fresh**, with a chevron that shows the Agent and model pickers under the row, marked with a dot while a choice other than the default stands;
-- **▷ Run** and **Run another Workflow…** ([Workflows](workflows/using.md)), unless the Workflow of the Task's Track is `human`;
-- the Track the Project's rules give the Task's Assessment, as a chip (`untriaged` without an Assessment) that opens the **Assessment** form: Kind and Effort as selects, the Project's Areas as tick pills, an optional reason, **Save Assessment**, **Clear Assessment** (which makes the Task untriaged) and **Cancel**. The Track can't be set, and the form can't be opened while the Task has an unfinished Run: the chip is disabled and its tooltip says why. The chip is amber while the Assessment waits for your Dispatch, and its tooltip says what the Assessment is and where it came from. A refusal shows under the form, with its reason. Under the row the Card says the Assessment in a line, "technical · small · ui → rule 3, small" (Kind · Effort · Areas, then the place and name of the rule that matched), and, where `▷ Run` can begin nothing, why (a `human` Track, a Track with no Workflow, or a Workflow that is invalid or doesn't name the Project);
-- **Pull request**, and in the [phone layout](phone.md#move) **Move**. The Task panel has **Move** at every width.
+- otherwise, while the Task has an unfinished Run and isn't in Done, the [Run's line](workflows/using.md#on-the-card), in words, in the place of **Start** or **Resume** and of the **⋯** menu. Only the Card leaves those out: the Task panel, the Focus view and the Terminal page offer them as before;
+- otherwise **Start** or **Resume**, the one filled button a Card has;
+- **▷ Run** ([Workflows](workflows/using.md)), outlined, unless the Workflow of the Task's Track is `human`;
+- the Track the Project's rules give the Task's Assessment, as a chip (`untriaged` without an Assessment) that opens the **Assessment** form: Kind and Effort as selects, the Project's Areas as tick pills, an optional reason, **Save Assessment**, **Clear Assessment** (which makes the Task untriaged) and **Cancel**. The Track can't be set, and the form can't be opened while the Task has an unfinished Run: the chip is disabled and its tooltip says why. Its colour is [a state](#the-tracks-chip), which its tooltip says first, then what the Assessment is and where it came from. A long name is cut to one line, whole in the tooltip. A refusal shows under the form, with its reason. Under the row the Card says the Assessment in a line, "technical · small · ui → rule 3, small" (Kind · Effort · Areas, then the place and name of the rule that matched), and, where `▷ Run` can begin nothing, why (a `human` Track, a Track with no Workflow, or a Workflow that is invalid or doesn't name the Project);
+- **Pull request**;
+- at the right end of the row's last line, and never parted, **⋯** ([More ways to start](#more-ways-to-start)) and, in the [phone layout](phone.md#move), **Move**. The Task panel has **Move** at every width.
 
-What a control opens, such as the pickers, the Track form or the list of Workflows, opens under the whole row. **Move** is the exception: its Columns open in a small menu over the Cards below, so the Card keeps its height. The Task panel and the Focus view keep their controls in words.
+The Track's form opens under the whole row. **⋯** and **Move** open a menu over the Cards below, or above where there is no room, so the Card keeps its height. One is open at a time: it closes on a choice that ends it, on Escape, on a press elsewhere and when the focus leaves it. The Task panel and the Focus view keep their controls in words.
+
+### More ways to start
+
+**⋯** holds what is rarely chosen, in up to two parts:
+
+- **Start with**: the [Agent and model pickers](sessions.md#choosing-a-model). Where the Card offers **Resume** it is called **Start fresh with**, and has **Start fresh** under the pickers. It is there only where the Card offers **Start** or **Resume**.
+- **Run another Workflow**: every Workflow that names the Project. One that can't be used stays listed, disabled, with its reason. It is there only where the Card has **▷ Run**.
+
+With neither part, as in Done or while the Task has an unfinished Run, there is no **⋯**. A choice other than the defaults marks it with a dot and shows under the row, as "Starts with Codex · GPT-5" or "Start fresh uses Codex · GPT-5". It goes back to the defaults after a start, once the Card no longer offers one, and on a reload.
+
+### The Track's chip
+
+The first of these that applies gives its colour, on its text and edge:
+
+| State | Colour |
+| --- | --- |
+| The latest Run is At a Gate or Has questions | Amber |
+| The latest Run is Running | Blue, with a light going round the edge |
+| The latest Run is At a Join or Queued | Blue |
+| The latest Run Failed | Rose |
+| The Assessment waits for your Dispatch, and the Card has **▷ Run** | Amber |
+| The Task is untriaged | Grey, with a dashed edge |
+| Anything else, such as a Session with no Run | Grey |
+
+The light stands still, as a whole edge, where the device asks for reduced motion.
 
 ## Priority
 

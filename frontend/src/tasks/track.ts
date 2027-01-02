@@ -1,3 +1,4 @@
+import { runListLabel, type RunState } from '../workflows/runStates.ts'
 import type { Task } from './api'
 
 export type Track = NonNullable<Task['track']>
@@ -5,6 +6,44 @@ export type Track = NonNullable<Task['track']>
 /** What a Card shows for a Task's Track: its name, or `untriaged` without one. */
 export function trackLabel(task: Pick<Task, 'track'>): string {
   return task.track ?? 'untriaged'
+}
+
+/** What a Track's chip wears: a state's colour, or none, with a light on its edge for `running`. */
+export type TrackTone = 'needs-you' | 'running' | 'working' | 'failed' | 'untriaged' | 'quiet'
+
+/** The chip's words where the Assessment waits for you to Dispatch it. */
+export const WAITS_FOR_DISPATCH = 'Waits for your Dispatch'
+
+const RUN_TONES: Partial<Record<RunState, TrackTone>> = {
+  at_gate: 'needs-you',
+  asking: 'needs-you',
+  running: 'running',
+  at_join: 'working',
+  queued: 'working',
+  failed: 'failed',
+}
+
+/**
+ * The state the Track's chip shows, with its words for the tooltip: that of the Task's latest Run
+ * where it is unfinished or Failed, else whether the Assessment waits for your Dispatch, else
+ * whether there is a Track at all. `latest` is the state of the Run its Run line shows, undefined
+ * until that is read or where there is none; `offersRun` is whether the Card has `▷ Run`.
+ */
+export function trackState(
+  task: Pick<Task, 'track' | 'track_awaits_dispatch' | 'has_unfinished_run'>,
+  latest: RunState | undefined,
+  offersRun: boolean,
+): { tone: TrackTone; words: string } {
+  const ofRun = latest && RUN_TONES[latest]
+  if (ofRun) {
+    return { tone: ofRun, words: latest === 'failed' ? 'Last Run Failed' : runListLabel(latest) }
+  }
+  if (task.track_awaits_dispatch && offersRun) {
+    return { tone: 'needs-you', words: WAITS_FOR_DISPATCH }
+  }
+  if (task.track === null) return { tone: 'untriaged', words: 'Untriaged' }
+  if (latest) return { tone: 'quiet', words: `Last Run ${runListLabel(latest)}` }
+  return { tone: 'quiet', words: task.has_unfinished_run ? 'Has an unfinished Run' : 'No Run yet' }
 }
 
 /** The Assessment in a line: Kind · Effort · Areas, or null while it is untriaged. */
