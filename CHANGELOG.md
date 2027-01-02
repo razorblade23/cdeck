@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Browser tests that catch breakage in cdeck's pages and daily flows ([#746](https://github.com/razorblade23/cdeck/pull/746))
 - A Tab stop on an ended Terminal shows no focus ([#745](https://github.com/razorblade23/cdeck/pull/745))
 - Completed tasks do not show up on the board, but are completed as runs in desk. ([#744](https://github.com/razorblade23/cdeck/pull/744))
 
