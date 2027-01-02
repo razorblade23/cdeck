@@ -56,7 +56,7 @@ export function ModelFields({ source, step }: Props<'model'>) {
       </fieldset>
       <FailsOn {...part} />
       <Ask {...part} />
-      <AssessFields {...part} />
+      <AssessFields {...part} onBackend={readBackend(source.text, path) !== null} />
     </>
   )
 }

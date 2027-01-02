@@ -2,6 +2,7 @@
 not worth doing, its Run waits at a Gate cdeck adds, to accept or refuse.
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from track_helpers import add_kinds, assess, pick, project_of
 from workflow_helpers import minimal, write_workflow
 from worktree_helpers import switched_on
 
+from cdeck.board.models import Note, utcnow
 from cdeck.workflows.models import Attempt, Run, Step
 
 FIELDS = """\
@@ -189,6 +191,141 @@ def test_the_task_itself_unknown_numbers_and_repeats_are_dropped(
     run = triage(client, task)
 
     assert [t["number"] for t in run["suggestion"]["related"]] == [other["number"]]
+
+
+def test_a_number_that_no_task_can_have_is_dropped(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = suggesting(client, tmp_path, workflows)
+    other = make_task(client, project["id"], "Open")
+    says(claude, said("duplicate", 10**20, -(10**20), 0, other["number"]))
+
+    run = triage(client, task)
+
+    assert_waits(client, task, run, "duplicate")
+    assert [t["number"] for t in run["suggestion"]["related"]] == [other["number"]]
+
+
+# --- A Task below this one ------------------------------------------------------------------
+
+
+def test_a_task_below_this_one_is_not_what_it_duplicates(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = suggesting(client, tmp_path, workflows)
+    child = make_task(client, project["id"], "Part", parent_id=task["id"])
+    below = make_task(client, project["id"], "Part of the part", parent_id=child["id"])
+    parked = intake_task(client, project, "Parked part")
+    change(client, parked, parent_id=child["id"])
+    says(claude, said("duplicate", child["number"], below["number"], parked["number"]))
+
+    run = triage(client, task)
+
+    assert_went_on(client, task, run)
+    assert [notes_of(client, t) for t in (child, below, parked)] == [[], [], []]
+
+
+def test_only_those_not_below_this_one_are_listed_as_duplicates(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = suggesting(client, tmp_path, workflows)
+    child = make_task(client, project["id"], "Part", parent_id=task["id"])
+    other = make_task(client, project["id"], "Open")
+    says(claude, said("duplicate", child["number"], other["number"]))
+
+    run = triage(client, task)
+
+    assert [t["number"] for t in run["suggestion"]["related"]] == [other["number"]]
+
+
+def test_a_duplicate_of_a_task_above_this_one_waits_at_a_gate(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = suggesting(client, tmp_path, workflows)
+    parent = make_task(client, project["id"], "Whole")
+    change(client, task, parent_id=parent["id"])
+    says(claude, said("duplicate", parent["number"]))
+
+    run = triage(client, task)
+
+    assert_waits(client, task, run, "duplicate")
+    assert [t["number"] for t in run["suggestion"]["related"]] == [parent["number"]]
+
+
+def test_a_related_task_moved_below_this_one_is_left_out_on_accept(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = suggesting(client, tmp_path, workflows)
+    first, second = (make_task(client, project["id"], t) for t in ("First", "Second"))
+    says(claude, said("duplicate", first["number"], second["number"]))
+    run = triage(client, task)
+    change(client, first, parent_id=task["id"])
+
+    run = answered(client, run, "accept", children="wontfix")
+
+    assert [t["number"] for t in run["suggestion"]["related"]] == [second["number"]]
+    assert by_cdeck(client, first) == []
+    assert len(by_cdeck(client, second)) == 1
+
+
+def test_a_duplicate_of_tasks_all_moved_below_it_is_not_accepted(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = suggesting(client, tmp_path, workflows)
+    other = make_task(client, project["id"], "Open")
+    says(claude, said("duplicate", other["number"]))
+    run = triage(client, task)
+    change(client, other, parent_id=task["id"])
+
+    refused = answer(client, run, "accept", children="wontfix")
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["reason"] == "suggestion_related_gone"
+    assert get_run(client, run["id"])["state"] == "at_gate"
+    assert read(client, task["id"])["column"] != "done"
+    assert read(client, other["id"])["column"] != "done"
+
+
+def test_a_note_in_intake_of_a_deleted_run_with_the_same_id_does_not_count(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = suggesting(client, tmp_path, workflows)
+    parked = intake_task(client, project, "Parked")
+    output = said("duplicate", parked["number"], kind="human")
+    says(claude, output, output)
+    first = triage(client, task)
+    delete(client, task)
+    second = make_task(client, project["id"], "Second")
+
+    run = triage(client, second)
+
+    assert run["id"] == first["id"]  # the deleted Run's id was given out again
+    assert len(by_cdeck(client, parked)) == 2
+
+
+def test_a_triage_note_of_a_deleted_run_with_the_same_id_does_not_count(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = suggesting(client, tmp_path, workflows)
+    with Session(client.app.state.engine) as db:
+        db.add(
+            Note(
+                task_id=task["id"],
+                author="cdeck",
+                text="From a deleted Run.",
+                category="triage",
+                run_id=1,
+                step_key="triage",
+                created_at=utcnow() - timedelta(days=1),
+            )
+        )
+        db.commit()
+    says(claude, said("none"))
+
+    run = triage(client, task)
+
+    assert run["id"] == 1
+    assert "In chapter 3." in by_cdeck(client, task)
 
 
 def test_a_duplicate_of_nothing_goes_on(

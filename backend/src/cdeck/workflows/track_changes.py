@@ -38,7 +38,7 @@ from cdeck.workflows.run_lookup import (
     last_attempt,
     matching_field,
 )
-from cdeck.workflows.suggestion import Suggestion
+from cdeck.workflows.suggestion import Assessed, Suggestion
 
 
 @dataclass(frozen=True)
@@ -171,23 +171,14 @@ def change_assessment(
         return False
     # The Assessment is accepted. The Note is written before it is saved or a Gate waits for it.
     assert task.id is not None
-    assessment_note.write(db, run.id, task.id, step.key, change.note)
+    assessment_note.write(db, run, task.id, step.key, change.note)
     after = routing.Assessment(kind, effort, frozenset(areas))
     if before is None:
+        assessed = Assessed(kind, effort, areas, change.reason, local)
         if change.suggestion is None or not suggestion.hold(
-            ctx,
-            db,
-            run,
-            step,
-            task,
-            project,
-            change.suggestion,
-            after,
-            areas,
-            change.reason,
-            local,
+            ctx, db, run, step, task, project, change.suggestion, assessed
         ):
-            first_assessment(ctx, db, run, task, project, after, areas, change.reason, local=local)
+            first_assessment(ctx, db, run, task, project, assessed)
         return False
     found = routing.route(after, project.track_rules)
     # The Track the Run is on is the one it recorded as it began, not what today's rules give
@@ -234,24 +225,22 @@ def first_assessment(
     run: Run,
     task: Task,
     project: Project,
-    after: routing.Assessment,
-    areas: list[str],
-    reason: str,
+    assessed: Assessed,
     *,
-    local: bool,
     by_answer: bool = False,
 ) -> None:
     """Save the Task's first Assessment, end the Run and begin the Workflow of its Track, as
     Triage's Run does, whether it did so at once or after your Answer to its suggestion.
     """
+    after = assessed.assessment
     found = routing.route(after, project.track_rules)
-    _save_assessment(task, after, areas, "triage", run, reason)
-    run.track_to, run.track_to_reason = found.track.name, reason
+    _save_assessment(task, after, assessed.areas, "triage", run, assessed.reason)
+    run.track_to, run.track_to_reason = found.track.name, assessed.reason
     end_run_at_step(ctx, db, run, by_answer=by_answer)
     # A carried Approval is not passed on twice. (Normally unreachable: a Run begun by a carried
     # Approval is on a triaged Task, and an Assessment is not cleared while a Run is unfinished.)
     carried = run.carried_from_run_id is not None and run.approved_by_gate is None
-    _begin_follow_on(ctx, db, run, task, project, found, local=local, carried=carried)
+    _begin_follow_on(ctx, db, run, task, project, found, local=assessed.local, carried=carried)
 
 
 @dataclass(frozen=True)

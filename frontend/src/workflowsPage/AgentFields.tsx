@@ -5,6 +5,7 @@ import { useId } from 'react'
 import {
   addOutputField,
   addAssess,
+  assessChoices,
   type AgentLimit,
   type AgentStep,
   chooseGrant,
@@ -559,8 +560,13 @@ const SUGGEST_NAMES: Record<SuggestField, string> = {
   related: 'Related Tasks field',
 }
 
+type AssessProps = Part & {
+  /** A Model step with a `backend`, which may have no Note and no suggestion. */
+  onBackend?: boolean
+}
+
 /** The Step's `assess:`: what it says of the Task's Assessment, in terms of its output fields. */
-export function AssessFields({ source, path, agent }: Part) {
+export function AssessFields({ source, path, agent, onBackend = false }: AssessProps) {
   const edits = useFieldEdits(source)
   const { assess } = agent
   return (
@@ -597,6 +603,7 @@ export function AssessFields({ source, path, agent }: Part) {
               agent={agent}
               field={key}
               label={ASSESS_NAMES[key]}
+              refused={onBackend && key === 'note'}
             />
           ))}
           {SUGGEST_FIELDS.map((key) => (
@@ -608,6 +615,7 @@ export function AssessFields({ source, path, agent }: Part) {
               field={key}
               label={SUGGEST_NAMES[key]}
               suggested
+              refused={onBackend}
             />
           ))}
           <button
@@ -630,7 +638,7 @@ export function AssessFields({ source, path, agent }: Part) {
  * `suggest:` keys, names among all of them.
  */
 function AssessPicker(
-  props: Part & { label: string } & (
+  props: Part & { label: string; refused: boolean } & (
       | { field: AssessField; suggested?: false }
       | { field: SuggestField; suggested: true }
     ),
@@ -646,9 +654,12 @@ function AssessPicker(
     props.suggested
       ? setSuggestField(source.text, path, props.field, value)
       : setAssessField(source.text, path, props.field, value)
-  const names = [
-    ...new Set([...agent.output.map((output) => output.name), ...(chosen ? [chosen] : [])]),
-  ]
+  const names = assessChoices(
+    agent.output.map((output) => output.name),
+    chosen,
+    props.refused,
+  )
+  if (names === null) return null
   return (
     <div className="run-stack">
       <label htmlFor={id}>{label}</label>
