@@ -31,10 +31,15 @@ TRACK_GATE_KEY = "cdeck:track"
 # The Answers of the Track Gate: `go` changes the Track, `no` leaves it.
 TRACK_GO, TRACK_NO = "go", "no"
 
+# The key of the Gate cdeck adds to a Triage Run whose suggestion needs the user (ADR-0089), and
+# its Answers.
+SUGGESTION_GATE_KEY = "cdeck:suggestion"
+SUGGESTION_ACCEPT, SUGGESTION_REFUSE = "accept", "refuse"
+
 
 def is_cdecks_gate(key: str) -> bool:
     """Whether cdeck wrote the Gate with this key itself."""
-    return key == TRACK_GATE_KEY or branch_merging.is_gate_key(key)
+    return key in (TRACK_GATE_KEY, SUGGESTION_GATE_KEY) or branch_merging.is_gate_key(key)
 
 
 def latest_of_each_task(task_ids: Collection[int] | None = None) -> Subquery:

@@ -321,6 +321,8 @@ the Draft and the form. A save without having opened the Draft leaves it waiting
   Run. On a Triage step `kind` and `effort` must be given (`areas` may be empty), or the Step fails
   (`assessment_incomplete`). A Kind or Area removed while the Step ran fails it too
   (`assessment_value_removed`), and it can be retried.
+  Where `assess:` names a `note`, that field is written on the Task as a Note of the Category
+  `triage` ([spec](spec.md#the-note-of-an-assessment-adr-0089)).
 - **An Escalate**, an `assess:` that fires on a Task that is already triaged, revises the
   Assessment from inside a Run ([below](#an-escalate)).
 - **You** change it on the Card, or over the API, while the Task has no Unfinished Run
@@ -370,6 +372,82 @@ Assessment), by its name alone: a Run Dispatched by hand with another Workflow c
 A Run begun by a carried-over Approval has no Approval of its own, and under these rules every
 move but to `human` goes through the Gate anyway, so a move to `human` from such a Run still only
 notifies. The Desk lists a Run At this Gate with the old and new Track (`track_from`, `track_to`).
+
+### A Close suggestion (ADR-0089)
+
+A Triage step's `assess:` may name `suggest:` ([spec](spec.md#a-suggestion-adr-0089)). Where the
+output suggests that a Task is a duplicate (`duplicate`), already done (`already_done`) or not
+worth doing (`not_worth_doing`), a **Close suggestion**, its Run waits At a Gate that cdeck adds,
+in no file, and only you close the Task.
+
+It counts only for the Task's first Assessment: an Escalate ignores it. The related Tasks are read
+as numbers of the Run's Project; the Task itself, numbers no Task has and repeats are dropped.
+
+| Suggested | With related Tasks | What happens |
+|---|---|---|
+| `duplicate` | a Task that is open, in Done or `wontfix` | Gate, listing those |
+| `duplicate` | only Tasks in Intake, or below one there | no Gate: each gets a Note, once per Run, that it looks like a duplicate of this Task, and this Task goes on |
+| `duplicate` | none left | no Gate: the Task goes on |
+| `already_done`, `not_worth_doing` | any | Gate |
+
+A Task below this one in the tree is never what a `duplicate` duplicates, in Intake or not: it is
+dropped from the related Tasks before the table applies, and one moved below it while the Gate waits
+counts as deleted on `accept`. A duplicate of a Task above this one counts.
+
+With both an open Task and one in Intake, only the open one counts, and the one in Intake gets no
+Note. "Goes on" is what happens without a suggestion.
+
+While the Gate waits, the Assessment is not saved and the Task stays untriaged; `assess.note` is
+written as the Gate opens. A waiting Gate holds up no other Run. The Gate's record holds the
+suggestion, the reason, the related Tasks and the Assessment. The Run read and the Desk give it as
+`suggestion` (`value`, `reason`, `related` with each Task's number, title and Column, `assessment`,
+`track` as the rules give it now, and `answer`, null while it waits). A Task read gives it while it
+waits, and, for a Task in Done, once you accepted it. Only you answer, never an Agent, and the
+Notification has no buttons.
+
+- **`accept`.** The Run ends as Completed, and then the Task is finished as `wontfix` exactly as by
+  your own press, with the same questions about open Child Tasks and Queued Runs (409
+  `children_open` or `queued_runs`, with nothing changed; answer again with `children` or
+  `runs_answered`). A live Session on the Task refuses it too. Nothing is written to GitHub, and
+  the Task stays untriaged. Each open Task it duplicates gets a Note by cdeck with the closed one's
+  number, title and text. A related Task that was deleted meanwhile is left out; a `duplicate` with
+  none left is refused (`suggestion_related_gone`) and the Gate stays.
+- **`refuse`.** The Assessment is saved, and the Run ends as Triage's Run does without a
+  suggestion: the Track is worked out by the rules as they are then, and the Approval is the Triage
+  Run's own, with the same rule for a Track that
+  [starts when taken on](#start-when-taken-on). Your Answer is not an Approval of its own. A Kind
+  or Area removed meanwhile leaves the Gate waiting and says which (`assessment_value_removed`).
+  A note you write with the Answer is in the [Carry-over Note](#the-carry-over-note).
+
+A Run cancelled at this Gate is not retried.
+
+### A blocker suggestion (ADR-0089)
+
+The same `suggest:` may say that a Task is `blocked`: it can't be begun before another. It is not a
+Close suggestion, and the Task goes to its Track either way. It counts only for the first
+Assessment, and the related Tasks are read as for a Close suggestion.
+
+| Suggested | With related Tasks | What happens |
+|---|---|---|
+| `blocked` | open Tasks that may block this one and don't yet | Gate, listing those |
+| `blocked` | none such | no Gate: the Task goes on |
+
+A related Task counts as none where it is in Done, is in Intake or below one there, already blocks
+this Task, or would be refused as its [blocker](../board.md#blockers): among others, one that waits for
+this Task, or is above or below it in the tree.
+
+The Gate, its record, what the reads give as `suggestion`, and who answers are as for a
+[Close suggestion](#a-close-suggestion-adr-0089).
+
+- **`accept`.** The listed Tasks are added as blockers, as yours, and the Task goes on as on a
+  refusal. The Follow-on Run waits for them as any Run on a Blocked Task does. One that was deleted
+  or finished meanwhile is left out; with none left the Task goes on without a blocker. One that can
+  no longer be added is refused with the reason a blocker is refused for, which names it; nothing
+  changes and the Gate stays.
+- **`refuse`.** No blocker is added. The rest is as for a refused Close suggestion: the Assessment,
+  the Track, the Approval, a Kind or Area removed meanwhile and your note.
+
+The suggestion is not what finishes the Task later, so a Task read in Done does not give it.
 
 ### The Carry-over Note
 
@@ -471,9 +549,10 @@ you, and is shown as text only.
 The reference files in this folder, described in [Example Workflows](README.md), are the ones to
 pick for a Project's Tracks:
 
-- `triage.yaml`: `/triage` only. It describes the Task with `kind`, `effort` and `areas` on its
-  `routed` outcome, and handles `needs_info`, `wontfix` and `blocked`. Its prompt lists the
-  values with `{{ kinds }}` and `{{ areas }}`.
+- `triage.yaml`: one read-only Agent step that reads the code and the other Tasks. It describes the
+  Task with `kind`, `effort` and `areas`, writes a `triage` Note, may
+  [suggest](#a-close-suggestion-adr-0089) closing the Task or adding a blocker, and asks on
+  `needs_info`. Its prompt lists the values with `{{ kinds }}` and `{{ areas }}`.
 - `trivial.yaml`: `/implement` at once, with no Gate before the work, then the [review Repeat](README.md#the-review-repeat), the suite and the Merge step. It asks you only where something still blocks, a page couldn't be seen or an Agent has a question (version 2).
 - `small.yaml`: a brief, a Gate on it, then `/implement`, the [review Repeat](README.md#the-review-repeat), the suite and the Merge step (version 2).
 - `breakdown.yaml`, for large work: the grilling, the spec, the plan Gate, Child Tasks, Child Runs,

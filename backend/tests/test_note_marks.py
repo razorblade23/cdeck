@@ -12,7 +12,7 @@ from cdeck.board import notes
 from cdeck.board.authors import Author
 from cdeck.note_category import CATEGORIES
 
-ANYONES = ("spec", "brief", "decision", "research", "report")
+ANYONES = ("spec", "brief", "decision", "research", "report", "triage")
 
 
 def note(client: TestClient, task_id: int, text: str = "hello", *, agent=False, **extra) -> dict:

@@ -45,6 +45,7 @@ from cdeck.workflows.models import (
 )
 from cdeck.workflows.run_lookup import agent_of_step, attempt_definition, last_attempt
 from cdeck.workflows.step_facts import (
+    is_suggestion_gate,
     is_superseded,
     is_track_gate,
     merge_made,
@@ -61,6 +62,7 @@ REPEAT_SPENT = "repeat_spent"
 COMBINE_NOT_PUT_BACK = "combine_not_put_back"
 CHILDREN_NOT_BROUGHT_BACK = "children_not_brought_back"
 TRACK_CHANGE_GATE = "track_change_gate"
+SUGGESTION_GATE = "suggestion_gate"
 CHILD_RUN = "child_run"
 MERGE_MADE = "merge_made"
 TASK_DONE = "task_done"
@@ -126,6 +128,12 @@ REASONS = {
             "run_not_retryable",
             _NOT_RETRYABLE,
             "It is at the Track-change Gate.",
+        ),
+        Reason(
+            SUGGESTION_GATE,
+            "run_not_retryable",
+            _NOT_RETRYABLE,
+            "It is at the Gate of a suggestion of Triage.",
         ),
         Reason(CHILD_RUN, "run_not_retryable", _NOT_RETRYABLE),
         Reason(
@@ -310,6 +318,13 @@ def _at_track_gate(f: _Facts) -> bool:
     return f.cancelled and f.step is not None and is_track_gate(f.step)
 
 
+def _at_suggestion_gate(f: _Facts) -> bool:
+    """As at the Track-change Gate: what was suggested is a Gate of cdeck's own, which is not
+    opened again.
+    """
+    return f.cancelled and f.step is not None and is_suggestion_gate(f.step)
+
+
 def _combine_not_put_back(f: _Facts) -> bool:
     return f.cancelled and f.step is not None and branch_merging.holds_branch(f.step)
 
@@ -361,6 +376,7 @@ _RULES = (
     # spending `max`, has no Pass left to carry on in.
     _Rule(REPEAT_SPENT, _repeat_spent, own_only=True),
     _Rule(TRACK_CHANGE_GATE, _at_track_gate),
+    _Rule(SUGGESTION_GATE, _at_suggestion_gate),
     _Rule(CHILD_RUN, lambda f: f.cancelled and f.run.parent_run_id is not None, own_only=True),
     _Rule(CHILDREN_NOT_BROUGHT_BACK, _began_children_before_its_join, own_only=True),
     _Rule(MERGE_MADE, _merge_made_when_cancelled),

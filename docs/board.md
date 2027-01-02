@@ -166,6 +166,12 @@ The first of these that applies gives its colour, on its text and edge:
 
 The light stands still, as a whole edge, where the device asks for reduced motion.
 
+## Suggestions of Triage
+
+While a Run waits At the Gate of a [suggestion of Triage's](workflows/tracks.md#a-close-suggestion-adr-0089), the [Run's line](workflows/using.md#on-the-card) of the Card says the question in place of **At a Gate**: **Duplicate of T-12?**, **Already done?**, **Not worth doing?** or **Blocked by T-12?**. With several related Tasks it names the first: "Duplicate of T-12 and 1 more?". The line stays amber and opens the Run.
+
+A Task in Done that accepting a suggestion closed says why: "Closed as a duplicate of T-12", "Closed as already done" or "Closed as not worth doing". On its Card this is the quiet line of the Run, and in the Task panel a line under the title, where **T-12** opens that Task. It is read from the Run's record, so it goes once the Task has a newer Run or was taken out of Done.
+
 ## Priority
 
 A Task has a [Priority](workflows/tracks.md#priority), which decides where its Queued Run stands in the [Queue](workflows/using.md#queued-runs). You can set one on a single Task, `urgent`, `high`, `normal` or `low`, in the Task panel or with `PUT /api/tasks/{id}/priority` (`{"priority": "high"}`), and take it off again there or with `null`. It wins over the Track's and, on a Child Task, over its Parent Run's. It can be set whatever the Task's Runs are doing, and a Queued Run moves at once. It changes neither the [Assessment](workflows/tracks.md) nor the Track, and is no part of the text approved at Dispatch. An unknown level is refused, and an Agent may not set or take off a Priority (`agent_forbidden`).

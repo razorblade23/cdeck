@@ -23,7 +23,7 @@ test('with no filter pressed every Note shows, and else those of the ones presse
 })
 
 test("cdeck's own Categories are not offered", () => {
-  assert.deepEqual(OFFERED_CATEGORIES, ['plain', 'spec', 'brief', 'decision', 'research', 'report'])
+  assert.deepEqual(OFFERED_CATEGORIES, ['plain', 'spec', 'brief', 'decision', 'research', 'report', 'triage'])
   assert.ok(isCdecksCategory('continuation') && isCdecksCategory('carry-over'))
   assert.equal(categoryName('carry-over'), 'Carry-over')
 })

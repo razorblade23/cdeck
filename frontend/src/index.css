@@ -9717,3 +9717,57 @@ input.switch:disabled {
   border-top: 1px solid var(--line);
   background: var(--panel-bg);
 }
+
+/* What Triage suggests, at its Gate (ADR-0089), and why a Done Task was closed by it. */
+.run-suggestion-question {
+  font-weight: 600;
+}
+
+.run-suggestion {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-suggestion dt {
+  font-weight: 600;
+}
+
+.run-suggestion dd {
+  margin: 0 0 0.35rem;
+}
+
+.run-suggestion ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A related Task reads as a link, with its title. */
+.run-suggestion-task {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--link);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.run-suggestion-column {
+  white-space: nowrap;
+}
+
+.closed-by {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .run-suggestion-task,
+  .closed-by .task-reference {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+}

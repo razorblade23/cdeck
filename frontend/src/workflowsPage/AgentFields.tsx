@@ -5,6 +5,7 @@ import { useId } from 'react'
 import {
   addOutputField,
   addAssess,
+  assessChoices,
   type AgentLimit,
   type AgentStep,
   chooseGrant,
@@ -30,6 +31,9 @@ import {
   typedNumber,
   ASSESS_FIELDS,
   type AssessField,
+  SUGGEST_FIELDS,
+  type SuggestField,
+  setSuggestField,
   type ValueList,
   valuesPath,
 } from '../workflows/agentStep'
@@ -546,11 +550,23 @@ const ASSESS_NAMES: Record<AssessField, string> = {
   effort: 'Effort field',
   areas: 'Areas field',
   reason: 'Reason field',
+  note: 'Note field',
   overlaps: 'Overlaps field',
 }
 
+const SUGGEST_NAMES: Record<SuggestField, string> = {
+  value: 'Suggestion field',
+  reason: 'Suggestion reason field',
+  related: 'Related Tasks field',
+}
+
+type AssessProps = Part & {
+  /** A Model step with a `backend`, which may have no Note and no suggestion. */
+  onBackend?: boolean
+}
+
 /** The Step's `assess:`: what it says of the Task's Assessment, in terms of its output fields. */
-export function AssessFields({ source, path, agent }: Part) {
+export function AssessFields({ source, path, agent, onBackend = false }: AssessProps) {
   const edits = useFieldEdits(source)
   const { assess } = agent
   return (
@@ -571,7 +587,11 @@ export function AssessFields({ source, path, agent }: Part) {
             cdeck gives every Kind, or a choice field of Kinds; the effort a choice field of
             trivial, small and large; the areas a list of text, which cdeck gives every Area of the
             Project. It takes a required text field for the reason and, optionally, a required
-            list of whole numbers for the Tasks it overlaps.
+            list of whole numbers for the Tasks it overlaps. It can also name a text field that is left on
+            the Task as a Note of the Category triage; a Model step with a Backend can't. Nor can
+            it name the three fields of a suggestion: a required choice field whose duplicate,
+            already_done, not_worth_doing or blocked holds the Run at a Gate, a text field for why,
+            and a list of whole numbers for the related Tasks.
           </small>
           <span>Assess when</span>
           <WhenValues source={source} path={path} agent={agent} list="assessWhen" />
@@ -583,6 +603,19 @@ export function AssessFields({ source, path, agent }: Part) {
               agent={agent}
               field={key}
               label={ASSESS_NAMES[key]}
+              refused={onBackend && key === 'note'}
+            />
+          ))}
+          {SUGGEST_FIELDS.map((key) => (
+            <AssessPicker
+              key={key}
+              source={source}
+              path={path}
+              agent={agent}
+              field={key}
+              label={SUGGEST_NAMES[key]}
+              suggested
+              refused={onBackend}
             />
           ))}
           <button
@@ -600,20 +633,33 @@ export function AssessFields({ source, path, agent }: Part) {
   )
 }
 
-/** A picker of the output field that one of the assessment's keys names, among all of them. */
-function AssessPicker({
-  source,
-  path,
-  agent,
-  field,
-  label,
-}: Part & { field: AssessField; label: string }) {
+/**
+ * A picker of the output field that one of the assessment's keys, or with `suggested` one of its
+ * `suggest:` keys, names among all of them.
+ */
+function AssessPicker(
+  props: Part & { label: string; refused: boolean } & (
+      | { field: AssessField; suggested?: false }
+      | { field: SuggestField; suggested: true }
+    ),
+) {
+  const { source, path, agent, label } = props
   const id = useId()
-  const { edits, disabled, problem } = useControl(source, [...path, 'assess', field])
-  const chosen = agent.assess?.[field] ?? null
-  const names = [
-    ...new Set([...agent.output.map((output) => output.name), ...(chosen ? [chosen] : [])]),
-  ]
+  const at = props.suggested ? ['assess', 'suggest', props.field] : ['assess', props.field]
+  const { edits, disabled, problem } = useControl(source, [...path, ...at])
+  const chosen = props.suggested
+    ? (agent.assess?.suggest[props.field] ?? null)
+    : (agent.assess?.[props.field] ?? null)
+  const name = (value: string) =>
+    props.suggested
+      ? setSuggestField(source.text, path, props.field, value)
+      : setAssessField(source.text, path, props.field, value)
+  const names = assessChoices(
+    agent.output.map((output) => output.name),
+    chosen,
+    props.refused,
+  )
+  if (names === null) return null
   return (
     <div className="run-stack">
       <label htmlFor={id}>{label}</label>
@@ -621,7 +667,7 @@ function AssessPicker({
         id={id}
         value={chosen ?? ''}
         disabled={disabled}
-        onChange={(e) => edits.make(...setAssessField(source.text, path, field, e.target.value))}
+        onChange={(e) => edits.make(...name(e.target.value))}
       >
         <option value="">None</option>
         {names.map((name) => (
@@ -630,7 +676,7 @@ function AssessPicker({
           </option>
         ))}
       </select>
-      <ErrorAt source={source} path={[...path, 'assess', field]} />
+      <ErrorAt source={source} path={[...path, ...at]} />
       <FieldProblem reason={problem} />
     </div>
   )

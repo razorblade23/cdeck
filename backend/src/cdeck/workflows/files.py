@@ -57,7 +57,11 @@ CONTEXT_REFERENCES = (
     "parallel_work",
     "open_tasks",
     "your_words",
+    "tasks_folder",
+    "blocked_by",
 )
+# The references that only the `prompt` of an Agent step may name (ADR-0089).
+AGENT_PROMPT_REFERENCES = ("tasks_folder", "blocked_by")
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
@@ -963,7 +967,9 @@ def _reference_problem(
         for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
-                    problem := _check_reference(match.group(1).strip(), step["id"], known, name)
+                    problem := _check_reference(
+                        match.group(1).strip(), step["id"], known, name, step["type"]
+                    )
                 ) is not None:
                     return _Problem(problem, (*path, name))
         if step["type"] == "condition":
@@ -1433,8 +1439,8 @@ def _assess_problem(
 ) -> _Problem | None:
     """What is wrong with how an Agent or Model step's `assess` names its output (ADR-0061).
     `when` names required `enum`s, `kind` a text field cdeck gives every Kind (or an `enum` of
-    Kinds), `effort` a text field with an `enum` of Efforts, `areas` an array of such text, and
-    `reason` a required text field.
+    Kinds), `effort` a text field with an `enum` of Efforts, `areas` an array of such text,
+    `reason` a required text field, and `note` a text field, on no Model step with a `backend`.
     """
     fields = _output_fields(step)
     assess = step["assess"]
@@ -1516,6 +1522,22 @@ def _assess_problem(
             "text field (`type: string`) of the step's `output`.",
             (*path, "assess", "reason"),
         )
+    if "note" in assess:
+        name, at = assess["note"], (*path, "assess", "note")
+        if "backend" in step:
+            return _Problem(
+                f"Step {step['id']!r}: `assess.note` is not for a Model step with a `backend`, "
+                "whose Assessment waits for your Dispatch.",
+                at,
+            )
+        if fields.get(name, {}).get("type") != "string":
+            return _Problem(
+                f"Step {step['id']!r}: `assess.note` names {name!r}, which must be a text field "
+                "(`type: string`) of the step's `output`.",
+                at,
+            )
+    if "suggest" in assess and (problem := _suggest_problem(step, path, fields)):
+        return problem
     if "overlaps" in assess:
         overlaps = assess["overlaps"]
         schema_of_field = fields.get(overlaps, {})
@@ -1532,6 +1554,46 @@ def _assess_problem(
                 "of the step's `output`.",
                 (*path, "assess", "overlaps"),
             )
+    return None
+
+
+def _suggest_problem(step: dict, path: _Path, fields: dict[str, Any]) -> _Problem | None:
+    """What is wrong with `assess.suggest` (ADR-0089): `value` names a required `enum`, `reason`
+    a text field and `related` an array of Task numbers, on no Model step with a `backend`.
+    """
+    named, at = step["assess"]["suggest"], (*path, "assess", "suggest")
+    if "backend" in step:
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest` is not for a Model step with a `backend`, "
+            "whose Assessment waits for your Dispatch.",
+            at,
+        )
+    value = fields.get(named["value"], {})
+    if not value.get("_required") or not isinstance(value.get("enum"), list):
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest.value` names {named['value']!r}, which must be "
+            "a required `enum` of the step's `output`.",
+            (*at, "value"),
+        )
+    if fields.get(named["reason"], {}).get("type") != "string":
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest.reason` names {named['reason']!r}, which must "
+            "be a text field (`type: string`) of the step's `output`.",
+            (*at, "reason"),
+        )
+    related = fields.get(named["related"], {})
+    items = related.get("items")
+    if (
+        related.get("type") != "array"
+        or not isinstance(items, dict)
+        or items.get("type") != "integer"
+    ):
+        return _Problem(
+            f"Step {step['id']!r}: `assess.suggest.related` names {named['related']!r}, which must "
+            "be a list of Task numbers (`type: array` with `items: {type: integer}`) of the "
+            "step's `output`.",
+            (*at, "related"),
+        )
     return None
 
 
@@ -1580,9 +1642,20 @@ def _texts(step: dict) -> Iterator[tuple[str, str]]:
 
 
 def _check_reference(
-    reference: str, step_id: str, known: dict[str, dict[str, Any]], field: str | None = None
+    reference: str,
+    step_id: str,
+    known: dict[str, dict[str, Any]],
+    field: str | None = None,
+    step_type: str | None = None,
 ) -> str | None:
-    """What is wrong with the reference in the `field` of the Step (None for a Guard's text)."""
+    """What is wrong with the reference in the `field` of the Step (None, with no `step_type`, for
+    a Guard's text).
+    """
+    if reference in AGENT_PROMPT_REFERENCES and (field, step_type) != ("prompt", "agent"):
+        return (
+            f"Step {step_id!r} names {{{{ {reference} }}}}, which only the `prompt` of an Agent "
+            "step may."
+        )
     if reference == "your_words" and field != "prompt":
         return (
             f"Step {step_id!r} names {{{{ your_words }}}}, which only the `prompt` of an Agent "

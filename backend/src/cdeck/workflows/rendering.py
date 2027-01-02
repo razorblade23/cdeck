@@ -2,8 +2,8 @@
 
 A reference is plain: `task` (or `issue`, another name for it), `task.title`, one of the local
 context names (`files.CONTEXT_REFERENCES`: `open_issues`, `files`, `commits`, `glossary`,
-`kinds`, `areas`, `history`, `parallel_work`, `open_tasks`) or `<step>.<field>`, with no filters
-or logic. The
+`kinds`, `areas`, `history`, `parallel_work`, `open_tasks`, `your_words`, `tasks_folder`,
+`blocked_by`) or `<step>.<field>`, with no filters or logic. The
 Task's text appears where `{{ task }}` or `{{ issue }}` is written.
 """
 
@@ -78,6 +78,7 @@ _COUNTED = {
     "decision": ("decision", "decisions"),
     "research": ("research", "research"),
     "report": ("report", "reports"),
+    "triage": ("triage Note", "triage Notes"),
     "continuation": ("continuation", "continuations"),
     note_category.PLAIN: ("plain Note", "plain Notes"),
     SUPERSEDED: ("superseded", "superseded"),
@@ -89,7 +90,11 @@ def _note_text(note: Mapping[str, Any]) -> str:
     # A Run begun before Notes were held with their number has none to give.
     number = f" {note['id']}" if note.get("id") else ""
     category = f" ({note['category']})" if note.get("category") else ""
-    return f"Note{number}{category} by {who}:\n{_visible(note.get('text'))}"
+    # Whoever reads a triage Note must not take what it says for settled (ADR-0089).
+    first_look = (
+        ". Triage's first look, to be checked, not fact" if note.get("category") == "triage" else ""
+    )
+    return f"Note{number}{category} by {who}{first_look}:\n{_visible(note.get('text'))}"
 
 
 def _not_shown(left_out: Counter[str]) -> str:

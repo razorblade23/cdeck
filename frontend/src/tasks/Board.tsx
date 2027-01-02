@@ -920,7 +920,13 @@ function SortableCard({
       <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
       <CardPriority task={task} />
       <div {...noDrag} className="card-part card-runs">
-        {!runLineTakesOffer(task) && <CardRunLine taskId={task.id} projectId={task.project_id} />}
+        {!runLineTakesOffer(task) && (
+          <CardRunLine
+            taskId={task.id}
+            projectId={task.project_id}
+            suggestion={task.suggestion}
+          />
+        )}
         <CardRunLinks taskId={task.id} projectId={task.project_id} />
         <CardTriggerNotes taskId={task.id} projectId={task.project_id} />
       </div>

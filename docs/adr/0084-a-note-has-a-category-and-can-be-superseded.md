@@ -1,6 +1,6 @@
 # A Note has a Category and can be Superseded
 
-Status: accepted and built (T-1133). Amends [ADR-0059](0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md): a Follow-on Run leaves out the Notes that were Superseded in its chain. Amends [ADR-0072](0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md): the Continuation Note is known by its Category, and the fresh conversation is told of the Task's other Notes.
+Status: accepted and built (T-1133). Amends [ADR-0059](0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md): a Follow-on Run leaves out the Notes that were Superseded in its chain. Amends [ADR-0072](0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md): the Continuation Note is known by its Category, and the fresh conversation is told of the Task's other Notes. Amended by [ADR-0089](0089-triage-reads-the-code-and-may-suggest-closing-a-task.md): there is one more Category, `triage` (see the addendum).
 
 Specs, briefs, decisions, research and reports of finished work all ended up in the same list of Notes. Every step of a Run got all of them in full, while a Session was never told that there were any. Nothing said which of two briefs still held.
 
@@ -24,3 +24,7 @@ Categories and marks are part of the text you approve at Dispatch. A mark made a
 - **The full Notes in a Session's starting prompt**: some Tasks hold over 20,000 characters of them, which fills the context of Sessions that don't need them.
 - **Superseded Notes at the bottom of the list**: they are folded to one line in their place instead, so the timeline keeps its order.
 - **Guessing the Category of existing Notes from their text**: only Continuation and Carry-over Notes open with fixed text. Others would get wrong Categories, so they stay plain.
+
+## Addendum: the Category `triage`
+
+Above, the list of Categories is spec, brief, decision, research, report, continuation and carry-over. [ADR-0089](0089-triage-reads-the-code-and-may-suggest-closing-a-task.md) added `triage`: what Triage understood about a Task. Anyone may give it. cdeck writes it from a step's `assess.note`, and that new Note supersedes the earlier `triage` Notes that aren't yours.

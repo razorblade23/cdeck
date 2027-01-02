@@ -86,7 +86,7 @@ cdeck task finish T-13
 
 `finish` moves the Task to Done and leaves the Session running. `finish --wontfix` marks it as work you decided against. `edit` changes the title or text, `parent` and `block` change what a Task belongs to and waits for, and `cdeck task --help` lists the rest.
 
-`--category` is `spec`, `brief`, `decision`, `research` or `report`, and may be left out. When a new Note replaces an older one, name the old one with `--supersedes`. A Note already there can be marked too:
+`--category` is `spec`, `brief`, `decision`, `research`, `report` or `triage`, and may be left out. When a new Note replaces an older one, name the old one with `--supersedes`. A Note already there can be marked too:
 
 ```sh
 cdeck task note T-13 --category brief --supersedes 241 "Count by weight and by piece."

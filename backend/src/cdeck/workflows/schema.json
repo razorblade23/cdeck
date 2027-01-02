@@ -180,11 +180,11 @@
         "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after this step only if a field of its `output` has one of the values you list. Version 2 only." },
         "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that runs the step: the file's `agent`, else Claude Code (ADR-0030)." },
         "skill": { "type": "string", "minLength": 1, "description": "The name of a skill to run: the Agent gets it with the `prompt` after it. Claude Code finds the skills of your enabled plugins and your own in `~/.claude/skills`, not those of the repository." },
-        "prompt": { "type": "string", "description": "What the Agent is told to do. It may name values, such as `{{ task }}` or `{{ plan.summary }}`. The Task's text is in it only where you write `{{ task }}`." },
+        "prompt": { "type": "string", "description": "What the Agent is told to do. It may name values, such as `{{ task }}` or `{{ plan.summary }}`. The Task's text is in it only where you write `{{ task }}`. Only here may you name `{{ tasks_folder }}`, a read-only folder with a file for each other Task of the Project, and `{{ blocked_by }}`, the Task's open blockers." },
         "notes": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["spec", "brief", "decision", "research", "report", "continuation", "carry-over", "plain"] },
+          "items": { "enum": ["spec", "brief", "decision", "research", "report", "triage", "continuation", "carry-over", "plain"] },
           "description": "The Categories of the Notes that `{{ task }}` shows in this step, `plain` for those without one. The user's own Notes and Carry-over Notes are always shown, and Superseded Notes never. Left out, every current Note is shown."
         },
         "changes_files": { "type": "boolean", "description": "True unless said." },
@@ -319,6 +319,34 @@
               "minLength": 1,
               "description": "The required text field of `output` that holds why."
             },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional. A text field (`type: string`) of `output` that cdeck writes on the Task as a Note of the Category `triage` once the Assessment is accepted, superseding the earlier ones (ADR-0089). An empty one writes none. Not on a Model step with a `backend`."
+            },
+            "suggest": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["value", "reason", "related"],
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The required `enum` field of `output` that holds what is suggested: duplicate, already_done, not_worth_doing or blocked. Any other value suggests nothing."
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The text field (`type: string`) of `output` that holds why."
+                },
+                "related": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The field of `output` that lists the numbers of the Tasks the suggestion rests on (`type: array`, `items: {type: integer}`)."
+                }
+              },
+              "description": "Optional. Where the output of the Task's first Assessment suggests that it should not be done, or is blocked by another, the Run waits for your Answer at a Gate cdeck adds (ADR-0089). Not on a Model step with a `backend`."
+            },
             "overlaps": {
               "type": "string",
               "minLength": 1,
@@ -429,7 +457,7 @@
         "remove": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Labels to take off the Task." },
         "note": { "type": "string", "minLength": 1, "description": "A Note to add to the Task, which may name values of earlier steps. Added once, however often the step is carried out." },
         "category": {
-          "enum": ["spec", "brief", "decision", "research", "report"],
+          "enum": ["spec", "brief", "decision", "research", "report", "triage"],
           "description": "The Category of the step's Note. Left out, it is a plain Note. Needs a `note`."
         },
         "supersedes": {

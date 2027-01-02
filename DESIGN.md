@@ -399,6 +399,10 @@ Why a Run is or isn't ready to merge (`ReadinessList`), at the top of its Run pa
 
 In the dock of a Gate with an answer that does something to findings: the heading **Blocking findings** with the number open in muted beside it, one muted line on what a mark does, then the findings as rows like those of Findings (number and title in 600, muted facts, the problem and, for wrong behaviour, its trigger, path and outcome). Under each, two toggle buttons, **Wrong** and **Defer**, `aria-pressed`, at most one pressed; pressing it again takes the mark away. With none listed, the line says "No blocking finding is open."
 
+### Suggestion at a Gate (signature)
+
+In the dock of the Gate of a suggestion of Triage's (`run-suggestion`): the question in 600, as the Card and the Desk word it, then Reason, Related Tasks, Assessment and Track as names in 600 over their values, all in view. A related Task reads as a link (`link`, underlined) with its number and title, at least 2.75rem to press in the phone layout, and its Column in `muted`. The Answers are plain buttons named for what they do. It adds no colour: the dock's amber says it waits on you.
+
 ### Dock (signature)
 
 What a Run needs of you is pinned under its timeline: a 2px amber or rose line on top, a 6% tint of the same colour, then the question and its Answers. It stays in reach however far the timeline scrolls.

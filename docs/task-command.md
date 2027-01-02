@@ -136,7 +136,7 @@ cdeck task mark 241 --superseded-by 245   # or a Task: T-99
 cdeck task mark 241 --current             # takes the mark off
 ```
 
-- **note** `--category` takes `spec`, `brief`, `decision`, `research`, `report` or `plain`. `--supersedes` may be repeated. If any of those Notes can't be marked, such as one of yours, the whole command is refused: no Note is added and nothing is marked. Adding a `spec` or `brief` while the Task has a current one, without `--supersedes`, succeeds, names the old Note and says how to mark it (on standard error with `--json`).
+- **note** `--category` takes `spec`, `brief`, `decision`, `research`, `report`, `triage` or `plain`. `--supersedes` may be repeated. If any of those Notes can't be marked, such as one of yours, the whole command is refused: no Note is added and nothing is marked. Adding a `spec` or `brief` while the Task has a current one, without `--supersedes`, succeeds, names the old Note and says how to mark it (on standard error with `--json`).
 - **show** heads each Note with its number, Category (none for a plain one), author and time. A Superseded one is that line and what superseded it. With `--notes`, a comma-separated list that may name `plain`, the current Notes of other Categories are one line each too, with their length. `--note` prints that one Note and nothing else of the Task.
 - With `--json`, each Note holds `category`, `superseded` and `supersedes`, and `--notes` keeps only the current Notes of the Categories listed.
 - **mark** changes a Category, a mark, or both in one request. `--superseded-by T-99` is read in the Note's own Project, unless `--project` names one.

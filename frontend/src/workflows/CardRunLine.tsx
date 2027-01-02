@@ -3,6 +3,7 @@ import { Icon } from '../icons'
 import { useRunSummaries } from './api'
 import { openRun } from '../navigation'
 import { cardRunLine, cardRunLinks } from './runSummary'
+import type { Suggestion } from './suggestion'
 
 /**
  * What a Card says of its Task's latest Run, as one quiet row: an icon, the state in words, the
@@ -12,12 +13,14 @@ import { cardRunLine, cardRunLinks } from './runSummary'
 export function CardRunLine({
   taskId,
   projectId,
+  suggestion,
 }: {
   taskId: number
   projectId: number
+  suggestion?: Suggestion | null
 }) {
   const summary = useRunSummaries(projectId).data?.get(taskId)
-  const line = cardRunLine(summary)
+  const line = cardRunLine(summary, suggestion)
   if (!line) return null
   return (
     <button

@@ -63,6 +63,8 @@ export type GateSheet = {
   wantsIsMessage: boolean
   /** The Conflicts an Agent resolved, at the Gate cdeck adds after the Combine step; else null. */
   conflicts: ResolutionsView | null
+  /** The suggestion of Triage's, at the Gate cdeck adds for it; else null. */
+  suggestion: GateDock['suggestion']
   effects: { answer: string; effect: string }[]
   evidence: GateFold[]
   answers: string[]
@@ -108,13 +110,18 @@ export function gateSheet(dock: GateDock): GateSheet {
   const conflicts = dock.resolutions ? conflictsView(dock.resolutions, true) : null
   // What cdeck asks in place of the Gate's message, at the Gates it adds itself.
   const ownWords =
+    dock.suggestion?.question ??
     conflicts?.wants ??
     (dock.trackChange ? `Change the Track: ${dock.trackChange.change}?` : null)
   return {
     wants: ownWords ?? dock.message,
     wantsIsMessage: ownWords === null,
     conflicts,
-    effects: dock.effects.flatMap(({ answer, effect }) => (effect ? [{ answer, effect }] : [])),
+    suggestion: dock.suggestion,
+    // An Answer with a button of other words is named by those.
+    effects: dock.effects.flatMap(({ answer, effect }) =>
+      effect ? [{ answer: dock.suggestion?.labels[answer] ?? answer, effect }] : [],
+    ),
     evidence,
     answers: dock.answers,
   }

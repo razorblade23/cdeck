@@ -400,11 +400,18 @@ def check_new_blockers(
 def add_blocker(session: Session, task_id: int, blocker_id: int) -> None:
     """Make the Task wait on the other, and commit. One it already waits on is left as it is."""
     lock_out_other_changes(session)  # a Task or edge must not change before this is saved
+    add_users_blocker(session, task_id, blocker_id)
+    session.commit()
+
+
+def add_users_blocker(session: Session, task_id: int, blocker_id: int) -> None:
+    """`add_blocker` without the lock and the commit, for an act that saves more than this: the
+    blocker is checked, and the Task's blockers count as touched by the user.
+    """
     task = check_blocker(session, task_id, blocker_id)
     task.blockers_touched = True
     session.add(task)
     put_blocker(session, task_id, blocker_id)
-    session.commit()
 
 
 def put_blocker(session: Session, task_id: int, blocker_id: int) -> None:

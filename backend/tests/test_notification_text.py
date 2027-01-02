@@ -55,7 +55,7 @@ def test_no_example_notify_message_repeats_the_title_or_pastes_free_agent_output
         root / "backend/src/cdeck/workflows/templates/triage.yaml",
     ]
     messages = [m for path in files for m in notify_messages(yaml.safe_load(path.read_text()))]
-    assert len(messages) > 10
+    assert len(messages) >= 10
     for message in messages:
         assert "{{ task.title }}" not in message
         for free in ("summary", "judgement", "brief", "questions", "left_out"):

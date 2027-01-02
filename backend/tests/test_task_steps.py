@@ -175,6 +175,24 @@ def test_a_superseding_step_carried_out_again_neither_adds_nor_marks_twice(
     assert notes_of(client, task["id"]) == before
 
 
+@pytest.mark.parametrize("supersedes", [True, False])
+def test_a_task_step_gives_the_category_triage(
+    client: TestClient, tmp_path: Path, workflows: Path, supersedes: bool
+) -> None:
+    task = local_task(client, tmp_path)
+    add_note(client, task["id"], "an earlier look", "triage", "agent")
+    setting = "    supersedes: true\n" if supersedes else ""
+    step = "  - id: record\n    type: task\n    note: 'A new look.'\n    category: triage\n"
+    write_workflow(workflows, "flow", HEAD + step + setting)
+
+    assert finished(client, dispatched(client, task["id"], "flow")["id"])["state"] == "completed"
+
+    notes = by_text(client, task["id"])
+    new = notes["A new look."]
+    assert (new["author"], new["category"]) == ("cdeck", "triage")
+    assert marked(notes["an earlier look"]) == ((new["id"], "cdeck") if supersedes else None)
+
+
 def test_a_note_without_supersedes_marks_nothing_and_without_category_is_plain(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:

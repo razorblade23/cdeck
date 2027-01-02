@@ -241,7 +241,7 @@ The `resolve`, `fix_checks` and `verify` blocks don't take the key; a `verify.mo
 
 A Task step with a `note` may say what the Note is for ([ADR-0084](../adr/0084-a-note-has-a-category-and-can-be-superseded.md)):
 
-- `category`: one of `spec`, `brief`, `decision`, `research` or `report` ([Categories](../comments.md#categories-and-superseded-notes)). `continuation` and `carry-over` are cdeck's own and are refused, as is any other word. Without it the Note is plain.
+- `category`: one of `spec`, `brief`, `decision`, `research`, `report` or `triage` ([Categories](../comments.md#categories-and-superseded-notes)). `continuation` and `carry-over` are cdeck's own and are refused, as is any other word. Without it the Note is plain.
 - `supersedes: true`: marks the Task's earlier current Notes of the same Category by Agents or cdeck as Superseded by the new one, as a mark by cdeck. Your Notes are never marked. It needs a `category`.
 
 The marks are made with the Note, in one go with the step's success.
@@ -506,7 +506,7 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
   Candidates are the Parent's Child Runs that are Cancelled with `parent_cancelled` or `blocker_cancelled`; those Cancelled by `user`, `given_up`, `task_done`, `task_deleted` or `blocker_dropped` are never listed.
   A child that was Cancelled while Queued, with no Step, can come back, and goes back to Queued.
   A candidate **stays Cancelled** if its own Retry would be refused for another reason, with these reason codes:
-  `task_done` (its Task is in Done), `task_occupied` (its Task has another unfinished Run), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `merge_made` (it is at a Merge step whose merge was made), `combine_not_put_back` (it is at a Combine step whose branch is yet to be put back) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
+  `task_done` (its Task is in Done), `task_occupied` (its Task has another unfinished Run), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `suggestion_gate` (it is at the Gate of a Close or a blocker suggestion), `merge_made` (it is at a Merge step whose merge was made), `combine_not_put_back` (it is at a Combine step whose branch is yet to be put back) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
   Then, down the stacks, a candidate comes back only if every blocker of it that is Cancelled comes back in the same Retry; otherwise it stays Cancelled with `builds_on_cancelled`, naming that child (`blocker_task_id`), or `builds_on_deleted` where the child it built on is gone with its Task.
   Each excluded child has its Task id, title, reason `code` and the `message` the form shows; each returning child has its Task id, title and current text, which the Parent's one Retry approves.
 - **Retry of a Parent Run cancelled At a Join (ADR-0047).**
@@ -1226,6 +1226,9 @@ It describes the Task, and the Project's Tracks decide where it goes.
   A Project's Triage Workflow is a pick of its own.
 - An Agent or Model step may declare `assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason }`.
   `when` and `reason` are required, and at least one of `kind`, `effort` and `areas`.
+  An optional `note: <field>` names a text field (`type: string`) of the `output` ([below](#the-note-of-an-assessment-adr-0089)).
+  A Model step with a `backend` may not have it.
+  An optional `suggest: { value: suggestion, reason: proof, related: tasks }` may hold the Run at a Gate ([below](#a-suggestion-adr-0089)).
   An optional `overlaps: <field>` names a required field of the `output` with `type: array` and `items: {type: integer}`.
   `when` has the shape of `fails_on`, and each value in it must be one of the `enum` of a required field of the `output`.
   `kind` names a text field (`type: string`) of the `output`, or one with an `enum` whose values are Kinds of the Projects the file names.
@@ -1233,6 +1236,23 @@ It describes the Task, and the Project's Tracks decide where it goes.
   `areas` names an array whose `items` are text (`type: string`), or have an `enum` whose values are Areas of the Projects the file names.
   `reason` names a required text field.
   Anything else makes the file invalid.
+- <a id="the-note-of-an-assessment-adr-0089"></a>**The Note of an Assessment** ([ADR-0089](../adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)).
+  Once the Assessment is accepted, cdeck writes the field that `note` names on the Task as a Note of the Category `triage`, by cdeck and with the Run: for a first Assessment and for an Escalate alike, also one that then waits At a Gate.
+  The Follow-on Run holds it with the other Notes the Run wrote.
+  It supersedes the earlier current `triage` Notes of the Task that are by Agents or cdeck, never yours.
+  A Step of a Run writes one such Note: a restart, a Retry and a later Pass of a Repeat write no second one.
+  An empty field writes none and marks nothing, and nothing is written where nothing is assessed (the output doesn't match `when`, or `ask` or a failed check holds the Step).
+  A text longer than a Note may be (200,000 characters) is cut off.
+- <a id="a-suggestion-adr-0089"></a>**A suggestion** ([ADR-0089](../adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)).
+  `suggest` needs all three keys.
+  `value` names a required field with an `enum`; `duplicate`, `already_done` and `not_worth_doing` suggest closing the Task, `blocked` suggests a blocker, and any other value suggests nothing.
+  `reason` names a text field (`type: string`), and `related` an array of Task numbers (`items: {type: integer}`).
+  A Task below this one in the tree never counts as what it duplicates, whether or not it is in Intake: it is dropped from `related`, and with none left the Task goes on.
+  A duplicate of its own Parent Task, or another above it, still counts.
+  `accept` checks this again, so one moved below this Task meanwhile counts as gone.
+  A Model step with a `backend` may not have it.
+  It counts only for a first Assessment.
+  [Tracks](tracks.md#a-close-suggestion-adr-0089) says when the Run waits at the Gate `cdeck:suggestion`, and what `accept` and `refuse` do; for `blocked`, see [a blocker suggestion](tracks.md#a-blocker-suggestion-adr-0089).
 - **`track:` is invalid**, and its message says to use `assess:`.
   There is no automatic rewrite of your own Workflow files.
 - **What cdeck offers.**
@@ -1325,7 +1345,7 @@ An Ollama step runs no commands, so it needs no cache.
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`, `your_words` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`, `your_words`, `tasks_folder`, `blocked_by` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -1339,6 +1359,7 @@ An Ollama step runs no commands, so it needs no cache.
   An Agent or Model step may narrow the Notes with [`notes`](#the-notes-a-step-is-given-adr-0084).
   The four context names are described under [Context for Model steps](#context-for-model-steps), `history` under [The history](#the-history), `parallel_work` under [Parallel work](#parallel-work), `open_tasks` under [Open Tasks](#open-tasks), and `your_words` under [Your words](#your-words).
   `your_words` may stand only in the `prompt` of an Agent or Model step: anywhere else makes the file invalid.
+  [`tasks_folder` and `blocked_by`](#the-other-tasks-adr-0089) may stand only in the `prompt` of an Agent step, likewise.
 
 #### Sharing a service between Runs
 
@@ -1364,9 +1385,10 @@ A `notes` on a step whose prompt never writes `{{ task }}` is allowed and matter
 
 - Your Notes and Carry-over Notes are always shown, whatever the list says, so `notes: []` leaves only those.
 - Superseded Notes are never shown.
+- A `triage` Note is headed as Triage's first look, to be checked, not fact.
 - The text ends with how many Notes were left out, of each Category, such as `Not shown: 1 spec, 2 reports, 1 superseded`.
 
-The shipped steps that implement, review or fix, the Page check and the step that writes the Pull request's description have `notes: [spec, brief, decision, research, plain]`.
+The shipped steps that implement, review or fix, the Page check and the step that writes the Pull request's description have `notes: [spec, brief, decision, research, triage, plain]`.
 Triage and the steps that write a brief or a spec have none.
 
 ### MCP servers (ADR-0058)
@@ -1751,6 +1773,39 @@ The Run's own Task is left out.
 After 200 lines, a last line `and N more`.
 With none: `(no other open Tasks)`.
 
+#### The other Tasks (ADR-0089)
+
+Two references let an Agent step tell that another Task asks for the same, or that the work is done, and which blockers the Task has.
+Both may stand only in the `prompt` of an Agent step, and each is worked out only if that prompt names it.
+
+`{{ blocked_by }}` is the Task's open blockers, one `T-12 Title` to a line, in the order they were added.
+With none: `(no open blockers)`.
+
+`{{ tasks_folder }}` is the path of a folder with one file, `T-12.md`, for each other Task of the Project.
+It is never the Run's own Task, nor a Task of another Project.
+A Task is there if it is not in Done, has `wontfix`, or was finished in the last 90 days.
+There are at most 2,000 files: the Tasks not in Done first, by number from the newest, then the finished ones, the latest finished first.
+
+A file holds the number and title, `state`, the body and the Notes that are not Superseded, and no Comments:
+
+```text
+T-12: Export as CSV
+
+state: open
+
+The body.
+
+Note 241 (brief) by an Agent:
+The Note.
+```
+
+The `state` is `open`, `intake` (also a Task below one in Intake), `done` or `wontfix` (in Done with that Label).
+A Task made of an Issue and never taken on has only its number, title and `state`, whatever its Column and also once it is Unlinked: a stranger wrote the rest, and it must not steer how your own Task is assessed.
+
+The folder is made for the Attempt in its private temporary directory, and removed with it.
+Both Agents may read it, through both layers of the Sandbox, and write nothing in it. It needs no Grant.
+A Verify round is told what failed, not the step's prompt, and gets no folder.
+
 #### Your words
 
 `{{ your_words }}` holds everything you said in this Run, so that a later Step that judges or fixes goes by it (ADR-0076).
@@ -1845,18 +1900,13 @@ The `resolve`, `fix_checks` and `verify` blocks take no `fallback`.
 
 ## The reference pipeline
 
-1. A `/triage` Agent step returns the outcome as structured output, with propose-only writes.
+1. A read-only Agent step reads the code and the Project's [other Tasks](#the-other-tasks-adr-0089) and returns what it found as structured output.
    It declares [`ask`](#asking-adr-0021) for `needs_info`, so you are asked in cdeck and your Answer runs it again.
-2. A Condition on that outcome.
-   `ready_for_human`, `wontfix`, `blocked` and any other only notify.
-   A Condition on the category sits inside both writing branches.
-3. `needs_info`, reached only by carrying on without answering: Task steps label the category and relabel `needs-info` and add the questions to the Task as a Note, a Notify step sends a Notification, and the Run is Completed.
+2. Every other result assesses the Task, with its [Note](#the-note-of-an-assessment-adr-0089) and, where it says so, a [suggestion](#a-suggestion-adr-0089) that waits at a Gate.
+   The Run ends there and the Workflow of the Task's Track does the work.
+3. `needs_info`, reached only by carrying on without answering: a Condition on `suggestion` relabels `needs-info`, adds the questions to the Task as a Note, a Notify step sends a Notification, and the Run is Completed.
    Once you have the answers, add them as a Note and Dispatch again.
-4. Ready for an agent: a Gate asks you to note the brief and implement it.
-   On "go", Task steps write the labels and add the brief to the Task as a Note, an `/implement` Agent step takes the brief through `{{ triage.comment }}`, and a Notify step reports how it ended.
-   On "no", nothing is written.
-   The `/implement` step has a `needs_info` outcome with `ask` too; carrying on without answering there only notifies.
-5. Both Agent steps' prompts require a recommended answer with every question, which Go with recommended relies on.
+4. The prompts of the steps that may ask require a recommended answer with every question, which Go with recommended relies on.
 
 The file is [`triage.yaml`](triage.yaml), described in [Example Workflows](README.md).
 

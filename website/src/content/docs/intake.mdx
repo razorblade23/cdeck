@@ -52,6 +52,8 @@ What begins depends on the Task:
 | Has an Assessment, and its Track doesn't | Nothing |
 | Is a Parent Task | Nothing. Its Child Tasks in Intake are taken on with it |
 
+Triage may [suggest closing the Task or adding a blocker](/cdeck/workflows/triage/#when-it-suggests-closing-or-blocking), for example because it is a duplicate. The Run then waits for your answer.
+
 If the Task is Blocked, the Run waits in the Queue. If your Project has no Triage Workflow that can run, the Task is still taken on, and cdeck says above the buttons why no Run will begin. It also warns you there if the Run may merge its Pull request without you.
 
 ## Take on the next one
@@ -74,7 +76,7 @@ After Triage, the Task stays in **Later** until you press **Run**. If you trust 
 
 ## Until you take it on
 
-A Task in Intake has no **Start**, **Run** or **Move**, and you can't drag it. A Label that would [start a Workflow](/cdeck/workflows/run/#start-one-with-a-label) is set and begins nothing, also later.
+A Task in Intake has no **Start**, **Run** or **Move**, and you can't drag it. When Triage of another Task finds that this one looks like a duplicate of it, it adds a Note here. A Label that would [start a Workflow](/cdeck/workflows/run/#start-one-with-a-label) is set and begins nothing, also later.
 
 An Agent in a Session can read the Task, add Notes and Labels and finish it, but it can't Claim or move it. If you asked an Agent to write a Task and then work on it, take the Task on first.
 

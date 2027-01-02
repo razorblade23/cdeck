@@ -15,7 +15,7 @@ from cdeck.board import blockers, sessions, tasks
 from cdeck.board.models import Project, Task, Track, as_utc
 from cdeck.routers.deps import ContinueFreshesDep, GitDep, SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
-from cdeck.workflows import activity, cancelling, extending, merge_verdict, queue_wait
+from cdeck.workflows import activity, cancelling, extending, merge_verdict, queue_wait, suggestion
 from cdeck.workflows.desk_verdict import DeskVerdicts
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
@@ -34,6 +34,7 @@ from cdeck.workflows.runs import (
     reached_file_changing_step,
     select_waiting_gate,
 )
+from cdeck.workflows.suggestion import SuggestionRead
 
 router = APIRouter(tags=["desk"])
 
@@ -94,6 +95,8 @@ class NeedsYouRun(RunItem):
     # to; None for any other.
     track_from: Track | None
     track_to: Track | None
+    # The suggestion of Triage's of a Run At its Gate (ADR-0089); None for any other.
+    suggestion: SuggestionRead | None = None
     # Of a Run Cancelled because a blocker was dropped: that blocker's Task and title.
     dropped_blocker_id: int | None = None
     dropped_blocker_number: int | None = None
@@ -271,6 +274,7 @@ def _runs_needing_you(
                 parent_task_title=parent_title,
                 track_from=change["from_track"] if change else None,
                 track_to=change["to_track"] if change else None,
+                suggestion=suggestion.of_run(db, run) if run.state == "at_gate" else None,
                 dropped_blocker_id=run.dropped_blocker_id,
                 dropped_blocker_number=run.dropped_blocker_number,
                 dropped_blocker_title=run.dropped_blocker_title,

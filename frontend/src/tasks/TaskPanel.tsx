@@ -40,6 +40,7 @@ import { IssueStillOpen } from './IssueStillOpen'
 import { DeleteParentDialog } from './DeleteParentDialog'
 import { BlockersSection } from './BlockersSection'
 import { ClaimSection } from './ClaimSection'
+import { ClosedBySuggestion } from './ClosedBySuggestion'
 import { LabelsSection } from './LabelsSection'
 import { PrioritySection } from './PrioritySection'
 import { MoveButton, type Moving } from './MoveButton'
@@ -313,6 +314,7 @@ export function TaskPanel({
           </p>
         )}
         <StateMarkers task={task} hideProgress />
+        <ClosedBySuggestion task={task} onOpen={onOpenTask} />
         <IssueStillOpen task={task} />
         <ClaimSection task={task} />
       </div>

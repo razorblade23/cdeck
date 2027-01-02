@@ -45,7 +45,13 @@ export function CardActions({
   const choice = offer && startChoiceLine(offer, start.choice)
   return (
     <div {...noDrag} className="card-part card-actions">
-      {runInRow && <CardRunLine taskId={task.id} projectId={task.project_id} />}
+      {runInRow && (
+        <CardRunLine
+          taskId={task.id}
+          projectId={task.project_id}
+          suggestion={task.suggestion}
+        />
+      )}
       {task.has_session && (
         <>
           <span className="card-status">

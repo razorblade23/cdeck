@@ -29,6 +29,14 @@ There are three groups. Take the first, or the first two, or all of them.
 
 Rules you wrote into a review prompt move into your repository, in `CLAUDE.md` or `AGENTS.md`, where the author reads them too.
 
+## Your Triage file
+
+An older Triage file keeps working, but it reads no code, leaves no Note and suggests nothing. Moving it is a change of its own, apart from the three groups, and the Agent asks you about it. It starts from the shipped `triage` and puts your rules in.
+
+The new one takes longer and costs more than a single prompt, and a Task with a suggestion waits for you. [Triage](/cdeck/workflows/triage/) says what it does. A file that uses a model on your own machine stays as it is.
+
+Copies of other Workflows that list their Notes need `triage` in `notes` to get the Triage Note. The first group adds it.
+
 ## What happens to your files
 
 The Agent copies each old file into a dated folder, `workflows-before-<date>/`, beside your Workflows directory. cdeck keeps no history of a file, so that copy is your way back.

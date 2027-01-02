@@ -1,6 +1,6 @@
 ---
 title: Triage
-description: Triage says what a Task is, so that the Project's Tracks can pick its Workflow.
+description: Triage reads your code and says what a Task is, so that the Project's Tracks can pick its Workflow.
 ---
 
 import { Code } from '@astrojs/starlight/components'
@@ -8,9 +8,9 @@ import Shot from '../../../components/Shot.astro'
 import assessment from '../../../assets/workflows/assessment.png'
 import triage from '../../../../media/pantry/workflows/triage.yaml?raw'
 
-Triage is a Workflow that reads a Task and says what it is: what kind of work, how much of it, and which parts of the Project it touches. That description is the Task's Assessment.
+Triage is a Workflow that reads a Task and says what it is: what kind of work, how much of it, and which parts of the Project it touches. That description is the Task's Assessment. The `triage` that [comes with cdeck](/cdeck/workflows/shipped/) also reads the code the Task is about.
 
-Triage never picks the Workflow that does the work. It gives the Assessment, and your Project's [Tracks](/cdeck/workflows/tracks/) turn that into a Workflow.
+Triage never picks the Workflow that does the work. It gives the Assessment, and your Project's [Tracks](/cdeck/workflows/tracks/) turn that into a Workflow. It suggests no [Priority](/cdeck/workflows/run/#what-goes-first) either. You set that.
 
 <Shot src={assessment} alt="The Card of the Task Write the help page for households. Under its title it reads docs, small, shopping-list, then rule 3, docs. Below, the form for the Assessment is open, with Kind, Effort, Areas and a reason." caption="The Card shows the Assessment and the Track it leads to. The form changes it." />
 
@@ -49,6 +49,47 @@ The second Run doesn't start by itself if:
 
 If the Task is Blocked, the second Run waits in the Queue.
 
+## What it reads
+
+The shipped `triage` is one Agent step on Sonnet at the Thinking level `medium`, limited to 10 minutes and $2. It reads code and changes nothing, and it needs no skill and no [Grants](/cdeck/workflows/grants/).
+
+It can also search the Project's other Tasks: those that are open, in [Intake](/cdeck/intake/) or `wontfix`, and those finished in the last 90 days. It gets their text and current [Notes](/cdeck/how-it-fits-together/#notes-on-a-task), but no Issue Comments. Of an Issue you never took on it reads the title, not the text, so that a stranger's words don't steer how your Tasks are assessed.
+
+`triage-local` does less. A model on your own machine judges from the Task, the open Issues and the latest commits. It reads no code, leaves no Note and suggests nothing.
+
+## The Note it leaves
+
+The shipped `triage` writes a [Note](/cdeck/how-it-fits-together/#notes-on-a-task) of the Category **Triage**: what the Task is about, where in the code it lives, what the Agent confirmed there and what it only took from the report. For a bug it says how likely and how harmful it looks, which helps you set a Priority.
+
+Later Steps get the Note marked as a first look to check, not as fact. A Step that takes [only some Notes](/cdeck/steps/agent/#give-a-step-only-some-notes) gets it if its list has `triage`. A newer Triage Note supersedes the earlier ones, except yours. You and an Agent can give a Note this Category too.
+
+## When it suggests closing or blocking
+
+Sometimes Triage finds that a Task should not be done, or can't be begun yet. The Run then waits at a [Gate](/cdeck/steps/gate/) for you. Triage never closes a Task or adds a blocker itself.
+
+You see the question on the Card and the Desk, and the [Notification](/cdeck/notifications/) uses the same words. The Gate is on the Run page and the Desk, on a computer or a [phone](/cdeck/phone/). It shows Triage's reason, each related Task with its Column, the Assessment and the Track the Task would have.
+
+A **Close suggestion** asks one of three things:
+
+| The Card asks | Triage found that |
+| --- | --- |
+| **Duplicate of T-12?** | Another Task asks for the same change |
+| **Already done?** | The code does everything the Task asks for |
+| **Not worth doing?** | A bug is both rare and nearly harmless. It is told never to say this of a feature |
+
+- **Close as wontfix** moves the Task to **Done** and writes nothing to GitHub. If the Task it duplicates is open, that one gets a Note with the closed Task's title and text. cdeck first asks what it asks when you finish a Task yourself, for example about open Child Tasks. The Task in Done then says why, such as **Closed as a duplicate of T-12**.
+- **Keep it** saves the Assessment and sends the Task on to its Track, as if Triage had suggested nothing.
+
+A duplicate whose only match waits in Intake makes no suggestion. Your Task goes on, and the one in Intake gets a Note saying that it looks like a duplicate.
+
+A **Blocker suggestion** asks **Blocked by T-12?**. **Add blocker** or **Go on without it**: the Task goes to its Track either way, and with the blocker its Run waits for T-12.
+
+Either Gate appears only when the Task gets its first Assessment. Keeping a Task is not a second approval. If the Track's Workflow would not have started by itself after Triage, it doesn't after your answer.
+
+## When it has a question
+
+If neither the code nor your other Tasks say what a Task asks for, Triage [asks you](/cdeck/workflows/questions/). If you carry on without answering, the questions become a Note, the Task gets the Label `needs-info` and stays untriaged.
+
 ## Read it, or change it by hand
 
 The Card shows the Assessment in one line, such as `docs · small · shopping-list → rule 3, docs`. Rest the pointer on the small button with the Track's name to see who set it and why. The Run page shows the same at its top.
@@ -59,13 +100,15 @@ You can also set the first Assessment this way and never use Triage. An Agent in
 
 ## The Workflow file
 
-One read-only Agent step is enough:
+One read-only Agent step is enough. This one is a shorter version of the shipped `triage`:
 
 <Code code={triage} lang="yaml" title="triage.yaml" />
 
-`{{ kinds }}` and `{{ areas }}` put your lists, with their descriptions, in the prompt. cdeck also limits the Agent's answer to the names in those lists.
+`{{ kinds }}` and `{{ areas }}` put your lists, with their descriptions, in the prompt. cdeck also limits the Agent's answer to the names in those lists. `{{ tasks_folder }}` is a folder with the Project's other Tasks, which the Agent can read and not write, and `{{ blocked_by }}` lists the Task's open blockers. Both work only in the `prompt` of an Agent step.
 
-`assess` is what makes this Workflow a Triage. When `outcome` is `routed`, cdeck saves the other fields as the Assessment. When the Agent answers `blocked`, nothing is saved, the Task stays untriaged, and the reason is in the Step's output on the Run page.
+`assess` is what makes this Workflow a Triage. When `suggestion` has one of the values under `when`, cdeck saves the Assessment. `note` names the field that becomes the Triage Note, and `suggest` the fields that can open the Gate. Both are optional, and a [Model step](/cdeck/steps/model/) on a model of your own may have neither.
+
+To add your Project's own rules, such as what `large` means to you, make a copy of the shipped `triage` and write them where its prompt says **(Your Project's own rules go here.)**. If you already have a Triage file of your own, an Agent can [bring it up to date](/cdeck/workflows/update-copies/#your-triage-file).
 
 ## When a Task turns out bigger
 

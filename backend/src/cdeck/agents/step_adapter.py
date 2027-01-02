@@ -27,6 +27,9 @@ intent, never an Agent's flags:
   the supervisor has made. Absent means empty
 - `task_files`: the directory of the files you uploaded for the Run's Task, which the step may read
   and never write, or None. It is cdeck's own doing and no Grant (ADR-0041)
+- `tasks_folder`: a folder in the step's temporary directory with the Project's other Tasks, which
+  the step may read and never write, absent unless its prompt names it (ADR-0089). The supervisor
+  makes it and sets the key
 - `output_schema`: a JSON Schema with a top-level object, or None
 - `limits`: `minutes`, `usd` and `turns`, any but the first two possibly None
 - `model`: or None

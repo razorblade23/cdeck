@@ -71,10 +71,11 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
-from cdeck.workflows import queued_runs, take_ons
+from cdeck.workflows import queued_runs, suggestion, take_ons
 from cdeck.workflows.models import Run, RunState
 from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.run_lookup import latest_of_each_task
+from cdeck.workflows.suggestion import SuggestionRead
 from cdeck.workflows.take_ons import TakeOnState
 
 router = APIRouter(tags=["tasks"])
@@ -212,6 +213,9 @@ class TaskRead(BaseModel):
     track: Track | None = None
     track_place: int | None = None
     track_awaits_dispatch: bool = False  # waiting for your ▷ Run; the Run that set it says why
+    # The suggestion that waits for your Answer on the Task, or, for one in Done, the Close one you
+    # accepted (ADR-0089); None otherwise.
+    suggestion: SuggestionRead | None = None
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )
@@ -503,6 +507,7 @@ def read_tasks(
     came_from = _sources(found)
     priorities = _priorities_of(found)
     db = object_session(found[0]) if found else None
+    suggested = suggestion.of_tasks(db, found) if isinstance(db, Session) else {}
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
@@ -514,6 +519,7 @@ def read_tasks(
             **in_tree[task.id],
             claim=held.get(task.id),
             source=came_from.get(task.id),
+            suggestion=suggested.get(task.id),
             **on_track.get(task.id, {}),
             handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),

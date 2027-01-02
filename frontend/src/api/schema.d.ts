@@ -2653,7 +2653,7 @@ export interface components {
             /** Id */
             id?: number | null;
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | null;
             /** Superseded By */
             superseded_by?: string | null;
         };
@@ -4063,6 +4063,7 @@ export interface components {
             track_from: string | null;
             /** Track To */
             track_to: string | null;
+            suggestion?: components["schemas"]["SuggestionRead"] | null;
             /** Dropped Blocker Id */
             dropped_blocker_id?: number | null;
             /** Dropped Blocker Number */
@@ -4146,12 +4147,12 @@ export interface components {
             /** Text From */
             text_from?: string | null;
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | "plain" | null;
         };
         /** NoteMarkWrite */
         NoteMarkWrite: {
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | "plain" | null;
             /** Superseded By Note Id */
             superseded_by_note_id?: number | null;
             /** Superseded By Task Id */
@@ -4184,7 +4185,7 @@ export interface components {
             /** Run Id */
             run_id?: number | null;
             /** Category */
-            category: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | null;
+            category: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | null;
             superseded: components["schemas"]["SupersededRead"] | null;
             /** Supersedes */
             supersedes: components["schemas"]["NoteRef"][];
@@ -4203,7 +4204,7 @@ export interface components {
             /** Text */
             text: string;
             /** Category */
-            category?: ("spec" | "brief" | "decision" | "research" | "report" | "continuation" | "carry-over") | "plain" | null;
+            category?: ("spec" | "brief" | "decision" | "research" | "report" | "triage" | "continuation" | "carry-over") | "plain" | null;
             /** Supersedes */
             supersedes?: number[] | null;
         };
@@ -4378,6 +4379,7 @@ export interface components {
              * @default false
              */
             track_awaits_dispatch: boolean;
+            suggestion?: components["schemas"]["SuggestionRead"] | null;
             /**
              * Has Unfinished Run
              * @default false
@@ -4926,6 +4928,22 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** RelatedTaskRead */
+        RelatedTaskRead: {
+            /** Task Id */
+            task_id: number;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "intake" | "now" | "next" | "later" | "done";
+            /** Parent Id */
+            parent_id: number | null;
+        };
         /** RenumberDone */
         RenumberDone: {
             /** Task Count */
@@ -5138,6 +5156,10 @@ export interface components {
             answer: string;
             /** Note */
             note?: string | null;
+            /** Children */
+            children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
             /** Expected Step */
             expected_step?: number | null;
             /** Findings */
@@ -5380,6 +5402,7 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
+            suggestion?: components["schemas"]["SuggestionRead"] | null;
             asking: components["schemas"]["AskingRead"] | null;
             parent: components["schemas"]["RunLinkRead"] | null;
             approval: components["schemas"]["ApprovalRead"] | null;
@@ -5612,6 +5635,36 @@ export interface components {
             /** Attempts */
             attempts: components["schemas"]["AttemptRead"][];
             resolutions?: components["schemas"]["ResolutionsRead"] | null;
+        };
+        /** SuggestedAssessmentRead */
+        SuggestedAssessmentRead: {
+            /** Kind */
+            kind: string;
+            /** Effort */
+            effort: string;
+            /** Areas */
+            areas: string[];
+        };
+        /**
+         * SuggestionRead
+         * @description What Triage suggested at the Gate cdeck added for it. The reason is text from an Agent.
+         */
+        SuggestionRead: {
+            /** Run Id */
+            run_id: number;
+            /** Value */
+            value: string;
+            /** Question */
+            question: string;
+            /** Reason */
+            reason: string;
+            /** Related */
+            related: components["schemas"]["RelatedTaskRead"][];
+            assessment: components["schemas"]["SuggestedAssessmentRead"];
+            /** Track */
+            track: string;
+            /** Answer */
+            answer: ("accept" | "refuse") | null;
         };
         /** SupersededRead */
         SupersededRead: {
@@ -5973,6 +6026,7 @@ export interface components {
              * @default false
              */
             track_awaits_dispatch: boolean;
+            suggestion?: components["schemas"]["SuggestionRead"] | null;
             /**
              * Has Unfinished Run
              * @default false

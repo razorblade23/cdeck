@@ -171,6 +171,8 @@ def vocabulary() -> set[str]:
             words.add(str(value))
 
     take(files.schema())
+    # The keys of `assess:`, as the guide names them under it.
+    words.add("assess:")
     for name in starting_points.IDS:
         take(shipped(name))
         # A Grant a file holds as a comment, for you to fill in.
@@ -189,6 +191,7 @@ OTHER = {
     "AGENTS.md",
     "small.yaml",
     "workflows-before-<date>/",
+    "(Your Project's own rules go here.)",
     "$XDG_CONFIG_HOME/cdeck/workflows/",
     "~/.config/cdeck/workflows/",
     "~/.config/cdeck/workflows-before-2027-03-01/",
@@ -208,7 +211,9 @@ def test_every_key_and_step_it_names_exists() -> None:
         for step_id, step in shipped_steps(name).items()
         for field in outputs(step)
     }
-    texts = "".join((starting_points.TEMPLATES / f"{n}.yaml").read_text() for n in TABLED)
+    texts = "".join(
+        (starting_points.TEMPLATES / f"{n}.yaml").read_text() for n in (*TABLED, "triage")
+    )
     prose = re.sub(r"^```.*?^```$", "", OWN, flags=re.M | re.S)
     unknown = []
     for span in re.findall(r"`([^`\n]+)`", prose):
@@ -370,3 +375,18 @@ def test_an_old_file_runs_as_before_and_only_the_verdict_is_new(
         assert written[step]["prompt"] in prompt
     verdict = run["merge_verdict"]
     assert (verdict["ready"], verdict["reviews"], verdict["test"]) == (True, None, None)
+
+
+def test_it_says_how_a_triage_file_is_brought_up_to_date() -> None:
+    part = OWN[OWN.index("### The Triage file") : OWN.index("## 4. Check")]
+    step = shipped_steps("triage")["triage"]
+
+    assert "{{ tasks_folder }}" in part and "{{ tasks_folder }}" in step["prompt"]
+    assert "{{ blocked_by }}" in part and "{{ blocked_by }}" in step["prompt"]
+    assert "(Your Project's own rules go here.)" in step["prompt"]
+    assert f"`model: {step['model']}`" in part and f"`thinking: {step['thinking']}`" in part
+    minutes, usd = step["limits"]["minutes"], step["limits"]["usd"]
+    assert f"{minutes} minutes and {usd} USD" in part
+    assert {"note", "suggest"} <= set(step["assess"])
+    assert "`note: note`" in part and "`suggest:`" in part
+    assert "cdeck workflow templates triage" in part and "Draft" in part

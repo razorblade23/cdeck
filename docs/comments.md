@@ -24,6 +24,7 @@ A Run holds them with the text it was approved with, and gives its Steps only cu
 | `decision` | What was settled and why | anyone |
 | `research` | What an experiment, a prototype, an investigation or a diagnosis found | anyone |
 | `report` | What was done: built, merged, left over | anyone |
+| `triage` | What Triage found out about the Task ([ADR-0089](adr/0089-triage-reads-the-code-and-may-suggest-closing-a-task.md)) | anyone |
 | `continuation` | The handoff of [Continue fresh](sessions.md#writing-the-continuation-note) | cdeck only |
 | `carry-over` | [Your Answers, passed to the next Run](workflows/tracks.md#the-carry-over-note) | cdeck only |
 

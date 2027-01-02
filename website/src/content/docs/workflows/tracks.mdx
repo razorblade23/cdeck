@@ -52,7 +52,7 @@ If a Task ends up on the wrong Track, look at the order first.
 
 ## What Run does then
 
-**Run** on a Card opens a sheet with the Workflow of the Task's Track, and says which Track it is and why. **Dispatch** begins it. For an untriaged Task, Triage runs first and the Track's Workflow follows by itself.
+**Run** on a Card opens a sheet with the Workflow of the Task's Track, and says which Track it is and why. **Dispatch** begins it. For an untriaged Task, Triage runs first and the Track's Workflow follows by itself, unless Triage [suggests closing or blocking the Task](/cdeck/workflows/triage/#when-it-suggests-closing-or-blocking) and waits for you.
 
 cdeck works the Track out each time it needs it. When you change the rules, every waiting Task follows the new ones at once. A Run that has begun keeps its Workflow.
 
@@ -64,6 +64,8 @@ A Task from GitHub or from an Agent waits in [Intake](/cdeck/intake/) until you 
 
 - **Off**, as every Track begins: the Task stays in **Later**, triaged, until you press **Run**.
 - **On**: the Track's Workflow begins by itself.
+
+Either way, a suggestion of Triage waits for you first.
 
 You might turn it on for `small`, so that trivial and small bugs get built after one press, and leave it off for everything else. The switch counts only after **Take on**. **Run**, **Run Next** and a Label start the Track's Workflow whatever it says. A Track with the Workflow `human` has no switch.
 
@@ -83,7 +85,7 @@ The box counts only while **Let Runs merge without you** is also on for the Proj
 
 ## Choose what goes first
 
-Each Track also has a **Priority**: **Urgent**, **High**, **Normal** or **Low**. When Runs have to wait for a free place, it says [which goes first](/cdeck/workflows/run/#what-goes-first). Every Track begins at Normal. `human` runs nothing and has none.
+Each Track also has a **Priority**: **Urgent**, **High**, **Normal** or **Low**. When Runs have to wait for a free place, it says [which goes first](/cdeck/workflows/run/#what-goes-first). Every Track begins at Normal. `human` runs nothing and has none. Triage suggests no Priority.
 
 Pantry might give `sync` **High**, so that its fixes don't wait behind other work, and `docs` **Low**. The first matching rule gives the Priority, as it gives the Workflow: a large Task that touches sync is on `large`, and has that Track's.
 

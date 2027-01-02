@@ -725,6 +725,17 @@ SHIPPED = [
 ]
 
 
+@pytest.mark.parametrize(
+    "folder", [*SHIPPED, SHIPPED[1].parent], ids=["docs", "templates", "codex-review"]
+)
+def test_every_shipped_filter_that_passes_research_passes_triage(folder: Path) -> None:
+    files = [*folder.glob("*.yaml"), *folder.glob("codex-review.md")]
+    filters = re.findall(r"notes: \[(.*?)\]", "".join(path.read_text() for path in files))
+
+    assert filters
+    assert [f for f in filters if "research" in f and "triage" not in f] == []
+
+
 @pytest.mark.parametrize("folder", SHIPPED, ids=["docs", "templates"])
 def test_every_shipped_merge_step_has_resolve_with_no_settings(folder: Path) -> None:
     blocks = {

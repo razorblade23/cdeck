@@ -26,8 +26,13 @@ _NO_MARK = dict.fromkeys(
 
 def current_notes(session: Session, task_id: int) -> list[Note]:
     """The Task's Notes that are not Superseded, oldest first."""
+    return current_notes_of(session, [task_id])
+
+
+def current_notes_of(session: Session, task_ids: Iterable[int | None]) -> list[Note]:
+    """The Notes of these Tasks that are not Superseded, oldest first."""
     query = select(Note).where(
-        Note.task_id == task_id,
+        col(Note.task_id).in_(list(task_ids)),
         col(Note.superseded_by_note_id).is_(None),
         col(Note.superseded_by_task_id).is_(None),
     )

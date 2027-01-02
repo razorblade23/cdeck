@@ -19,7 +19,7 @@ const triage = readFileSync(
 )
 
 const READY = ['steps', 1, 'cases', 'ready_for_agent']
-const ALWAYS = ['task', 'issue', 'task.title', 'open_issues', 'files', 'commits', 'glossary', 'kinds', 'areas', 'history', 'parallel_work', 'open_tasks', 'your_words']
+const ALWAYS = ['task', 'issue', 'task.title', 'open_issues', 'files', 'commits', 'glossary', 'kinds', 'areas', 'history', 'parallel_work', 'open_tasks', 'your_words', 'tasks_folder', 'blocked_by']
 const TRIAGE = ['triage.outcome', 'triage.category', 'triage.comment']
 const APPROVE = ['approve.answer', 'approve.note']
 
@@ -128,6 +128,15 @@ test('the list is open only where a reference is being typed in a text that may 
 test('your words are offered in a prompt only', () => {
   assert.deepEqual(offersAt(ONE, PROMPT, '{{ your', 7), ['your_words'])
   assert.deepEqual(offersAt(ONE, ['steps', 0, 'message'], '{{ your', 7), [])
+})
+
+test("the other Tasks are offered in an Agent step's prompt only", () => {
+  assert.deepEqual(offersAt(ONE, PROMPT, '{{ tasks', 8), ['open_tasks', 'tasks_folder'])
+  assert.deepEqual(offersAt(ONE, PROMPT, '{{ blocked', 10), ['blocked_by'])
+  assert.deepEqual(offersAt(ONE, ['steps', 0, 'message'], '{{ blocked', 10), [])
+  const model = 'steps:\n  - id: a\n    type: model\n    prompt: x\n'
+  assert.deepEqual(offersAt(model, PROMPT, '{{ blocked', 10), [])
+  assert.deepEqual(offersAt(model, PROMPT, '{{ tasks_', 9), [])
 })
 
 test('typing opens the list, moving the caret never does, and a selection closes it', () => {

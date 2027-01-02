@@ -1,6 +1,6 @@
 """The reference Workflows breakdown, implement, triage and triage-local are version 2 files
-(T-912), and each is the Starting point shipped. implement, triage and triage-local keep the shape
-they had as version 1; breakdown is flat, with Guards and a Repeat (T-915)."""
+(T-912), and each is the Starting point shipped. implement, triage and triage-local have no Guard
+and no Repeat; breakdown is flat, with both (T-915)."""
 
 import shutil
 from pathlib import Path
@@ -40,7 +40,7 @@ def test_the_file_is_version_2_and_is_the_starting_point(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", UNCHANGED)
-def test_the_file_keeps_its_version_1_shape(name: str) -> None:
+def test_the_file_has_no_guard_and_no_repeat(name: str) -> None:
     steps = list(walked(yaml.safe_load((DOCS / f"{name}.yaml").read_text())["steps"]))
 
     assert [s for s in steps if "guard" in s] == []
