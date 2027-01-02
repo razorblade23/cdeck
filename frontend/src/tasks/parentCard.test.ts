@@ -143,6 +143,7 @@ test('a Child Task says where it is with no Run to say, and Done whatever its Ru
     assert.equal(childPlace({ column: 'now', latest_run_state }, 1).text, 'Now')
   }
   assert.equal(childPlace({ column: 'now', latest_run_state: 'completed' }, 1).text, 'Now')
+  assert.equal(childPlace({ column: 'intake', latest_run_state: 'completed' }, 1).text, 'Intake')
   assert.deepEqual(childPlace({ column: 'done', latest_run_state: 'failed' }, 1), {
     text: 'Done',
     tone: null,

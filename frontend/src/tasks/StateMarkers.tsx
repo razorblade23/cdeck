@@ -1,8 +1,10 @@
+import { Fragment } from 'react'
+import type { ChildStateCount } from '../desk/deskView'
 import { Icon } from '../icons'
 import type { Task } from './api'
 import { blockedLine } from './blockers'
 import { claimLine } from './claims'
-import { progressShare, progressText } from './childTasks'
+import { childRunCounts, progressShare, progressText, progressWords } from './childTasks'
 import { insideMarkers } from './parentCard'
 
 /**
@@ -27,10 +29,27 @@ export function BlockedMarker({ title, iconOnly = false }: { title?: string; ico
   )
 }
 
+/** The Child Runs of a Parent Task by state, `2 Running · 7 Queued`, each in its state's colour. */
+export function ChildRunCounts({ states }: { states: ChildStateCount[] }) {
+  return (
+    <span className="child-run-counts">
+      {states.map((state, index) => (
+        <Fragment key={state.label}>
+          {/* The dot stays with the count before it, where the line wraps. */}
+          {index > 0 && '\u00a0· '}
+          <span className="desk-state" data-tone={state.tone}>
+            {state.count} {state.label}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
 /**
  * A Task's state as one wrapping row of markers, on its Card and at the top of its panel: that it
  * is Blocked (in the panel only) or was freed by a dropped blocker, that another Session has Claimed
- * it, how far its Child Tasks are, and what is going on anywhere below it. Each says what it means in
+ * it, how far its Child Tasks are (or, while its Run is unfinished, their Runs), and what is going on anywhere below it. Each says what it means in
  * its tooltip. Nothing, not even the row, for a Task with none of these. The same in the phone layout.
  */
 export function StateMarkers({
@@ -49,6 +68,7 @@ export function StateMarkers({
   const progress = progressText(task)
   const inside = progress ? insideMarkers(task) : []
   const showProgress = progress !== null && !hideProgress
+  const runs = childRunCounts(task)
   if (!blocked && !claimed && !showProgress && inside.length === 0) return null
   return (
     <div className="state-markers">
@@ -69,11 +89,20 @@ export function StateMarkers({
         </span>
       )}
       {showProgress && (
-        <span className="state-marker state-progress" title={`${progress} Child Tasks are in Done`}>
-          <span className="state-bar" aria-hidden="true">
-            <span style={{ width: `${progressShare(task) * 100}%` }} />
-          </span>
-          {progress} done
+        <span
+          className="state-marker state-progress"
+          title={`${runs ? 'The Runs of its open Child Tasks. ' : ''}${progress} Child Tasks are in Done`}
+        >
+          {runs ? (
+            <ChildRunCounts states={runs} />
+          ) : (
+            <>
+              <span className="state-bar" aria-hidden="true">
+                <span style={{ width: `${progressShare(task) * 100}%` }} />
+              </span>
+              {progressWords(task)}
+            </>
+          )}
         </span>
       )}
       {inside.map((marker) => (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isOpenChild, progressShare, progressText, progressWords } from './childTasks.ts'
+import { childRunCounts, isOpenChild, progressShare, progressText, progressWords } from './childTasks.ts'
 
 test('progress reads done over all Child Tasks, and nothing without any', () => {
   assert.equal(progressText({ child_progress: { done: 3, total: 8 } }), '3/8')
@@ -37,4 +37,34 @@ test('how far a Parent Task is counts its open Child Tasks whose Run Completed',
   ]
   const words = progressWords({ child_progress: { done: 0, total: 4 }, children: children as never })
   assert.match(words, /\b3 completed\b/i)
+})
+
+test('a Completed Run is not counted for a Child Task in Done or Intake, and none adds nothing', () => {
+  const child = (column: string, latest_run_state: string | null) => ({ column, latest_run_state })
+  const words = (...children: ReturnType<typeof child>[]) =>
+    progressWords({ child_progress: { done: 1, total: 2 }, children: children as never })
+  assert.equal(words(child('done', 'completed'), child('intake', 'completed')), '1/2 done')
+  assert.equal(words(child('later', 'cancelled'), child('later', null)), '1/2 done')
+  assert.equal(words(child('done', 'completed'), child('later', 'completed')), '1/2 done · 1 completed')
+})
+
+test('while the Parent Task has an unfinished Run, its open Child Tasks are counted by Run state', () => {
+  const child = (column: string, latest_run_state: string | null) => ({ column, latest_run_state })
+  const children = [
+    child('later', 'completed'),
+    child('later', 'queued'),
+    child('now', 'running'),
+    child('later', 'queued'),
+    child('later', null),
+    child('done', 'completed'),
+    child('intake', 'failed'),
+  ] as never
+  assert.deepEqual(childRunCounts({ has_unfinished_run: true, children }), [
+    { label: 'Running', tone: 'active', count: 1 },
+    { label: 'Queued', tone: 'quiet', count: 2 },
+    { label: 'Completed', tone: 'done', count: 1 },
+  ])
+  assert.equal(childRunCounts({ has_unfinished_run: false, children }), null)
+  const without = [child('later', null), child('done', 'completed')] as never
+  assert.equal(childRunCounts({ has_unfinished_run: true, children: without }), null)
 })

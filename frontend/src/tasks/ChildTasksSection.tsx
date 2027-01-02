@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Icon, type IconName } from '../icons'
 import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { useCreateTask, useParentChoices, useSetParent, type Task } from './api'
-import { progressShare, progressWords } from './childTasks'
+import { childRunCounts, progressShare, progressWords } from './childTasks'
 import { FoldContent, FoldHeading, FoldRow } from './Fold'
 import { childTasksOpenAtFirst, parentSummary, splitChildren } from './panelParts'
 import { childPlace, parentNotes } from './parentCard'
-import { BlockedMarker } from './StateMarkers'
+import { BlockedMarker, ChildRunCounts } from './StateMarkers'
 import { namedTask, taskNumber } from './taskNumber'
 
 type Child = Task['children'][number]
@@ -74,6 +74,7 @@ export function ChildTasksSection({
   const create = useCreateTask(task.project_id)
   const { unfinished, done } = splitChildren(task)
   const any = task.children.length > 0
+  const runs = childRunCounts(task)
   const rows = (children: Child[]) => (
     <ul className="child-rows">
       {children.map((child) => (
@@ -95,14 +96,18 @@ export function ChildTasksSection({
           icon="childTasks"
           name="Child Tasks"
           summary={
-            <>
-              {task.child_progress && (
-                <span className="state-bar" aria-hidden="true">
-                  <span style={{ width: `${progressShare(task) * 100}%` }} />
-                </span>
-              )}
-              {progressWords(task)}
-            </>
+            runs ? (
+              <ChildRunCounts states={runs} />
+            ) : (
+              <>
+                {task.child_progress && (
+                  <span className="state-bar" aria-hidden="true">
+                    <span style={{ width: `${progressShare(task) * 100}%` }} />
+                  </span>
+                )}
+                {progressWords(task)}
+              </>
+            )
           }
           open={open}
           onToggle={() => setOpen(!open)}

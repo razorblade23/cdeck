@@ -68,8 +68,9 @@ export function placeName(task: { column: ColumnName; parent_id?: number | null 
 
 /**
  * What a Child Task's row says at its end: that it is being taken on, `waiting`; else the state of
- * its latest Run, with the tone to colour it by, while that Run is unfinished or Failed; else where
- * the Task is, with no tone. A Task in Done is Done, whatever its Run.
+ * its latest Run, with the tone to colour it by, while that Run is unfinished or Failed, or once it
+ * Completed and the Task is still Open, as its work waits to be merged; else where the Task is, with
+ * no tone. A Task in Done is Done, whatever its Run.
  */
 export function childPlace(
   child: Pick<Task['children'][number], 'column' | 'latest_run_state' | 'take_on'>,
@@ -78,7 +79,8 @@ export function childPlace(
   const taking = takeOnLine(child)
   if (taking?.waiting) return { text: taking.text, tone: null, waiting: true }
   const state = child.latest_run_state
-  if (child.column !== 'done' && state && (isUnfinished(state) || state === 'failed')) {
+  const completedOpen = state === 'completed' && child.column === 'later'
+  if (child.column !== 'done' && state && (isUnfinished(state) || state === 'failed' || completedOpen)) {
     return { text: runListLabel(state), tone: runTone(state) }
   }
   return { text: placeName({ column: child.column, parent_id: parentId }), tone: null }

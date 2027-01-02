@@ -8480,6 +8480,15 @@ input.switch:disabled {
   background: var(--state-ready);
 }
 
+/* A count and its state stay on one line; the list wraps between them, in the panel's heading too. */
+.child-run-counts {
+  white-space: normal;
+}
+
+.child-run-counts > .desk-state {
+  white-space: nowrap;
+}
+
 .card-parent-note {
   flex-basis: 100%;
 }
