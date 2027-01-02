@@ -4,6 +4,8 @@ Status: accepted. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029, ADR-0036 and AD
 
 Amended by [ADR-0048](0048-a-merge-step-fixes-its-own-failed-checks-opt-in-instead-of-routing-to-a-fix-step.md): a Merge step may opt in, with `fix_checks:`, to having an Agent fix its failed checks.
 
+Amended by [ADR-0086](0086-your-merge-waits-for-the-checks-too.md): your press waits for the checks too.
+
 Amended by [ADR-0050](0050-a-project-with-no-github-repo-merges-a-task-with-git.md): a Project with no GitHub repo merges with git, by your press.
 
 See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md): an Agent may resolve a Combine step's Conflicts, with an opt-in and a Gate. That is not a Merge step's conflict with the default branch, which [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md) lets an Agent resolve.
