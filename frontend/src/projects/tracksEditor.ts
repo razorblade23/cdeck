@@ -22,6 +22,7 @@ export type RuleDraft = {
   areas: string[]
   workflow: string
   startWhenTakenOn: boolean
+  mergeWithoutYou: boolean
 }
 
 /** What a place of the list is: the fixed first rule, the catch-all last, or one of your own. */
@@ -42,6 +43,7 @@ export const draftsFromTracks = (tracks: TrackBody[]): RuleDraft[] =>
     areas: rule.areas ?? [],
     workflow: rule.workflow,
     startWhenTakenOn: rule.start_when_taken_on,
+    mergeWithoutYou: rule.merge_without_you,
   }))
 
 const orNull = (values: string[]): string[] | null => (values.length === 0 ? null : values)
@@ -54,9 +56,28 @@ export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
     kinds: orNull(rule.kinds),
     efforts: orNull(rule.efforts),
     areas: orNull(rule.areas),
-    // A `human` Workflow runs nothing. The form keeps the tick in case you pick another again.
+    // A `human` Workflow runs nothing. The form keeps the ticks in case you pick another again.
     start_when_taken_on: rule.workflow !== 'human' && rule.startWhenTakenOn,
+    merge_without_you: rule.workflow !== 'human' && rule.mergeWithoutYou,
   }))
+
+/**
+ * What Edit project says above the rules about May merge without you: that it counts only while
+ * the Project's switch is on, or that no Run will merge while no Track is ticked.
+ */
+export function mergeNote(
+  drafts: RuleDraft[],
+  switchOn: boolean,
+): { warning: boolean; text: string } | null {
+  if (!switchOn) {
+    const text =
+      'May merge without you counts only while Let Runs merge without you is on, under Merging.'
+    return { warning: false, text }
+  }
+  if (tracksBody(drafts).some((rule) => rule.merge_without_you)) return null
+  const text = 'No Run will merge without you: no Track says May merge without you.'
+  return { warning: true, text }
+}
 
 /** A saved rule in the same shape {@link tracksBody} gives, so the two can be compared. */
 const normalised = (rule: TrackBody): TrackBody => ({
@@ -66,6 +87,7 @@ const normalised = (rule: TrackBody): TrackBody => ({
   efforts: rule.efforts ?? null,
   areas: rule.areas ?? null,
   start_when_taken_on: rule.start_when_taken_on,
+  merge_without_you: rule.merge_without_you,
 })
 
 /** Whether the list is not what the Project has saved. Only a changed list is sent. */
@@ -101,6 +123,7 @@ export function addRule(drafts: RuleDraft[]): RuleDraft[] {
     areas: [],
     workflow: '',
     startWhenTakenOn: false,
+    mergeWithoutYou: false,
   }
   return [...drafts.slice(0, -1), added, ...drafts.slice(-1)]
 }
@@ -112,8 +135,8 @@ export function removeRule(drafts: RuleDraft[], key: number): RuleDraft[] {
 }
 
 /**
- * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow and
- * in whether it starts when taken on.
+ * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow, in
+ * whether it starts when taken on and in whether it may merge without you.
  */
 export function editRule(
   drafts: RuleDraft[],
@@ -125,7 +148,11 @@ export function editRule(
   if (part === 'first') return drafts
   const allowed =
     part === 'catch-all'
-      ? { workflow: change.workflow, startWhenTakenOn: change.startWhenTakenOn }
+      ? {
+          workflow: change.workflow,
+          startWhenTakenOn: change.startWhenTakenOn,
+          mergeWithoutYou: change.mergeWithoutYou,
+        }
       : change
   const next = Object.fromEntries(Object.entries(allowed).filter(([, v]) => v !== undefined))
   return drafts.map((rule) => (rule.key === key ? { ...rule, ...next } : rule))

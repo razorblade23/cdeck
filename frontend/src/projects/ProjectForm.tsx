@@ -227,6 +227,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
           onTriage={setTriagePick}
           rules={rules}
           onChange={setRules}
+          mergeOn={mergeWithoutYou}
           refused={refusedTrackRow}
           kindNames={entryNames(kinds)}
           areaNames={entryNames(areas)}
@@ -372,7 +373,8 @@ function MergeWithoutYouSwitch(props: {
         <span className="setting-label">Let Runs merge without you</span>
         <span className="setting-description">
           A Run that reaches a Merge step merges the Task&apos;s Pull request, so code nobody has
-          read can reach the default branch. A Workflow needs a Merge step for this to do anything.
+          read can reach the default branch. A Workflow needs a Merge step for this to do anything,
+          and the Task&apos;s Track must say May merge without you.
         </span>
       </span>
       <input

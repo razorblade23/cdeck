@@ -3220,6 +3220,8 @@ export interface components {
             areas?: string[] | null;
             /** Start When Taken On */
             start_when_taken_on?: boolean | null;
+            /** Merge Without You */
+            merge_without_you?: boolean | null;
         };
         /**
          * EmptyField
@@ -4542,6 +4544,10 @@ export interface components {
             starts_on: string[];
             /** Starts Off */
             starts_off: string[];
+            /** Merges On */
+            merges_on: string[];
+            /** Merges Off */
+            merges_off: string[];
         };
         /** ProjectRead */
         ProjectRead: {
@@ -6006,6 +6012,8 @@ export interface components {
             areas?: string[] | null;
             /** Start When Taken On */
             start_when_taken_on?: boolean | null;
+            /** Merge Without You */
+            merge_without_you?: boolean | null;
         };
         /**
          * TrackChangeRead
@@ -6060,6 +6068,11 @@ export interface components {
              * @default false
              */
             start_when_taken_on: boolean;
+            /**
+             * Merge Without You
+             * @default false
+             */
+            merge_without_you: boolean;
         };
         /** TrackRunDispatch */
         TrackRunDispatch: {

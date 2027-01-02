@@ -169,6 +169,8 @@ test("the Project Draft's moves name Tasks by number", () => {
       stale: false,
       starts_on: [],
       starts_off: [],
+      merges_on: [],
+      merges_off: [],
       moves: [{ task_id: 301, task_number: 7, title: flour.title, from_track: 'a', to_track: 'b', from_workflow: null, to_workflow: null }],
     } as never,
   )

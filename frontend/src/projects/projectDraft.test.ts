@@ -23,6 +23,7 @@ const track = (name: string, workflow: string, efforts: string[] | null = null) 
   efforts,
   areas: null,
   start_when_taken_on: false,
+  merge_without_you: false,
 })
 
 const SAVED = {
@@ -53,6 +54,8 @@ const SUMMARY: ProjectDraftSummary = {
   stale: false,
   starts_on: [],
   starts_off: [],
+  merges_on: [],
+  merges_off: [],
 }
 
 test('only the lists and the lines with something to say are shown', () => {
@@ -284,4 +287,24 @@ test('says which Tracks it switches on and off, and what each becomes', () => {
       ],
     },
   ])
+})
+
+test('says which Tracks it would let merge without you, and no longer', () => {
+  const on = { ...track('small', 'flow', ['small']), merge_without_you: true }
+  const view = draftSummaryView(
+    SAVED,
+    { ...DRAFT, tracks: [track('human', 'human'), on, track('default', 'human')] },
+    {
+      ...SUMMARY,
+      tracks: { ...NONE, changed: ['small'] },
+      merges_on: ['small'],
+      merges_off: ['default'],
+    },
+  )
+  const [tracks] = view.lists
+  assert.deepEqual(tracks.lines, [
+    { label: 'May merge without you, turned on', items: ['small'] },
+    { label: 'May merge without you, turned off', items: ['default'] },
+  ])
+  assert.equal(tracks.changed[0].after, 'Effort small → flow, may merge without you')
 })

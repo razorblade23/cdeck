@@ -7,6 +7,7 @@ import {
   choicesWith,
   draftsFromTracks,
   editRule,
+  mergeNote,
   moveRule,
   neverMatchLines,
   partAt,
@@ -19,10 +20,10 @@ import {
 } from './tracksEditor.ts'
 
 const saved: TrackBody[] = [
-  { name: 'human', workflow: 'human', kinds: ['human'], start_when_taken_on: false },
-  { name: 'gated', workflow: 'gated-small', areas: ['finance', 'auth'], start_when_taken_on: false },
-  { name: 'trivial', workflow: 'trivial', efforts: ['trivial'], start_when_taken_on: true },
-  { name: 'default', workflow: 'human', start_when_taken_on: false },
+  { name: 'human', workflow: 'human', kinds: ['human'], start_when_taken_on: false, merge_without_you: false },
+  { name: 'gated', workflow: 'gated-small', areas: ['finance', 'auth'], start_when_taken_on: false, merge_without_you: false },
+  { name: 'trivial', workflow: 'trivial', efforts: ['trivial'], start_when_taken_on: true, merge_without_you: true },
+  { name: 'default', workflow: 'human', start_when_taken_on: false, merge_without_you: false },
 ]
 
 const names = (rules: { name: string }[]) => rules.map((r) => r.name)
@@ -138,6 +139,7 @@ describe('the body', () => {
       efforts: ['trivial'],
       areas: null,
       start_when_taken_on: true,
+      merge_without_you: true,
     })
   })
 
@@ -221,5 +223,45 @@ describe('afterSave', () => {
 
   it('stays open while the saved Tracks have a rule that can never match', () => {
     assert.equal(afterSave({ tracks_never_match: [{ place: 2, caught_by: 1 }] }), 'stay')
+  })
+})
+
+describe('May merge without you', () => {
+  const ticks = (rules: TrackBody[]) => rules.map((rule) => rule.merge_without_you)
+  const drafts = draftsFromTracks(saved)
+  const on = { mergeWithoutYou: true }
+
+  it('can be ticked on your own rules and the catch-all, and never on the first', () => {
+    const gated = editRule(drafts, keyOf('gated'), on)
+    assert.deepEqual(ticks(tracksBody(gated)), [false, true, true, false])
+    const caught = editRule(drafts, keyOf('default'), { ...on, workflow: 'w' })
+    assert.equal(tracksBody(caught)[3].merge_without_you, true)
+    assert.equal(editRule(drafts, keyOf('human'), on), drafts)
+    assert.equal(tracksBody(addRule(drafts))[3].merge_without_you, false)
+  })
+
+  it('is sent off for a Track whose Workflow is human, and kept in the form', () => {
+    const human = editRule(drafts, keyOf('trivial'), { workflow: 'human' })
+    assert.equal(tracksBody(human)[2].merge_without_you, false)
+    const back = editRule(human, keyOf('trivial'), { workflow: 'trivial' })
+    assert.equal(tracksBody(back)[2].merge_without_you, true)
+  })
+
+  it('is a change to save, and stays as the rules are reordered', () => {
+    assert.equal(tracksChanged(editRule(drafts, keyOf('gated'), on), saved), true)
+    const moved = moveRule(drafts, keyOf('trivial'), -1)
+    assert.deepEqual(ticks(tracksBody(moved)), [false, true, false, false])
+  })
+
+  it('says that it counts only with the switch on, and when no Run will merge', () => {
+    assert.match(mergeNote(drafts, false)!.text, /only while Let Runs merge without you is on/)
+    assert.equal(mergeNote(drafts, false)!.warning, false)
+    assert.equal(mergeNote(drafts, true), null)
+    const none = editRule(drafts, keyOf('trivial'), { mergeWithoutYou: false })
+    assert.match(mergeNote(none, true)!.text, /No Run will merge/)
+    assert.equal(mergeNote(none, true)!.warning, true)
+    // A tick kept in the form for a Track that now runs `human` counts for nothing.
+    const human = editRule(drafts, keyOf('trivial'), { workflow: 'human' })
+    assert.match(mergeNote(human, true)!.text, /No Run will merge/)
   })
 })

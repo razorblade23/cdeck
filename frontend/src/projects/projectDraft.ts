@@ -106,7 +106,8 @@ const changeText = (before: string, after: string) =>
 function trackText(track: TrackBody): string {
   const [rule] = draftsFromTracks([track])
   const starts = rule.startWhenTakenOn ? ', starts when taken on' : ''
-  return `${ruleText(rule)} → ${workflowText(rule.workflow)}${starts}`
+  const merges = rule.mergeWithoutYou ? ', may merge without you' : ''
+  return `${ruleText(rule)} → ${workflowText(rule.workflow)}${starts}${merges}`
 }
 
 /** The changed entries of a list, each as it was and as it becomes. */
@@ -155,6 +156,8 @@ export function draftSummaryView(
     ...[
       { label: 'Start when taken on, turned on', items: summary.starts_on },
       { label: 'Start when taken on, turned off', items: summary.starts_off },
+      { label: 'May merge without you, turned on', items: summary.merges_on },
+      { label: 'May merge without you, turned off', items: summary.merges_off },
     ].filter((line) => line.items.length > 0),
   )
   const lists = [

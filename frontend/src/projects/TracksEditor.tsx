@@ -11,6 +11,7 @@ import {
   choicesWith,
   editRule,
   EFFORTS,
+  mergeNote,
   moveRule,
   neverMatchLines,
   partAt,
@@ -24,7 +25,7 @@ import {
  * The Tracks of Edit project: the Workflow of Triage, then the ordered rules that say which
  * Workflow each kind of Assessment runs. The first rule that matches a Task is its Track, so the
  * order is the policy. The fixed first rule (`human`) and the catch-all last can't be moved or
- * removed, and only the catch-all's Workflow can change. The list is saved whole with the form.
+ * removed; the catch-all's conditions can't change, and nothing of the first rule can. The list is saved whole with the form.
  * Whether a rule can never match is the backend's to say: it is shown from the saved list.
  */
 export function TracksEditor(props: {
@@ -37,11 +38,14 @@ export function TracksEditor(props: {
   kindNames: string[]
   /** The names of the Areas the form now has, which a rule may name. */
   areaNames: string[]
+  /** Let Runs merge without you as the form now has it, without which no tick counts. */
+  mergeOn: boolean
   /** A refusal about the rule of this key, shown under it. */
   refused?: { key: number; message: string } | null
 }) {
   const { project, rules, onChange } = props
   const all = useAllWorkflows()
+  const note = mergeNote(rules, props.mergeOn)
   const loading = all.data === undefined
   const workflowSelect = (
     current: string,
@@ -116,6 +120,14 @@ export function TracksEditor(props: {
           The Workflow that assesses a Task that has no Assessment yet.
         </span>
       </label>
+      {note &&
+        (note.warning ? (
+          <Callout tone="warning" role="status">
+            {note.text}
+          </Callout>
+        ) : (
+          <p className="field-hint">{note.text}</p>
+        ))}
       <ol className="row-list track-rules">
         {rules.map((rule, place) => {
           const part = partAt(place, rules.length)
@@ -260,6 +272,12 @@ export function TracksEditor(props: {
                   />
                 </label>
               )}
+              <MayMerge
+                rule={rule}
+                onChange={(mergeWithoutYou) =>
+                  onChange(editRule(rules, rule.key, { mergeWithoutYou }))
+                }
+              />
               {props.refused?.key === rule.key && <RowRefusal message={props.refused.message} />}
             </li>
           )
@@ -270,6 +288,30 @@ export function TracksEditor(props: {
         Add a Track
       </button>
     </Panel>
+  )
+}
+
+/** May merge without you (ADR-0086), which a Track that runs `human` can never have. */
+function MayMerge(props: { rule: RuleDraft; onChange: (on: boolean) => void }) {
+  const human = props.rule.workflow === 'human'
+  return (
+    <label className="setting-row">
+      <span className="setting-text">
+        <span className="setting-label">May merge without you</span>
+        <span className="setting-description">
+          {human
+            ? 'A human Track runs no Workflow, so there is nothing to merge.'
+            : 'A Run on a Task of this Track may merge its Pull request. Off, it waits for your review.'}
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        aria-label={`May merge without you: ${props.rule.name}`}
+        checked={!human && props.rule.mergeWithoutYou}
+        disabled={human}
+        onChange={(e) => props.onChange(e.target.checked)}
+      />
+    </label>
   )
 }
 
