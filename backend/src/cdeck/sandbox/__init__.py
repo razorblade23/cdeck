@@ -71,6 +71,7 @@ class Reach(NamedTuple):
     read: tuple[str, ...]  # granted `read` paths
     domains: tuple[str, ...]  # granted `domains`, which may name `IP:port`
     unix_sockets: bool
+    tasks_folder: str | None = None  # read only, though in the temporary directory (ADR-0089)
 
 
 class Needs(NamedTuple):
@@ -115,6 +116,7 @@ def reach_of(request: dict[str, Any]) -> Reach:
         writable=bool(request.get("changes_files", True)),
         git_directory=_common_git_directory(directory),
         task_files=request.get("task_files"),
+        tasks_folder=request.get("tasks_folder"),
         read=tuple(os.path.abspath(os.path.expanduser(p)) for p in grants.get("read", [])),
         domains=tuple(grants.get("domains", [])),
         unix_sockets=bool(grants.get("unix_sockets")),
@@ -381,6 +383,8 @@ def _settings(
     ]
     if reach.task_files:
         deny_write.append(reach.task_files)
+    if reach.tasks_folder:
+        deny_write.append(reach.tasks_folder)
     network: dict[str, Any] = {
         "allowedDomains": allowed.domains,
         "strictAllowlist": True,

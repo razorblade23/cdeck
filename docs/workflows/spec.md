@@ -1334,7 +1334,7 @@ An Ollama step runs no commands, so it needs no cache.
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`, `your_words` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`, `your_words`, `tasks_folder`, `blocked_by` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -1348,6 +1348,7 @@ An Ollama step runs no commands, so it needs no cache.
   An Agent or Model step may narrow the Notes with [`notes`](#the-notes-a-step-is-given-adr-0084).
   The four context names are described under [Context for Model steps](#context-for-model-steps), `history` under [The history](#the-history), `parallel_work` under [Parallel work](#parallel-work), `open_tasks` under [Open Tasks](#open-tasks), and `your_words` under [Your words](#your-words).
   `your_words` may stand only in the `prompt` of an Agent or Model step: anywhere else makes the file invalid.
+  [`tasks_folder` and `blocked_by`](#the-other-tasks-adr-0089) may stand only in the `prompt` of an Agent step, likewise.
 
 #### Sharing a service between Runs
 
@@ -1760,6 +1761,39 @@ One line for each, by number, as `T-12 Title`.
 The Run's own Task is left out.
 After 200 lines, a last line `and N more`.
 With none: `(no other open Tasks)`.
+
+#### The other Tasks (ADR-0089)
+
+Two references let an Agent step tell that another Task asks for the same, or that the work is done, and which blockers the Task has.
+Both may stand only in the `prompt` of an Agent step, and each is worked out only if that prompt names it.
+
+`{{ blocked_by }}` is the Task's open blockers, one `T-12 Title` to a line, in the order they were added.
+With none: `(no open blockers)`.
+
+`{{ tasks_folder }}` is the path of a folder with one file, `T-12.md`, for each other Task of the Project.
+It is never the Run's own Task, nor a Task of another Project.
+A Task is there if it is not in Done, has `wontfix`, or was finished in the last 90 days.
+There are at most 2,000 files: the Tasks not in Done first, by number from the newest, then the finished ones, the latest finished first.
+
+A file holds the number and title, `state`, the body and the Notes that are not Superseded, and no Comments:
+
+```text
+T-12: Export as CSV
+
+state: open
+
+The body.
+
+Note 241 (brief) by an Agent:
+The Note.
+```
+
+The `state` is `open`, `intake` (also a Task below one in Intake), `done` or `wontfix` (in Done with that Label).
+A Task made of an Issue and never taken on has only its number, title and `state`, whatever its Column and also once it is Unlinked: a stranger wrote the rest, and it must not steer how your own Task is assessed.
+
+The folder is made for the Attempt in its private temporary directory, and removed with it.
+Both Agents may read it, through both layers of the Sandbox, and write nothing in it. It needs no Grant.
+A Verify round is told what failed, not the step's prompt, and gets no folder.
 
 #### Your words
 

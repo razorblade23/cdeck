@@ -124,6 +124,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         task_files,
         servers,
         bool(grants.get("unix_sockets")),
+        request.get("tasks_folder"),
     )
     settings_path = os.path.join(attempt_directory, "settings.json")
     _write_private_json(settings_path, settings, indent=1)
@@ -377,6 +378,7 @@ def _settings(
     task_files: str | None = None,
     servers: list[dict[str, Any]] | None = None,
     unix_sockets: bool = False,
+    tasks_folder: str | None = None,
 ) -> dict[str, Any]:
     """The settings of the step: which tools may do what, and Claude Code's own sandbox. What the
     commands reach is cdeck's Sandbox's to decide, from the Grants, so this one lets them reach
@@ -403,13 +405,14 @@ def _settings(
     permissions: dict[str, Any] = {
         "blockWritesOutsideWorkingDirectories": True,
     }
-    if task_files:
-        # The Read tool, which images and PDFs need, opens nothing outside the working
-        # directories, whatever `allow` says. So this is made one, in the settings: one given by
-        # `--add-dir` has its CLAUDE.md loaded as instructions, and an uploaded file must never be.
-        # A working directory can be written, unless denied.
-        permissions["additionalDirectories"] = [task_files]
-        deny.append(f"Edit(/{task_files}/**)")
+    # The Read tool, which images and PDFs need, opens nothing outside the working directories,
+    # whatever `allow` says. So each of these is made one, in the settings: one given by `--add-dir`
+    # has its CLAUDE.md loaded as instructions, and an uploaded file must never be. A working
+    # directory can be written, unless denied.
+    read_only = [path for path in (task_files, tasks_folder) if path]
+    if read_only:
+        permissions["additionalDirectories"] = read_only
+        deny += [f"Edit(/{path}/**)" for path in read_only]
     return {
         "enabledPlugins": plugins,
         "disableClaudeAiConnectors": True,
@@ -431,6 +434,8 @@ def _settings(
                 # it read-only otherwise (uv fails). The path is fixed by the adapter, never by a
                 # Grant: Grants have no `write` key.
                 "allowWrite": [_cache_directory(temporary)],
+                # It is in the temporary directory, which its commands may write.
+                **({"denyWrite": [tasks_folder]} if tasks_folder else {}),
             },
         },
     }

@@ -180,7 +180,7 @@
         "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after this step only if a field of its `output` has one of the values you list. Version 2 only." },
         "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that runs the step: the file's `agent`, else Claude Code (ADR-0030)." },
         "skill": { "type": "string", "minLength": 1, "description": "The name of a skill to run: the Agent gets it with the `prompt` after it. Claude Code finds the skills of your enabled plugins and your own in `~/.claude/skills`, not those of the repository." },
-        "prompt": { "type": "string", "description": "What the Agent is told to do. It may name values, such as `{{ task }}` or `{{ plan.summary }}`. The Task's text is in it only where you write `{{ task }}`." },
+        "prompt": { "type": "string", "description": "What the Agent is told to do. It may name values, such as `{{ task }}` or `{{ plan.summary }}`. The Task's text is in it only where you write `{{ task }}`. Only here may you name `{{ tasks_folder }}`, a read-only folder with a file for each other Task of the Project, and `{{ blocked_by }}`, the Task's open blockers." },
         "notes": {
           "type": "array",
           "uniqueItems": true,
