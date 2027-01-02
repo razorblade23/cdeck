@@ -9,8 +9,8 @@ cdeck comes with six Workflows, called **Starting points**, and three skills of 
 
 | Starting point | What it does | You pick it for |
 | --- | --- | --- |
-| `triage` | An Agent reads the Task and says what it is: its Kind, Effort and Areas. It changes no files. | **Triage** |
-| `triage-local` | The same job, done by a model on your own machine. If that call fails, Claude does it. Then you start the Track's Workflow yourself. | **Triage** |
+| `triage` | An Agent reads the Task, the code and your other Tasks, and says what the Task is: its Kind, Effort and Areas. It can suggest closing or blocking it. It changes no files. | **Triage** |
+| `triage-local` | A model on your own machine gives the Kind, Effort and Areas without reading the code. If that call fails, Claude does it. Then you start the Track's Workflow yourself. | **Triage** |
 | `trivial` | An Agent builds the Task at once. The work is reviewed, fixed and tested. | A [Track](/cdeck/workflows/tracks/), such as Effort `trivial` |
 | `small` | An Agent writes a brief and you approve it at a [Gate](/cdeck/steps/gate/). Then the same as `trivial`. | A Track, such as Effort `small` |
 | `breakdown` | Asks you questions, writes a spec, splits it into Child Tasks, builds each and reviews the whole. | A Track, such as Effort `large` |
@@ -35,7 +35,7 @@ A skill is a set of instructions your Agent loads by name. The Starting points a
 | `breakdown-grill` | cdeck | `breakdown`, to ask you rounds of questions until the design is settled |
 | `breakdown-spec` | cdeck | `breakdown`, to write the spec from your answers |
 | `breakdown-tickets` | cdeck | `breakdown`, to split the spec into Child Tasks |
-| `mattpocock-skills:triage` | The plugin | `triage`, and `small` for its brief |
+| `mattpocock-skills:triage` | The plugin | `small`, for its brief |
 | `mattpocock-skills:implement` | The plugin | `trivial`, `small` and `implement` |
 | `mattpocock-skills:code-review` | The plugin | `breakdown`, in its review |
 | `mattpocock-skills:pr` | The plugin | `trivial`, `small` and `breakdown`, for the Pull request's description |
@@ -52,7 +52,7 @@ Install the plugin in Claude Code:
 /plugin install mattpocock-skills@claude-plugins-official
 ```
 
-Then run `/setup-matt-pocock-skills` once in a Claude Code session in your repository. The `triage` skill reads from it how your issues and labels are set up.
+Then run `/setup-matt-pocock-skills` once in a Claude Code session in your repository. The `mattpocock-skills:triage` skill reads from it how your issues and labels are set up.
 
 For `breakdown`, also copy cdeck's three skills. Run this in the directory you cloned cdeck into:
 

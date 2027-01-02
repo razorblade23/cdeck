@@ -7,20 +7,41 @@ steps:
     type: agent
     changes_files: false
     prompt: |
-      Triage the Task below. Change nothing. Say its Kind, its Effort and the Areas it touches.
+      Triage the Task below. Change nothing. Read the code it is about, then say its Kind,
+      its Effort and the Areas it touches.
 
       {{ kinds }}
 
       {{ areas }}
 
+      In note, say what the Task is about and where in the code it lives.
+
+      The other Tasks of the Project are in {{ tasks_folder }}, one file each.
+      This Task is already blocked by:
+      {{ blocked_by }}
+
+      suggestion is none, unless the Task is a duplicate, already done, a bug both rare and
+      nearly harmless, or blocked by another open Task. Give your proof in suggestion_reason
+      and the numbers of the other Tasks in related.
+
       {{ task }}
     output:
       type: object
-      required: [outcome, kind, effort, areas, reason]
+      required: [kind, effort, areas, reason, note, suggestion, suggestion_reason, related]
       properties:
-        outcome: { type: string, enum: [routed, blocked] }
         kind: { type: string }
         effort: { type: string, enum: [trivial, small, large] }
         areas: { type: array, items: { type: string } }
         reason: { type: string }
-    assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason }
+        note: { type: string }
+        suggestion: { type: string, enum: [none, duplicate, already_done, not_worth_doing, blocked] }
+        suggestion_reason: { type: string }
+        related: { type: array, items: { type: integer } }
+    assess:
+      when: { suggestion: [none, duplicate, already_done, not_worth_doing, blocked] }
+      kind: kind
+      effort: effort
+      areas: areas
+      reason: reason
+      note: note
+      suggest: { value: suggestion, reason: suggestion_reason, related: related }
