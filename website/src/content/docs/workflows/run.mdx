@@ -93,9 +93,15 @@ A Queued Run starts by itself. The Run page says what it waits for. The usual re
 - **The Task has a Session open.** cdeck never stops your Session for a Run.
 - **The Task is Blocked.** The Run waits until the Tasks it depends on are done and merged.
 
-The **Queue** tab on the **Workflows** page shows a Project's waiting Runs in the order they will run: oldest first, unless you've given a Track a higher or lower **Priority**.
+### What goes first
 
-To have some work go first, open **Edit project** and set the Priority of its Track to **Urgent**, **High**, **Normal** or **Low**. A free place goes to the highest Priority that can use it. A Step that is already running isn't stopped.
+The **Queue** tab on the **Workflows** page shows a Project's waiting Runs in the order they will run. A free place goes to the highest Priority that can use it, and within one Priority to the Run you began first. A Priority is **Urgent**, **High**, **Normal** or **Low**. Everything is Normal until you say otherwise, and the Queue marks a Run of any other level, as with **High priority**.
+
+Give a sort of work its Priority on its [Track](/cdeck/workflows/tracks/#choose-what-goes-first). For a single exception, open the Task, unfold **Priority** and press a level. It wins over the Track's, and you can set it while the Task's Run is waiting or running. To take it off, press the first button there, such as **From Track sync**. A Card says the level only where you set it on the Task, and only you can set one.
+
+The Child Runs of a [Parent Task](/cdeck/workflows/parent-task/) have their Parent Run's Priority, unless you set one on a Child Task.
+
+A running Step is never stopped. Between two Steps, though, a Run gives its place up to a waiting Run of higher Priority that can use it. It says Queued meanwhile, and goes on by itself. A Run that can't start, such as a Blocked one, or one waiting at a Gate, holds no other back. The order is strict, so a Low Run waits for as long as higher ones keep coming.
 
 ## Find the work
 

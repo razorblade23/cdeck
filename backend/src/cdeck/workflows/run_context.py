@@ -58,7 +58,8 @@ class RunContext(Protocol):
         `AtJoin` put the Run where it waits, `CarryOutAtLook` and `Running` leave the Step running
         (the first with the limits of the Attempts it may start), and `LaunchAttempt` begins an
         Attempt. `continuing` says that the Run goes straight on from a Step that just succeeded,
-        so that the next Step it reaches may take the free place ahead of older Queued Runs.
+        so that the next Step it reaches may take the free place ahead of older Queued Runs of its
+        Priority or lower.
         """
         ...
 

@@ -1,6 +1,6 @@
 # A Task's Priority comes from its Track, and orders the Queue
 
-Status: accepted, to be built with T-1260. Amends [ADR-0035](0035-agent-steps-run-in-parallel-and-conflicts-are-shown-not-prevented.md) (a Run going straight on to its next step no longer passes every older Run) and [ADR-0039](0039-a-run-on-a-blocked-task-waits-in-the-queue.md) (Runs take their turn by Priority first, then by when they were begun).
+Status: accepted, built. Amends [ADR-0035](0035-agent-steps-run-in-parallel-and-conflicts-are-shown-not-prevented.md) (a Run going straight on to its next step no longer passes every older Run) and [ADR-0039](0039-a-run-on-a-blocked-task-waits-in-the-queue.md) (Runs take their turn by Priority first, then by when they were begun).
 
 The Queue was strictly oldest first. With one file-changing Agent step at a time in a Project, a bug fix waited behind every feature begun before it, and behind all the remaining steps of the one that was running.
 
