@@ -4601,8 +4601,9 @@ button.run-track-reason[aria-expanded='true'] {
   min-width: 6rem;
 }
 
-/* Save and what is unsaved, kept in reach at the foot of the window while the Steps scroll. */
-.workflow-save {
+/* Save and what is unsaved, kept in reach at the foot of the window while the page scrolls
+   (SaveBar.tsx): the Workflow editor's and Edit project's. */
+.save-bar {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -4616,17 +4617,17 @@ button.run-track-reason[aria-expanded='true'] {
   border-top: 1px solid var(--line);
 }
 
-.workflow-save > button {
+.save-bar > button {
   min-width: 5.5rem;
 }
 
-.workflow-save-failure {
+.save-bar-message {
   flex: 1 0 100%;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.workflow-save[data-dirty] > .muted {
+.save-bar[data-words='unsaved'] > .muted {
   color: var(--warning);
 }
 
@@ -5217,7 +5218,7 @@ button.run-track-reason[aria-expanded='true'] {
   }
 
   /* Above the bottom tabs, which cover the foot of the window. */
-  .has-bottom-tabs .workflow-save {
+  .has-bottom-tabs .save-bar {
     bottom: calc(4rem + env(safe-area-inset-bottom));
   }
 
@@ -6838,6 +6839,17 @@ button.run-track-reason[aria-expanded='true'] {
   text-wrap: balance;
 }
 
+/* A line about the whole page, close under its heading. */
+.page-head:has(+ .page-note) {
+  margin-bottom: 0.25rem;
+}
+
+.page-note {
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 /* The link to the public docs, at the far end of the heading. */
 .page-head-docs {
   display: inline-flex;
@@ -7216,6 +7228,59 @@ button.run-track-reason[aria-expanded='true'] {
   overflow-wrap: anywhere;
 }
 
+/* A setting's name with its "Saved" after it. Where that has no room it hangs under the name, in the
+   row's own room: it has no height, so that no row is ever taller for it. */
+.setting-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.6rem;
+  min-width: 0;
+}
+
+.setting-name > .saved-mark {
+  height: 0;
+}
+
+/* With more text under the name, the name wraps to leave room instead. */
+.setting-name-tight {
+  flex-wrap: nowrap;
+}
+
+/* "Saved" or "Unsaved changes" beside a control of Settings (settings/MarkArea.tsx). */
+.saved-mark {
+  display: inline-block; /* so that its baseline is its text's, whatever its height */
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.saved-mark[data-state='away'] {
+  visibility: hidden;
+}
+
+.saved-mark[data-state='unsaved'],
+.form-words {
+  color: var(--warning);
+}
+
+.saved-mark > .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: 0.25rem;
+  vertical-align: -0.125rem;
+}
+
+.panel-select-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
 .setting-description {
   color: var(--muted);
   font-size: 0.8125rem;
@@ -7429,6 +7494,69 @@ input.switch:disabled {
 
 .page-form > .form-actions {
   padding-top: 0.25rem;
+}
+
+/* "Unsaved changes" beside the buttons of a form inside a page, with its room kept on a phone,
+   where it takes a row of its own. */
+.form-words {
+  align-self: center;
+  margin-left: 0.25rem;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .form-words {
+    flex: 1 0 100%;
+    min-height: 1.5em;
+    margin-left: 0;
+  }
+}
+
+/* Edit project's: Cancel drops the changes, so it stands away from Save. A long message scrolls
+   rather than cover the form. */
+.page-form > .save-bar > button:not([type='submit']) {
+  min-width: 5rem;
+  margin-left: auto;
+}
+
+/* Small enough that all three stand in one row on a phone 360px wide. */
+.page-form > .save-bar {
+  column-gap: 0.5rem;
+}
+
+.page-form > .save-bar > [role='status'] {
+  font-size: 0.875rem;
+}
+
+.page-form > .save-bar > button[type='submit'] {
+  min-width: 7rem; /* as wide as Saving… needs, so that nothing moves beside it */
+}
+
+.page-form > .save-bar > .save-bar-message {
+  display: grid;
+  gap: 0.5rem;
+  max-height: min(11rem, 30dvh);
+  overflow-y: auto;
+}
+
+/* What is scrolled to, as by Tab or for a missing value, stops above the bar: one row of it, or
+   with a message over that. On a phone the bottom tabs are under it too. */
+.page-form {
+  --save-bar-room: 5rem;
+}
+
+.page-form:has(> .save-bar > .save-bar-message) {
+  --save-bar-room: calc(5.5rem + min(11rem, 30dvh));
+}
+
+.page-form:has(> .save-bar) > :not(.save-bar) :is(a, button, input, select, summary, textarea):not(dialog *) {
+  scroll-margin-bottom: var(--save-bar-room);
+}
+
+@media (max-width: 600px) {
+  .has-bottom-tabs .page-form:has(> .save-bar) > :not(.save-bar) :is(a, button, input, select, summary, textarea):not(dialog *) {
+    scroll-margin-bottom: calc(var(--save-bar-room) + 4rem + env(safe-area-inset-bottom));
+  }
 }
 
 /* Renumber: what it did, and the dialog that shows what it would do, which scrolls if long. */

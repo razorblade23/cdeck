@@ -103,7 +103,9 @@ A first line is somebody's words, so it is put in quotes (with `"` and `\` escap
 
 ## Settings
 
-**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model**, say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), when the bars [offer Continue fresh](#continue-fresh-offer), and how much [memory each step](#memory-per-step) of a Run may use. cdeck saves them. **Back to board** leaves the page.
+**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model**, say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), when the bars [offer Continue fresh](#continue-fresh-offer), and how much [memory each step](#memory-per-step) of a Run may use. **Back to board** leaves the page.
+
+Each change is saved as you make it, and **Saved** then stands beside that control until you change something else or leave the page. If two changes overlap, only the one made last says so. One that fails says why under its control instead. A number is saved as you leave its field or press Enter: until then, and while it is refused, **Unsaved changes** stands beside it. Only the form of a [Backend](setup.md#backends) has a **Save**.
 
 ### Default Agent
 

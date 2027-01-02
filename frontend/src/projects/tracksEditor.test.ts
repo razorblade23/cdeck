@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   addRule,
-  afterSave,
   canMoveRule,
   choicesWith,
   draftsFromTracks,
@@ -211,15 +210,5 @@ describe('the never-match warning', () => {
   it('shows none when the API gave none, and skips a place the list does not have', () => {
     assert.deepEqual(neverMatchLines(saved, []), [])
     assert.deepEqual(neverMatchLines(saved, [{ place: 9, caught_by: 1 }]), [])
-  })
-})
-
-describe('afterSave', () => {
-  it('closes the page when no Track can never match', () => {
-    assert.equal(afterSave({ tracks_never_match: [] }), 'close')
-  })
-
-  it('stays open while the saved Tracks have a rule that can never match', () => {
-    assert.equal(afterSave({ tracks_never_match: [{ place: 2, caught_by: 1 }] }), 'stay')
   })
 })

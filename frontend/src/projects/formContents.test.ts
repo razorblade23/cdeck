@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { Project } from './api'
-import { formContents, isUnsaved, savedContents } from './formContents.ts'
+import {
+  formContents,
+  isUnsaved,
+  newProject,
+  savedContents,
+  startWithSavedLists,
+  unsavedChanges,
+} from './formContents.ts'
 import { draftsFromKinds } from './kinds.ts'
 
 const PROJECT = {
@@ -74,4 +81,44 @@ test('a form just saved has nothing unsaved, though the server tidied it', () =>
   const saved = { ...PROJECT, name: 'Mine too' }
   assert.equal(isUnsaved(sent, sent, saved), false)
   assert.equal(isUnsaved({ ...sent, name: 'Mine' }, sent, saved), true)
+})
+
+test('a save sends only what was changed, as the Project API takes it', () => {
+  assert.deepEqual(unsavedChanges(opened, opened, PROJECT), {})
+  const now = { ...opened, githubRepo: ' me/mine ', waitForChecks: false, areas: [] }
+  assert.deepEqual(unsavedChanges(now, opened, PROJECT), {
+    github_repo: 'me/mine',
+    wait_for_checks: false,
+    areas: [],
+  })
+})
+
+test('a repo or a Triage pick that is emptied is sent as none', () => {
+  const project = { ...PROJECT, github_repo: 'me/mine', triage_workflow: 'triage' }
+  const start = savedContents(project)
+  const now = { ...start, githubRepo: '', triageWorkflow: '' }
+  assert.deepEqual(unsavedChanges(now, start, project), { github_repo: null, triage_workflow: null })
+})
+
+test('a later save puts no old value back over one changed elsewhere', () => {
+  const sent = { ...opened, mergeMethod: 'squash' }
+  const elsewhere = { ...PROJECT, merge_method: 'squash', name: 'Renamed', areas: [] }
+  const now = { ...sent, waitForChecks: false }
+  assert.deepEqual(unsavedChanges(now, sent, elsewhere), { wait_for_checks: false })
+  // Nor over what was saved and then changed elsewhere, unless you change it again.
+  const back = { ...PROJECT, merge_method: 'rebase' }
+  assert.deepEqual(unsavedChanges(sent, sent, back), {})
+  assert.deepEqual(unsavedChanges(opened, sent, back), { merge_method: 'merge' })
+})
+
+test('a Draft that proposes the lists the form opened with is sent where they changed since', () => {
+  const elsewhere = { ...PROJECT, areas: [] }
+  assert.deepEqual(unsavedChanges(opened, startWithSavedLists(opened, elsewhere), elsewhere), {
+    areas: opened.areas,
+  })
+})
+
+test('a new Project is sent with its three settings', () => {
+  const now = { ...savedContents(undefined), name: 'New', workingDir: '/new', githubRepo: ' ' }
+  assert.deepEqual(newProject(now), { name: 'New', working_dir: '/new', github_repo: null })
 })

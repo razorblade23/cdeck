@@ -66,7 +66,7 @@ against the Kinds and Areas the Project will have, and so is a Workflow picked i
 In **Edit project**, the **Areas** section lists them in order, each a name and a description, with
 **Add an Area**, Move up, Move down and Remove. It is saved whole with the form. A refusal about
 one Area (a bad or taken name, a missing or long description) shows under that Area, scrolled into
-view; one about the whole list, such as an Area in use, shows under the form's Save.
+view; one about the whole list, such as an Area in use, shows in the save bar.
 
 ## The Project's Tracks
 
@@ -136,10 +136,16 @@ has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything)
 **Add a Track** adds one just above the catch-all. The Kinds and Areas offered are those in the form
 as it is now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
-out itself. A save that leaves such a rule keeps Edit project open, so the warning shows at once,
-with "Saved, but some Tracks can never match." beside Save; any other save closes the page. A
+out itself. The page stays open after a save, so the warning shows at once, and the save bar then
+also says "Saved, but some Tracks can never match." until the next save. A
 refusal about one rule shows under that rule, scrolled into view (the form finds the rule by the
-place in the body, so it is still found if the rule was moved since); any other shows under Save.
+place in the body, so it is still found if the rule was moved since); any other shows in the save
+bar, above **Save**.
+
+The save bar stays at the foot of the window. It says **Unsaved changes** while the form holds any,
+and **Saved** after a save. A save sends only what you changed since the form was opened or last
+saved, so it never puts an old value back over one changed elsewhere meanwhile. An opened
+[Draft](#drafts-of-the-lists) whose lists are the saved ones can be saved too, which discards it.
 
 Where each Task goes is on the Task: `GET /api/tasks/{id}` gives the Assessment (`kind`, `effort`,
 `areas`, `assessment_source`, `assessment_run_id`, `assessment_reason`), the `track` the rules give
