@@ -115,11 +115,15 @@ def _taken_in(db: Session, task_id: int) -> list[int | None]:
                 # `held`: of a step whose merges may have stayed on a branch not put back.
                 for key in ("combined", "held"):
                     found += [entry.get("task_id") for entry in entries(record.get(key))]
-    blockers = {first for _, first in runs if first is not None}
-    blockers |= set(
-        db.exec(select(RunBlocker.blocked_by_run_id).where(col(RunBlocker.run_id).in_(run_ids)))
-    )
-    for blocker_id in sorted(blockers):
-        blocker = db.get(Run, blocker_id)
+    rows = db.exec(
+        select(RunBlocker.run_id, RunBlocker.blocked_by_run_id).where(
+            col(RunBlocker.run_id).in_(run_ids)
+        )
+    ).all()
+    for blocker_id in sorted({blocker_id for _, blocker_id in rows}):
+        blocker = db.get(Run, blocker_id)  # None for one that is `run_blockers.GONE`
         found.append(None if blocker is None else blocker.task_id)
+    # A first blocker with no row was deleted before `GONE` was kept: its id may be another Run's.
+    if any(first is not None and (run_id, first) not in rows for run_id, first in runs):
+        found.append(None)
     return found

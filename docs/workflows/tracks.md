@@ -216,7 +216,8 @@ A Task's work may merge without you only when all of this holds, as the rules ar
 
 An untriaged Child Task that a Run of its Parent Task made (a `task` Step) counts as the Parent
 Task. Once it has an Assessment, its own Track counts. The Track that counts is the Task's, whichever
-Workflow the Run is of.
+Workflow the Run is of. Where the branch holds the work of a Task that was deleted, its Track can't
+be told, so the answer is no.
 
 Where a Merge step may not merge for this, it is Skipped with the reason, which names the Task and
 its Track, nothing is written to GitHub and you Merge the Task yourself. The step asks again just

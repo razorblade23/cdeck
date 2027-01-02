@@ -1,11 +1,11 @@
 ---
 title: Merge
-description: A Merge step merges the Task's Pull request without you, if the Project allows it.
+description: A Merge step merges the Task's Pull request without you, if the Project and the Task's Track allow it.
 ---
 
 import StepFields from '../../../components/StepFields.astro'
 
-A Merge step brings the Task's branch into the default branch, through a Pull request on GitHub. It does this without asking you, so it works only in a Project where you have allowed it.
+A Merge step brings the Task's branch into the default branch, through a Pull request on GitHub. It does this without asking you, so it works only where you have allowed it, both for the Project and for the Task's Track.
 
 ```yaml
 - id: ship

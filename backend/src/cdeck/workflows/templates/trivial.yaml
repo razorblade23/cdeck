@@ -608,8 +608,8 @@ steps:
         description: { type: string, description: "The Pull request's description, as Markdown" }
     pull_request: { body: description }
   # Merges the Task's Pull request only if the review and the Page check were clean (or you
-  # overruled what blocked), the suite passed on the very commit to be merged, and the Project lets
-  # Runs merge without you: otherwise it is Skipped or fails.
+  # overruled what blocked), the suite passed on the very commit to be merged, and both the
+  # Project and the Task's Track let it merge without you: otherwise it is Skipped or fails.
   # With `resolve`, an Agent resolves a Conflict with the default branch. What it resolved is merged
   # without you only if tested: a Project with no checks on GitHub needs `verify` commands here.
   - id: merge

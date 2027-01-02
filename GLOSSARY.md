@@ -267,7 +267,7 @@ A sequence of Steps, with branches, that you write in a file for cdeck to carry 
 _Avoid_: Pipeline, automation, definition
 
 **Track**:
-A Project's rule that, from a Task's Assessment, picks the Workflow the Task runs. Each Project lists its own; It also says whether a Run on its Tasks may merge without you. `human`, built into every Project, gets no Workflow and may never merge. cdeck works out a Task's Track; Triage never chooses it.
+A Project's rule that, from a Task's Assessment, picks the Workflow the Task runs. Each Project lists its own. A Track also says whether a Run on its Tasks may merge without you. `human`, built into every Project, gets no Workflow and may never merge. cdeck works out a Task's Track; Triage never chooses it.
 _Avoid_: Size, tier, lane, priority, route
 
 **Assessment**:
