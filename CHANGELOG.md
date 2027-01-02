@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Make Settings and Edit Project selections unified ([#752](https://github.com/razorblade23/cdeck/pull/752))
 - Merging from cdeck does not wait for CI to complete ([#751](https://github.com/razorblade23/cdeck/pull/751))
 - Priorities: choose which Runs go first in the Queue ([#750](https://github.com/razorblade23/cdeck/pull/750))
 - Polish "Live Sessions" drawer (opened with Sessions button in header) ([#749](https://github.com/razorblade23/cdeck/pull/749))
