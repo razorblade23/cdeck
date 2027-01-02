@@ -30,13 +30,14 @@ def in_start_order[R: priority.RunRef](db: Session, runs: Iterable[R]) -> list[R
     which is for admission to say.
     """
     runs = list(runs)
-    rank = _ranks(db, runs)
-    return sorted(runs, key=lambda run: (rank[run.id], run.id))
+    keys = _sort_keys(db, runs)
+    return sorted(runs, key=lambda run: keys[run.id])
 
 
-def _ranks(db: Session, runs: Iterable[priority.RunRef]) -> dict[int, int]:
+def _sort_keys(db: Session, runs: Iterable[priority.RunRef]) -> dict[int, tuple[int, int]]:
+    """What the order goes by, for each Run by its id: the place of its Priority, and its id."""
     given = priority.of_runs(db, runs)
-    return {run_id: priority.rank(found.priority) for run_id, found in given.items()}
+    return {run_id: (priority.place_of(found.priority), run_id) for run_id, found in given.items()}
 
 
 def ids_in_start_order(db: Session, states: Collection[str]) -> list[int]:
@@ -54,8 +55,8 @@ def ahead_of(db: Session, run: Run, *, continuing: bool = False) -> list[Run]:
     place is for admission to say.
     """
     others = list(db.exec(select(Run).where(Run.state == "queued", col(Run.id) != run.id)))
-    rank = _ranks(db, [*others, run])
-    # Going straight on, it counts as older than every Run of its Priority.
-    mine = (rank[run.id], 0 if continuing else run.id)
-    ahead = [other for other in others if (rank[other.id], other.id) < mine]
-    return sorted(ahead, key=lambda other: (rank[other.id], other.id))
+    keys = _sort_keys(db, [*others, run])
+    mine = keys[run.id]
+    if continuing:  # it counts as older than every Run of its Priority
+        mine = (mine[0], 0)
+    return sorted((o for o in others if keys[o.id] < mine), key=lambda other: keys[other.id])

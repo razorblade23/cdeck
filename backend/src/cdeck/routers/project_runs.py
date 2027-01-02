@@ -27,9 +27,7 @@ router = APIRouter(tags=["runs"])
 # How many finished Runs the list keeps, the most recent.
 FINISHED_LIMIT = 20
 
-_UNFINISHED_ORDER = {
-    state: n for n, state in enumerate(("at_gate", "asking", "at_join", "running", "queued"))
-}
+_UNDER_WAY_ORDER = {state: n for n, state in enumerate(("at_gate", "asking", "at_join", "running"))}
 
 
 class ProjectRun(BaseModel):
@@ -61,11 +59,16 @@ def list_project_runs(project_id: int, session: SessionDep):
     """
     get_project(session, project_id)
     task_ids = col(Run.task_id).in_(select(Task.id).where(Task.project_id == project_id))
-    unfinished = queue_order.in_start_order(
-        session,
-        session.exec(select(Run).where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids)),
+    unfinished = list(
+        session.exec(
+            select(Run)
+            .where(col(Run.state).in_(UNFINISHED_RUN_STATES), task_ids)
+            .order_by(col(Run.id))
+        )
     )
-    unfinished.sort(key=lambda run: _UNFINISHED_ORDER[run.state])  # stable: in start order
+    under_way = [run for run in unfinished if run.state != "queued"]
+    under_way.sort(key=lambda run: _UNDER_WAY_ORDER[run.state])  # stable: oldest Run first
+    queue = queue_order.in_start_order(session, (r for r in unfinished if r.state == "queued"))
     recent = list(
         session.exec(
             select(Run)
@@ -74,7 +77,7 @@ def list_project_runs(project_id: int, session: SessionDep):
             .limit(FINISHED_LIMIT)
         )
     )
-    runs = [*unfinished, *recent]
+    runs = [*under_way, *queue, *recent]
     # The Step a Run has reached last is the one it is on (Steps are recorded in order).
     latest: dict[int, Step] = {}
     for step in session.exec(

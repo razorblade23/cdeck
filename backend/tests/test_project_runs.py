@@ -131,6 +131,19 @@ def test_a_running_run_sits_between_those_at_a_gate_and_the_queue(
     (attempt_directory(running) / "cancel").write_text("")
 
 
+def test_runs_that_wait_for_no_place_stay_oldest_first_whatever_their_priority(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "gated", GATE)
+    older, newer = (make_task(client, project["id"], title) for title in ("Older", "Newer"))
+    runs = [dispatched(client, task["id"], "gated")["id"] for task in (older, newer)]
+    raised = client.put(f"/api/tasks/{newer['id']}/priority", json={"priority": "urgent"})
+    assert raised.status_code == 200, raised.text
+
+    assert [r["run_id"] for r in project_runs(client, project["id"])] == runs
+
+
 def test_the_queue_position_follows_the_order_the_scheduler_starts_runs_in(
     client: TestClient,
     session_host: FakeSessionHost,

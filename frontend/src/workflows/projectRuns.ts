@@ -1,7 +1,7 @@
 /** What the Runs tab shows of a Project's Runs, as pure functions. */
 
 import { duration } from '../duration.ts'
-import { DEFAULT_PRIORITY, PRIORITY_WORDS, type Priority } from '../tasks/priority.ts'
+import { DEFAULT_PRIORITY, levelWords, type Priority } from '../tasks/priority.ts'
 import { queuedReason, type HeldTask } from './runSummary.ts'
 import { runListLabel, type RunState } from './runStates.ts'
 
@@ -81,8 +81,7 @@ export function queueRows(
       taskTitle: run.task_title,
       workflowName: run.workflow_name,
       position: run.queue_position ?? index + 1,
-      priority:
-        run.priority === DEFAULT_PRIORITY ? null : `${PRIORITY_WORDS[run.priority]} priority`,
+      priority: run.priority === DEFAULT_PRIORITY ? null : levelWords(run.priority),
       reason: queuedReason(run, formatTime),
       waited: duration(now - Date.parse(run.created_at)),
     }))

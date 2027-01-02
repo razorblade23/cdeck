@@ -141,7 +141,7 @@ def _priority_source(task: dict[str, Any]) -> str:
         case "task":
             return "set on this Task"
         case "parent":
-            return f"from Parent Task T-{task['priority_parent_number']}"
+            return f"from the Parent Run of T-{task['priority_parent_number']}"
         case "track":
             return f"from Track {task['track']}"
     return "the default for an untriaged Task"

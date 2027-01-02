@@ -501,14 +501,14 @@ def read_tasks(
     held = _claims_on(found, states)
     on_track = _tracks_of(found)
     came_from = _sources(found)
-    ranked = _priorities_of(found)
+    priorities = _priorities_of(found)
     db = object_session(found[0]) if found else None
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
             **{name: getattr(task, name) for name in Task.model_fields if name != "priority"},
             own_priority=task.priority,
-            **ranked[task.id],
+            **priorities[task.id],
             take_on=take_ons.state_of(db, task) if isinstance(db, Session) else None,
             labels=own_labels[task.id],
             **in_tree[task.id],

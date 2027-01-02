@@ -33,7 +33,7 @@ export function PrioritySection({ task }: { task: Task }) {
             aria-disabled={set.isPending || undefined}
             onClick={() => choose(choice.value)}
           >
-            {choice.label}
+            {set.isPending && set.variables === choice.value ? 'Saving…' : choice.label}
           </button>
         ))}
       </div>

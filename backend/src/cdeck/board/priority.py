@@ -160,6 +160,6 @@ def of_tasks(db: Session, task_ids: Iterable[int]) -> dict[int, Given]:
     return given
 
 
-def rank(priority: Priority) -> int:
+def place_of(priority: Priority) -> int:
     """The level's place among them: 0 for the highest."""
     return list(Priority).index(priority)

@@ -121,7 +121,7 @@ def test_one_set_on_a_child_task_wins_over_its_parent_runs(
     assert priority_of(read(client, second["id"])) == ("low", "task", "low")
     assert read(client, second["id"])["priority_parent_number"] is None
     shown = cdeck_cli("show", f"T-{child['number']}", cwd=project_dir)
-    assert f"Priority: High, from Parent Task T-{parent['number']}\n" in shown.out, shown.err
+    assert f"Priority: High, from the Parent Run of T-{parent['number']}\n" in shown.out, shown.err
 
     assert set_priority(client, second["id"], None).status_code == 200
     assert queue_of(client, project["id"]) == [raised["id"], lowered["id"], normal["id"]]
