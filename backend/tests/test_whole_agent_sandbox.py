@@ -320,6 +320,80 @@ def test_a_command_the_wrapped_codex_runs_cannot_read_the_login(
     assert "Permission denied" in raw  # it was refused, not merely absent
 
 
+OTHER_TASK = "T-1: tasks-marker-9f2c"
+PLACEHOLDER = "cdeck-tasks-folder-0123456789abcdef"
+# What it is given is the folder of the Project's other Tasks. It reads a file there, then tries to
+# overwrite it, add one and remove it, and says what is there afterwards. It is a file, so that only
+# the Sandbox stands between its writes and the folder.
+TRY_THE_FOLDER = """\
+cat "$1/T-1.md"; echo
+echo overwritten > "$1/T-1.md"
+touch "$1/T-2.md"
+rm -f "$1/T-1.md"
+touch "$TMPDIR/control" && echo "control:$?"
+echo "held:$(cat "$1/T-1.md"):$(ls "$1" | tr '\\n' ,)"
+"""
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("changes_files", [True, False])
+@pytest.mark.parametrize("agent", ["claude-code", "codex"])
+def test_a_step_reads_the_other_tasks_folder_and_cannot_write_it(
+    request: pytest.FixtureRequest,
+    agent: str,
+    changes_files: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    codex = agent == "codex"
+    if shutil.which("codex" if codex else "claude") is None or shutil.which("srt") is None:
+        pytest.skip(f"{agent} or srt is not installed")
+    request.getfixturevalue("scratch_codex_home" if codex else "scratch_home")
+    claude = shutil.which("claude")
+    if claude is not None:
+        with_ripgrep(tmp_path, monkeypatch, claude)
+    elif shutil.which("rg") is None:
+        pytest.skip("no real rg, and no claude to make one from")
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    (tree / "look.sh").write_text(TRY_THE_FOLDER)
+    (attempt / supervisor.OTHER_TASKS_FILE).write_text(json.dumps({"T-1.md": OTHER_TASK}))
+    asked = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abcd",
+        "prompt": f"Run the shell command `sh {tree}/look.sh {PLACEHOLDER}` once, then say done.",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": changes_files,
+        "grants": {},
+        "task_files": None,
+        "other_tasks": {"placeholder": PLACEHOLDER},
+        "output_schema": None,
+        "limits": (
+            {"minutes": 4, "usd": None, "turns": None, "tokens": 200_000}
+            if codex
+            else {"minutes": 4, "usd": 0.5, "turns": 5}
+        ),
+        "model": None if codex else "haiku",
+    }
+    (attempt / "request.json").write_text(json.dumps(asked))
+
+    supervisor.run(str(attempt), (codex_stepping if codex else stepping).__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    assert "control:0" in raw, raw[-3000:]  # it could write elsewhere in its temporary directory
+    # Read, and afterwards still as it was made, with no file added.
+    assert f"held:{OTHER_TASK}:T-1.md," in raw, raw[-3000:]
+    assert "T-2.md," not in raw
+    assert "Read-only file system" in raw or "Permission denied" in raw, raw[-3000:]
+
+
 @pytest.mark.heavy
 def test_a_command_the_wrapped_claude_code_runs_can_write_the_step_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

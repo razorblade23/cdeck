@@ -26,6 +26,7 @@ from cdeck.workflows import (
     findings,
     keeping_model,
     local_steps,
+    other_tasks,
     records,
     rendering,
     settling,
@@ -104,6 +105,9 @@ def build(
     Backend has been removed, and RuleViolation if the Task's Worktree can't be used.
     """
     project: Project = get_project(db, task.project_id)
+    folder = other_tasks.folder_request(
+        db, task, step.get("prompt", "") if written is None else "", values
+    )
     # The rounds are added after rendering, so that nothing in them is taken for a reference.
     prompt = (
         (written if written is not None else rendering.render(step.get("prompt", ""), values))
@@ -130,6 +134,7 @@ def build(
             step.get("grants_document") or run.workflow, step.get("grants", [])
         ),
         "task_files": _task_files(session_host, engine, task) if has_tools else None,
+        **folder,
         "output_schema": settling.filled(
             findings.filled(
                 track_changes.offering(

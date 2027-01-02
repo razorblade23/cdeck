@@ -3,7 +3,8 @@ and `{{ glossary }}` (ADR-0032), `{{ kinds }}` and `{{ areas }}`, the values Tri
 Task's Assessment (ADR-0061), `{{ history }}`, what the Task's Runs have done so far
 (`history.py`), `{{ parallel_work }}`, what other unfinished Tasks' branches change
 (ADR-0068, `parallel_work.py`), `{{ open_tasks }}`, the other unfinished Tasks themselves, and
-`{{ your_words }}`, what you said in the Run (ADR-0076, `your_words.py`).
+`{{ your_words }}`, what you said in the Run (ADR-0076, `your_words.py`). `{{ blocked_by }}`, the
+Task's open blockers, and `{{ tasks_folder }}` are in `other_tasks.py` (ADR-0089).
 
 A Model step on a local Backend has no tools (ADR-0028), so what it should know of the Project is
 written into its prompt. All of it is the Project's own and local: Issues as Sync last saw them,
@@ -21,6 +22,7 @@ from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError
 from cdeck.workflows.history import history
 from cdeck.workflows.models import Run, Step
+from cdeck.workflows.other_tasks import blocked_by
 from cdeck.workflows.parallel_work import parallel_work
 from cdeck.workflows.your_words import your_words
 
@@ -36,8 +38,8 @@ def context_value(
     name: str, db: Session, git: Git, run: Run, project: Project, step: Step | None = None
 ) -> str:
     """The text `{{ <name> }}` stands for in the Run's Project. `name` is one of
-    `files.CONTEXT_REFERENCES`, and `step` the one whose text is filled in, which only
-    `your_words` looks at.
+    `files.CONTEXT_REFERENCES` but `tasks_folder`, which `other_tasks.folder_request` fills, and
+    `step` the one whose text is filled in, which only `your_words` looks at.
     """
     if name == "open_issues":
         return open_issues(db, run, project)
@@ -57,6 +59,8 @@ def context_value(
         return parallel_work(db, git, db.get_one(Task, run.task_id), project)
     if name == "open_tasks":
         return open_tasks(db, run, project)
+    if name == "blocked_by":
+        return blocked_by(db, run.task_id)
     if name == "your_words":
         return your_words(db, run, step)
     raise ValueError(f"{name!r} is not a context reference.")
