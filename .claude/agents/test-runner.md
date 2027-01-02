@@ -30,6 +30,7 @@ Frontend (`frontend/`, Node's built-in `node:test`, files `src/**/*.test.ts`). R
 - Specific test files: `node --test <paths>`
 - Full suite: `npm test`
 - "Frontend checks" means `npm run lint`, `npm test` and `npm run build` (the build includes the `tsc -b` type check).
+- Browser tests (`browser/*.spec.ts`, Playwright): `npm run test:browser -- <file>` for one file, `npm run test:browser` for all, only when asked for them or for "everything" (`docs/testing.md#browser-tests`).
 
 ## Finding tests that cover a file
 
