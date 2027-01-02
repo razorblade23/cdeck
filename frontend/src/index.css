@@ -8420,8 +8420,8 @@ input.switch:disabled {
 }
 
 /* A Task's state markers (Claimed, Child Tasks done or their Runs, what is going on below), one
-   wrapping row on its Card and in its panel. Blocked is one in the panel only, as a Card has the lock by its title.
-   They are not Labels: no pill, and Blocked has an icon and its own colour. */
+   wrapping row on its Card and in its panel. Blocked is one in the panel only, as a Card has the
+   lock by its title. They are not Labels: no pill, and Blocked has an icon and its own colour. */
 .state-markers {
   display: flex;
   flex-wrap: wrap;
