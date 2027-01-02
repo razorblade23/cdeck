@@ -294,6 +294,10 @@ _Avoid_: Intake, sorting
 What Triage says of a Task it thinks should not be done, and why: it is a duplicate of another Task, it is already done, or it is not worth doing. It waits for you at a Gate. Accepting it moves the Task to Done with `wontfix`; refusing it lets the Task go on to its Track with the Assessment Triage gave. Triage never closes a Task itself.
 _Avoid_: Verdict, rejection, Turn down (which you do to a Task in Intake)
 
+**Blocker suggestion**:
+What Triage says of a Task that can't be begun before another open Task is done, and why. It waits for you at a Gate. Accepting it adds the blocker as yours; either way the Task then goes on to its Track, where its Run waits for its blockers.
+_Avoid_: Close suggestion (which ends the Task), dependency
+
 **Escalate**:
 To revise a Task's Assessment from inside a Run. If that gives the Task another Track, the Run ends there, and the move passes a Gate unless the new Track is `human`.
 _Avoid_: Promote (which turns an Idea into Tasks), reroute
