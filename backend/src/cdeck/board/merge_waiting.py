@@ -69,6 +69,8 @@ def wait_for_checks(
         pull = merging.read_back(github, repo, branch, prepared.url)
         if pull is not None and pull.head_commit == prepared.head:  # merged on GitHub meanwhile
             done = merging.Merged(pull.url, prepared.head, prepared.method, pull.merge_commit, pull)
+            _only_finishing(merges, task_id)
+            changed()
             return assessment, replace(prepared, merged=done)
         _still_wanted(db, merges, task_id, stopping)
         verdict = merge_step.judge(github, repo, wait, pacing.now())
@@ -85,6 +87,7 @@ def wait_for_checks(
             else:
                 _still_wanted(db, merges, task_id, stopping)
                 if found.merged is not None:
+                    _only_finishing(merges, task_id)
                     return found, merging.prepare(git, github, task_id, found, prepared.method)
                 _ensure_unchanged(task_id, assessment, found, prepared)
                 if not merges.start_merging(task_id):  # a stop came in just now
@@ -92,6 +95,11 @@ def wait_for_checks(
                 changed()
                 return found, prepared
         pacing.pause(claim.wake, stopping)
+
+
+def _only_finishing(merges: merge_progress.Merges, task_id: int) -> None:
+    """GitHub merged the commit, so there is nothing left to stop: only the Task to finish."""
+    merges.update(task_id, waiting_since=None, mode="finish")
 
 
 def _still_wanted(

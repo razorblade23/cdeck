@@ -354,7 +354,8 @@ def create_app(
             # server has set it already, but the app can be stopped without one.
             app.state.stopping.set()
             # A merge under way is let finish: the server stops waiting for its request after a
-            # few seconds, and then ends the process once the app has shut down.
+            # few seconds, and then ends the process once the app has shut down. One that waits for
+            # checks has seen `stopping`, and ends without merging.
             merges = merge_progress.of(app.state.engine)
             if not await to_thread.run_sync(merges.wait_until_idle, MERGE_WAIT_SECONDS):
                 logger.error("Stopping while a merge is still working")

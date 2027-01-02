@@ -24,7 +24,13 @@ from test_tasks import make_task
 from test_unmerged_blockers import AGENT, a_workflow, the_repo_exists  # noqa: F401
 from worktree_helpers import updated
 
-from cdeck.board import merge_finishes_children, merge_progress, merge_waiting, pull_requests
+from cdeck.board import (
+    merge_finishes_children,
+    merge_progress,
+    merge_waiting,
+    merging,
+    pull_requests,
+)
 from cdeck.github import Checks, FailedCheck, GitHubError
 from cdeck.workflows import occupancy
 
@@ -319,7 +325,12 @@ def test_a_run_or_a_stopping_step_in_the_way_just_before_merging_is_not_merged(
 
 
 def test_merged_on_github_meanwhile_finishes_the_task_without_merging_again(
-    client: TestClient, github: FakeGitHub, task: dict, head: str, merge_pacing: SkippingPacing
+    client: TestClient,
+    github: FakeGitHub,
+    task: dict,
+    head: str,
+    merge_pacing: SkippingPacing,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     checks(github, head, RUNNING)
     branch = task["worktree_branch"]
@@ -330,8 +341,17 @@ def test_merged_on_github_meanwhile_finishes_the_task_without_merging_again(
         github.merge_pull_request(REPO, branch, number, head_commit=head)
 
     at(merge_pacing, 30, by_hand)
+    real = merging.finish_after_merge
+    stops: list[int] = []
+
+    def finishing(*arguments):  # as the Task is finished
+        stops.append(stop(client, task["id"]).status_code)
+        return real(*arguments)
+
+    monkeypatch.setattr(merging, "finish_after_merge", finishing)
 
     found = pressed(client, task)
+    assert stops == [409]  # there is nothing left to stop
 
     assert (found["state"], found["result"]["finished"]) == ("merged", True), found
     assert merges(github) == 0
