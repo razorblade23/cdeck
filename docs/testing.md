@@ -66,9 +66,11 @@ The fixture `cdeck` has the address (`cdeck.url`) and `cdeck.sh(COMMANDS)`, whic
 
 ```ts
 await cdeck.sh('live_session')
-await page.goto(`/board?task=${await cdeck.sh('echo "$LIVE"')}`)
+await page.goto(`/tasks/${await cdeck.sh('echo "$LIVE"')}/terminal`)
 await cdeck.sh('reply "Done."')
 ```
+
+No address opens a Task on the Board: `./board.ts` gets to one as a user does, at both widths.
 
 A state that no sample has belongs in `preview.sh`, as a variable or a function, not in a test's own seeding.
 
