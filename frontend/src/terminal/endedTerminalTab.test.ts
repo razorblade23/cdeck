@@ -315,29 +315,25 @@ test('while it is connecting, Tab does not take the focus away from who is typin
 })
 
 test('while it is reconnecting, Tab does not take the focus away from who is typing', async (t) => {
-  const { socket, focused } = await showLive(t)
+  const { before, socket, focused } = await showLive(t)
   socket.onclose?.()
   await settle()
   pressTab()
   assert.equal(focused(), 'Terminal input')
+  // It stays a Tab stop, for the Session that comes back.
+  before.focus()
+  pressTab()
+  assert.equal(focused(), 'Terminal input')
 })
 
-test('once the Session has ended, tabbing forward gets past the Terminal', async (t) => {
+// Nothing would show the focus there: the input is out of sight, with no ring, and so is the cursor.
+test('once the Session has ended, the Terminal is not a Tab stop', async (t) => {
   const { before, endSession, focused } = await showLive(t)
   await endSession()
   before.focus()
-  // Whether the input is still a stop on the way or not.
   pressTab()
-  if (focused() === 'Terminal input') pressTab()
   assert.equal(focused(), 'after')
-})
-
-test('once the Session has ended, tabbing backward gets past the Terminal', async (t) => {
-  const { after, endSession, focused } = await showLive(t)
-  await endSession()
-  after.focus()
   pressTab(true)
-  if (focused() === 'Terminal input') pressTab(true)
   assert.equal(focused(), 'before')
 })
 
@@ -352,9 +348,12 @@ test('once the Session has ended, Tab leaves a Terminal that was given the focus
 
 for (const reason of ['no_session', 'task_not_found']) {
   test(`with nothing to connect to (${reason}), Tab leaves the Terminal`, async (t) => {
-    const { input, statuses, close, focused } = await show(t)
+    const { before, input, statuses, close, focused } = await show(t)
     await close({ type: 'error', reason, message: 'Nothing to show' })
     assert.deepEqual(statuses, [{ kind: reason }])
+    before.focus()
+    pressTab()
+    assert.equal(focused(), 'after')
     input.focus()
     pressTab()
     assert.equal(focused(), 'after')
