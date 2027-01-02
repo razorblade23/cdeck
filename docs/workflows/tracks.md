@@ -191,8 +191,8 @@ before each write to GitHub, so a box you clear while a Run works, waits for che
 resolves a Conflict is obeyed. The Run is still judged [ready to merge](spec.md#ready-to-merge-adr-0073)
 or not. [Run children](run-children.md#merging-when-all-children-are-done) can't be told to Merge
 while a Task doesn't allow it. The Dispatch sheet and the Take on sheet say that a Run may merge
-without you only where it may; for an untriaged Task that the Workflow assesses first, where any
-Track allows it.
+without you only where it may; for an untriaged Task whose Run is of the Triage Workflow, which
+assesses it first, where any Track allows it.
 
 In Edit project the box is on every Track, disabled where the Workflow is `human`. It can be ticked
 while the switch is off, with a line saying that it counts only when the switch is on; with the

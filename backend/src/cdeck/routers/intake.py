@@ -118,7 +118,7 @@ def read_take_on(
         held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
         merges_without_you=workflow is not None
         and workflow.document is not None
-        and merges_without_you(session, project, task, workflow.document),
+        and merges_without_you(session, project, task, workflow.id, workflow.document),
         kept=kept,
     )
 

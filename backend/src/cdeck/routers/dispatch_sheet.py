@@ -66,16 +66,17 @@ class RunSummary(BaseModel):
     issue_edit_note: str | None
 
 
-def merges_without_you(db: Session, project: Project, task: Task, document: dict[str, Any]) -> bool:
-    """Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042). A
-    Workflow that gives the untriaged Task an Assessment may, if any Track allows it.
+def merges_without_you(
+    db: Session, project: Project, task: Task, workflow_id: str, document: dict[str, Any]
+) -> bool:
+    """Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042). Triage,
+    which assesses an untriaged Task first, may where any Track allows it. Another Workflow that
+    declares `assess` may only Escalate, so the Task is judged as it is.
     """
     if not any(step["type"] == "merge" for step in files.walk(document["steps"])):
         return False
-    held = merge_permission.refusal(
-        db, project, task, will_assess=files.declares_assessment(document)
-    )
-    return held is None
+    triage = workflow_id == project.triage_workflow and files.declares_assessment(document)
+    return merge_permission.refusal(db, project, task, will_assess=triage) is None
 
 
 @router.get("/tasks/{task_id}/workflows/{workflow_id}/sheet", response_model=SheetRead)
@@ -105,7 +106,9 @@ def read_sheet(
         keeps_model=keeping_model.keeping(files.walk(workflow.document["steps"])),
         approved=approved,
         held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
-        merges_without_you=merges_without_you(session, project, task, workflow.document),
+        merges_without_you=merges_without_you(
+            session, project, task, workflow_id, workflow.document
+        ),
     )
 
 

@@ -164,30 +164,37 @@ def tick_none(client: TestClient, project: dict) -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "effort", "ticked", "says"),
+    ("text", "effort", "ticked", "triage", "says"),
     [
-        (MERGING, "small", True, True),
-        (MERGING, "large", True, False),  # on a Track that may not
-        (MERGING, None, True, False),  # untriaged
-        (TRIAGING, None, True, True),  # which will assess it, and a Track may
-        (TRIAGING, None, False, False),
-        (TRIAGING, "large", True, False),  # it has its Track already
+        (MERGING, "small", True, False, True),
+        (MERGING, "large", True, False, False),  # on a Track that may not
+        (MERGING, None, True, False, False),  # untriaged
+        (TRIAGING, None, True, True, True),  # which will assess it, and a Track may
+        (TRIAGING, None, False, True, False),
+        (TRIAGING, "large", True, True, False),  # it has its Track already
+        (TRIAGING, None, True, False, False),  # not Triage: it may only Escalate
     ],
-    ids=["allowed", "hold", "untriaged", "will-assess", "none-ticked", "assessed-hold"],
+    ids=["allowed", "hold", "untriaged", "triage", "none-ticked", "assessed-hold", "escalates"],
 )
 def test_the_dispatch_sheet_goes_by_the_tasks_track(
     client: TestClient,
+    git: FakeGit,
     tmp_path: Path,
     workflows: Path,
     text: str,
     effort: str | None,
     ticked: bool,
+    triage: bool,
     says: bool,
 ) -> None:
+    git.make_repository(tmp_path)
     project = lets_merge(client, tmp_path)
+    patch(client, project, parallel_sessions=True)
     if not ticked:
         tick_none(client, project)
     write_workflow(workflows, "flow", text)
+    if triage:
+        assert patch(client, project, triage_workflow="flow").status_code == 200
     task = make_task(client, project["id"], "work")
     if effort is None:
         assert client.delete(f"/api/tasks/{task['id']}/assessment").status_code == 200
