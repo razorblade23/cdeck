@@ -726,13 +726,20 @@ def test_another_cdeck_finds_the_run_asking_and_nothing_half_merged(
         assert at_gate["gate"]["step_key"] == GATE
 
 
+@pytest.mark.parametrize("retried", [False, True], ids=["cancelled", "retried"])
 def test_a_branch_left_with_a_childs_work_still_waits_for_that_childs_track(
-    client: TestClient, parent: Parent, github: FakeGitHub, workflows: Path
+    client: TestClient, parent: Parent, github: FakeGitHub, workflows: Path, retried: bool
 ) -> None:
     github.add_repo(REPO)
     asking(parent, resolved_before=True)
     parent.git.commit(parent.path)
-    cancel(parent)
+    if retried:  # and the Retry fails before it has merged anything
+        carried_on(parent)
+        (parent.path / "stray.txt").write_text("not committed")
+        assert retry_run(client, parent.id).status_code == 200
+        settle(client, parent.id, "failed")
+    else:
+        cancel(parent)
     assert parent.head != parent.start  # it holds your commit, and the first child's work
     project_id = parent.run["project_id"]
     updated(client, project_id, github_repo=REPO, merge_without_you=True)

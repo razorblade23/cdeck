@@ -430,6 +430,14 @@ def tolerates_own_moves(
     return branch.tolerates_own_moves(db, project_id, branch_name, old, new, since, passes)
 
 
+def kept_on_rerun(step: "Step") -> dict[str, Any] | None:
+    """The output of a Step that is to run again: None, but for a Combine step whose earlier try
+    may have left its merges on the branch, whose Tasks' Tracks `merge_permission` still asks.
+    """
+    combined = (step.output or {}).get("combined") if step.type == "combine" else None
+    return {"combined": combined} if combined else None
+
+
 def task_deleted_or_done(step: "Step", *, deleted: bool, done_at_gate: bool) -> None:
     """The Task of a Cancelled Run was deleted, or finished with the step At its Gate, so that all
     was merged and the user kept it. git is not asked, so the branch stays as it is. A step that
@@ -461,6 +469,7 @@ __all__ = [
     "check_accept_resolution",
     "has_kept_resolution",
     "keep_for_accept",
+    "kept_on_rerun",
     "leave_rounds",
     "list_resolutions",
     "agent_is_for_conflicts",
