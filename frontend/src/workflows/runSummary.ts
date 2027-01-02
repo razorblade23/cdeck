@@ -3,6 +3,7 @@
 import { blockerNames } from '../tasks/blockers.ts'
 import { namedTask, taskNumber } from '../tasks/taskNumber.ts'
 import { isUnfinished, runListLabel, runStateLabel, type RunState } from './runStates.ts'
+import { closedBy, type Suggestion } from './suggestion.ts'
 
 /** A Task a Queued Run waits for, before its first Step. */
 export type HeldTask = { id: number; number: number; title: string; state: 'open' | 'unmerged' }
@@ -212,9 +213,19 @@ export type CardRunLine = {
  * Queued or Running and why a Queued Run waits; a quiet "Last Run" line once it ended. Nothing for
  * a Task that has had no Run.
  */
-export function cardRunLine(run: SummarySource | undefined): CardRunLine | null {
+export function cardRunLine(
+  run: SummarySource | undefined,
+  /** The Task's suggestion of Triage's, whose words stand in place of the Run's state. */
+  suggestion?: Suggestion | null,
+): CardRunLine | null {
   if (!run) return null
   const runId = run.run_id
+  const own = suggestion?.run_id === runId ? suggestion : null
+  if (own && run.state === 'at_gate' && own.answer === null) {
+    return { runId, tone: 'gate', icon: 'needsInput', state: own.question, detail: null }
+  }
+  const closed = run.state === 'completed' ? closedBy(own) : null
+  if (closed) return { runId, tone: 'quiet', icon: null, state: closed.text, detail: null }
   const join = (...parts: (string | null | undefined)[]) =>
     parts.filter((part): part is string => !!part).join(' · ') || null
   switch (run.state) {

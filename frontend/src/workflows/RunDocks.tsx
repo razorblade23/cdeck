@@ -21,6 +21,11 @@ import { gateSheet } from './gateSheet'
 import { Resolutions } from './Resolutions'
 import { acceptOffer } from './stepLines'
 import { useRunDraft } from './runDrafts'
+import { refusalQuestion } from '../tasks/refusals'
+import { FinishQuestions } from './FinishQuestions'
+import { withAnswer } from './suggestion'
+import { SuggestionAtGate } from './SuggestionAtGate'
+import { useGateFocus } from './useGateFocus'
 import { Refusal } from './phoneRun'
 import { TrackPicksButton } from './TrackPicksButton'
 import { limitsToSend, type FailureDock, type LimitFields } from './failureDock'
@@ -230,6 +235,11 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
   const [problem, setProblem] = useState<string | null>(null)
   // Chosen by key, and sent only by Ctrl/Cmd+Enter.
   const [picked, setPicked] = useState<string | null>(null)
+  const focus = useGateFocus(answer.error)
+  // A press that would finish the Task may be refused with a question, which is not an error.
+  const question = answer.error
+    ? refusalQuestion(answer.error, (more) => answer.mutate(withAnswer(answer.variables!, more)))
+    : null
   useDeskKeys((action) => {
     if (action.type === 'pick') setPicked(dock.answers[action.index] ?? picked)
     if (action.type === 'send' && !answer.isPending) submit(picked)
@@ -239,6 +249,7 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
     const sending = answerToSend(picked, note, dock.answers, marksToSend(dock.findings, marks))
     if (sending.error !== undefined) return setProblem(sending.error)
     setProblem(null)
+    focus.sent(sending.answer)
     answer.mutate({ answer: sending.answer, note: sending.note, findings: sending.findings })
   }
 
@@ -246,7 +257,7 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
   const repo = useProjectRepo(run.project_id)
   const pass = waitingPass(run.steps, dock.stepKey)
   return (
-    <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
+    <footer ref={focus.dock} className="run-dock" data-kind="gate" aria-label="At a Gate">
       <div className="run-gate-sheet">
         {pass && <p className="muted">{pass}</p>}
         {sheet.wantsIsMessage ? (
@@ -260,7 +271,12 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
             )}
           </div>
         ) : (
-          <p className="run-gate-message">{sheet.wants}</p>
+          <p className={`run-gate-message${sheet.suggestion ? ' run-suggestion-question' : ''}`}>
+            {sheet.wants}
+          </p>
+        )}
+        {sheet.suggestion && (
+          <SuggestionAtGate suggestion={sheet.suggestion} projectId={run.project_id} />
         )}
         {sheet.effects.length > 0 && (
           <dl className="run-gate-effects" aria-label="What each Answer will do">
@@ -315,18 +331,26 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
             <button
               key={text}
               type="button"
+              data-answer={text}
               disabled={answer.isPending}
               aria-pressed={text === picked}
               onClick={() => submit(text)}
             >
-              {text}
+              {sheet.suggestion?.labels[text] ?? text}
             </button>
           ))}
         </div>
         <p className="muted">Your Answer is final.</p>
         {problem && <Refusal>{problem}</Refusal>}
-        {answer.error && <Refusal>{answer.error.message}</Refusal>}
+        {answer.error && !question && <Refusal>{answer.error.message}</Refusal>}
       </div>
+      <FinishQuestions
+        question={question}
+        onCancel={() => {
+          focus.back()
+          answer.reset()
+        }}
+      />
     </footer>
   )
 }

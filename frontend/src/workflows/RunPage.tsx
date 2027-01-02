@@ -225,7 +225,10 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
       ) : (
       <header className="run-bar">
         <div className="run-title">
-          <strong className="run-page-title">{header.taskTitle}</strong>
+          {/* Takes the focus once a Gate you answered is gone. */}
+          <strong className="run-page-title" tabIndex={-1}>
+            {header.taskTitle}
+          </strong>
           <small className="run-page-meta">
             {header.workflow} ·{' '}
             <span className="run-state" data-state={header.state}>

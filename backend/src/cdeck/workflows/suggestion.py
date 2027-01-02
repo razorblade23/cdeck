@@ -219,6 +219,26 @@ def _open_gate(
     ctx.wait_at_gate(db, run, step)
 
 
+def question(value: str, numbers: list[int]) -> str:
+    """What the suggestion asks you, in the few words of the Card, the Desk and the Notification.
+    `numbers` are those of the related Tasks, of which the first is named.
+    """
+    first = task_numbers.name(numbers[0]) if numbers else None
+    if first and len(numbers) > 1:
+        first += f" and {len(numbers) - 1} more"
+    if value == DUPLICATE:
+        return f"Duplicate of {first}?" if first else "Duplicate?"
+    if value == BLOCKED:
+        return f"Blocked by {first}?" if first else "Blocked?"
+    return "Already done?" if value == "already_done" else "Not worth doing?"
+
+
+def question_of(definition: dict[str, Any]) -> str:
+    """The question of the Gate that `definition` describes."""
+    record = definition["suggestion"]
+    return question(record["value"], [t["number"] for t in record["related"]])
+
+
 def answer_effects(definition: dict[str, Any]) -> dict[str, str]:
     """What each Answer of the Gate that `definition` describes will do."""
     record = definition["suggestion"]
@@ -268,6 +288,7 @@ class SuggestionRead(BaseModel):
 
     run_id: int
     value: str  # duplicate, already_done, not_worth_doing or blocked
+    question: str  # what the Card, the Desk and the Notification say of it
     reason: str
     related: list[RelatedTaskRead]  # those that still exist
     assessment: SuggestedAssessmentRead  # what Triage gave, saved only if you refuse
@@ -331,6 +352,7 @@ def _reads(db: Session, found: list[tuple[int, Task, Step]]) -> dict[int, Sugges
         reads[task.id] = SuggestionRead(
             run_id=run_id,
             value=record["value"],
+            question=question(record["value"], [t.number for t in related]),
             reason=record["reason"],
             related=[
                 RelatedTaskRead(

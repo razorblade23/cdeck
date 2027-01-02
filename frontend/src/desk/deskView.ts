@@ -318,7 +318,8 @@ export function deskRows(items: NeedsYouItem[], now: number = Date.now()): DeskR
         ...since,
       }
     }
-    const details = runDetails(item)
+    // cdeck's own Step for a suggestion says nothing its question doesn't.
+    const details = runDetails(item.suggestion ? { ...item, step_key: null } : item)
     if (item.parent_run_id !== null) {
       details.push(`Child of ${item.parent_task_title ?? `Run ${item.parent_run_id}`}`)
     }
@@ -332,6 +333,7 @@ export function deskRows(items: NeedsYouItem[], now: number = Date.now()): DeskR
       // Only its verdict puts a Completed Run here.
       tone: needsYouTone(item.state),
       ...(item.state === 'completed' && { stateLabel: 'Not ready to merge' }),
+      ...(item.suggestion && { stateLabel: item.suggestion.question }),
     }
     return item.has_questions ? { ...row, stateLabel: 'Has questions' } : row
   })

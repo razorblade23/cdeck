@@ -675,3 +675,11 @@ test('the selection moves onto the rows of Intake, and not while it is folded', 
   )
   assert.deepEqual(selectableRows([[], rows], new Set(), [false, true]), [])
 })
+
+test('a Run at the Gate of a suggestion asks its question, without cdeck’s own Step', () => {
+  const suggestion = { run_id: 1, question: 'Duplicate of T-12?' } as NeedsYouRun['suggestion']
+  const [row] = deskRows([run(1, { step_key: 'cdeck:suggestion', suggestion })])
+  assert.equal(row.stateLabel, 'Duplicate of T-12?')
+  assert.equal(row.tone, 'gate')
+  assert.deepEqual(row.details, ['small Track'])
+})

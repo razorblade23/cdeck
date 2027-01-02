@@ -55,7 +55,6 @@ export const KNOWN_FAILURES: KnownFailure[] = [
   { task: 'T-1292', page: 'Workflow settings', rule: 'focus', controls: ['closing it by Done'] },
   { task: 'T-1292', page: 'Workflow settings', rule: 'tab', controls: ['Shift+Tab reaches controls behind dialog "Workflow settings"', 'Tab reaches controls behind dialog "Workflow settings"'] },
   { task: 'T-1292', page: 'Workflow settings', rule: 'tab', controls: ['Tab reaches controls behind group "Save"'], width: 'desktop' },
-  { task: 'T-1293', page: 'Gate answered', rule: 'focus', controls: ['answering the Gate'] },
   { task: 'T-1294', page: 'Task panel', rule: 'focus', controls: ['closing it by Close'], width: 'phone' },
   { task: 'T-1295', page: 'Blocked view', rule: 'size', controls: { 'button "Archive project"': 1, 'button "Labels"': 1, 'button "N open ideas"': 1 } },
   { task: 'T-1295', page: 'Board', rule: 'size', controls: { 'button "Archive project"': 1, 'button "Labels"': 1, 'button "N open ideas"': 1 } },
