@@ -36,10 +36,8 @@ import {
 } from './api'
 import { CardRunLine, CardRunLinks } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
-import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { RunNextButton } from '../workflows/RunNextButton'
-import { WorkflowMenu } from '../workflows/WorkflowMenu'
-import { offersWorkflow, runLineTakesOffer } from '../workflows/workflowButton'
+import { runLineTakesOffer } from '../workflows/workflowButton'
 import { BlockedMap } from './BlockedMap'
 import { blockedByNumbers } from './blockers'
 import { doneRange } from './doneRange'
@@ -59,17 +57,17 @@ import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import type { ClosedTask, MapButton } from './mapFocus'
 import { focusMapOnClose } from './mapFocusDom'
-import { MoveButton, type Moving } from './MoveButton'
+import type { Moving } from './MoveButton'
 import { isDraftChanged, useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
 import { NewTask } from './NewTask'
 import { pickOpenedTask } from './openedTask'
+import { CardActions } from './CardActions'
 import { ParentCardPart } from './ParentCardPart'
-import { SessionControls, SessionError, type Opening } from './SessionControls'
+import { SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskNumber } from './TaskNumber'
 import { TaskPanel } from './TaskPanel'
-import { TrackControl } from './TrackControl'
 import { CardPriority } from './CardPriority'
 import { useUnsavedText } from './unsavedText'
 import { useSessionOpening, type Refusal } from './useSessionOpening'
@@ -875,8 +873,6 @@ function SortableCard({
   })
   const touch = useTouchInput()
   const projectStyle = useProjectColourStyle(task.project_id)
-  const runInRow = runLineTakesOffer(task)
-  const runLine = <CardRunLine taskId={task.id} projectId={task.project_id} />
   return (
     <li
       ref={setNodeRef}
@@ -924,26 +920,11 @@ function SortableCard({
       <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
       <CardPriority task={task} />
       <div {...noDrag} className="card-part card-runs">
-        {!runInRow && runLine}
+        {!runLineTakesOffer(task) && <CardRunLine taskId={task.id} projectId={task.project_id} />}
         <CardRunLinks taskId={task.id} projectId={task.project_id} />
         <CardTriggerNotes taskId={task.id} projectId={task.project_id} />
       </div>
-      {/* One row of icons, each naming itself in a tooltip; what one opens goes under the row. */}
-      <div {...noDrag} className="card-part card-actions">
-        {runInRow ? runLine : <SessionControls task={task} opening={opening} onCard />}
-        {offersWorkflow(task) && <WorkflowMenu task={task} />}
-        <RunChildrenButton task={task} icon />
-        <TrackControl task={task} />
-        {task.pull_request_url && (
-          <IconButton
-            icon="pullRequest"
-            label="Pull request"
-            href={task.pull_request_url}
-            target="_blank"
-          />
-        )}
-        {moving && <MoveButton task={task} moving={moving} icon />}
-      </div>
+      <CardActions task={task} opening={opening} moving={moving} />
       <CardLabels task={task} />
       {task.issue_url && (
         <div className="card-part card-issue">

@@ -164,7 +164,7 @@ A violet-black ground, one violet accent, and four state colours that are never 
 - **Working Blue** (`state-working`): an Agent is at work. Running, At a Join, Working.
 - **Ready Green** (`state-ready`): it finished well. Ready, Completed, Succeeded, usable.
 
-Queued has no colour: it is muted, as nothing is happening and nothing is wrong.
+Queued has no colour: it is muted, as nothing is happening and nothing is wrong. The one exception is a Track's chip, which is blue, without motion, for a Queued Run too: grey there means that no Run is under way.
 
 ### Neutral
 
@@ -197,7 +197,7 @@ Each Project has a colour (`--project-colour`), one of six presets or your own: 
 
 - **Headline** (700, 1.75rem, 1.2): a page's one `h1`, as Desk or a Project's name. 1.5rem on a form page in the phone layout.
 - **Title** (600, 1.05rem, 1.3): a section or panel heading. A Column's is 1rem, and so are a Task panel's, at 700; the rows that fold in it are quieter, at 600 and 0.9375rem. The Task's title over them is 1.375rem, 700.
-- **Item** (600, 0.95rem, 1.3): the Task's title on a Card, a Desk item or a Run. 1rem in the phone layout.
+- **Item** (600, 0.95rem, 1.3): the Task's title on a Card, a Desk item or a Run. 1rem in the phone layout, but on a Card, where it stays 0.95rem.
 - **Body** (400, 1rem, 1.5): rendered markdown and running text, at most 65ch in a panel's description.
 - **Secondary** (400, 0.875rem, 1.45): descriptions, notices, empty states. Often muted.
 - **Meta** (400, 0.8125rem, 1.4): the line under an item's title, hints, ages. 0.875rem on the Desk in the phone layout. The state in it is 600.
@@ -286,7 +286,11 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 
 ### Icon buttons
 
-`IconButton` shows an icon alone, muted and with no edge until hovered. It names itself in a tooltip on hover (after 400ms), on keyboard focus, or when held by touch (450ms), and a held press does nothing else. With `pressShowsTip`, for an icon that only tells something, as the lock of a Blocked Card, a click or a short tap shows the tooltip too, and by touch it stays until a press elsewhere or a scroll. A dot in its corner says a choice other than the default stands. Open (`expanded`), it has the tint and a violet edge, without a glow; with `current` it wears [the light](#navigation), as **More** does while a page in it is open. With `opensBelow` its tooltip keeps out of the way of what it opened. In the wide header it is 2.125rem, as tall as the buttons beside it. `chip-button` is the same control with a short text, as the Track has.
+`IconButton` shows an icon alone, muted and with no edge until hovered. It names itself in a tooltip on hover (after 400ms), on keyboard focus, or when held by touch (450ms), and a held press does nothing else. With `pressShowsTip`, for an icon that only tells something, as the lock of a Blocked Card, a click or a short tap shows the tooltip too, and by touch it stays until a press elsewhere or a scroll. A dot in its corner says a choice other than the default stands. Open (`expanded`), it has the tint and a violet edge, without a glow; with `current` it wears [the light](#navigation), as **More** does while a page in it is open. With `opensBelow` its tooltip keeps out of the way of what it opened. In the wide header it is 2.125rem, as tall as the buttons beside it. `outline` gives it a default button's ground and edge, as a Card's **Run** has, so that Start or Resume stays the one filled button. `chip-button` is the same control with a short text, as the Track has: its text and edge, never its ground, wear the colour of a state (`data-tone`), which isn't dimmed while the chip can't be pressed, and a dashed edge means untriaged. Under the pointer only its ground changes. A long name is cut, whole in the tooltip, and in a narrow Card the chip gives way before a control wraps.
+
+A Card's menu (`CardMenu`, `card-menu`) is a popover over the Cards below, as tall as the room there is, which scrolls inside. Its rows are flat with the violet tint on hover, 2.25rem tall, 2.75rem in the phone layout. The one of **⋯** is 21rem wide, in parts headed at Meta size in 600 and `muted`, with a 1px `line` between them.
+
+The picker of an Agent or a model (`ChoicePicker`, `choice-picker`) is a default button as wide as its place, with its label in `muted`, the current choice in `text` and a chevron that turns over. Its list unfolds under it on `field-bg` with a 1px `line`, at most 16rem tall; beside Start or Start fresh the picker is up to 20rem wide, and the button has the same least height. In a Card's menu only the menu scrolls. Rows are as tall as a menu's, and the current one has the 22% tint and a tick.
 
 ### Chips
 
@@ -403,7 +407,7 @@ In the phone layout it has a tab to itself instead, beside **Run**, in the look 
 
 ### Motion
 
-Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. In the Sessions panel the tick of a copy fades in over 140ms, and so does a Session that begins while the panel is open; rows that are there when it opens, move or leave don't. The only looping motion is a Desk item's small activity icon and a loading ring, on a Card too while its Task is being taken on. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
+Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. In the Sessions panel the tick of a copy fades in over 140ms, and so does a Session that begins while the panel is open; rows that are there when it opens, move or leave don't. The only looping motion is a Desk item's small activity icon, a loading ring, on a Card too while its Task is being taken on, and the light on the 1px edge of a Track's chip while its Run is Running: one short light, without a glow, once round in 3s at a constant speed. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
 
 ## Do's and Don'ts
 

@@ -734,10 +734,11 @@ export function useMoveTask(projectId: number | null, allDone = false, withChild
 export const MODELS_KEY = ['models']
 
 /** The models each Agent offers, and the global Default model. */
-export function useModels() {
+export function useModels(enabled = true) {
   return useQuery({
     queryKey: MODELS_KEY,
     queryFn: () => apiGet<Models>('/models'),
+    enabled,
   })
 }
 

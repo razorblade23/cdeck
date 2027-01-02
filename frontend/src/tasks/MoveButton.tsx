@@ -1,8 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { IconButton } from '../IconButton'
+import { useRef, useState } from 'react'
 import { Icon } from '../icons'
-import { LAYERS } from '../layers'
 import { COLUMNS, type BoardColumnName, type Task } from './api'
+import { CardMenu } from './CardMenu'
 import { movableColumns } from './moveColumns'
 
 /** What a Card or panel needs to offer **Move**. */
@@ -13,11 +12,6 @@ export type Moving = {
   onMove: (task: Task, column: BoardColumnName) => void
 }
 
-// The room kept between the menu and the window's edges, in px.
-const MENU_MARGIN = 8
-// What the phone layout's bottom tabs cover at the foot of the window, in px.
-const BOTTOM_TABS = 80
-
 /**
  * The Task panel's way to change a Task's Column, at every width: **Move** shows the four Columns,
  * and picking one moves the Task there. The one it is in is ticked and can't be picked. It is part
@@ -26,19 +20,9 @@ const BOTTOM_TABS = 80
  * Keyboard focus ends on **Move** after a pick or Escape. **Move** and the Columns are marked
  * `aria-disabled` while a move is pending, not `disabled`, so that focus can rest on **Move**.
  */
-export function MoveButton({
-  task,
-  moving,
-  icon,
-}: {
-  task: Task
-  moving: Moving
-  /** As an icon in a Card's action bar, the Columns in a menu over the Cards below. */
-  icon?: boolean
-}) {
+export function MoveButton({ task, moving }: { task: Task; moving: Moving }) {
   const [open, setOpen] = useState(false)
   const move = useRef<HTMLButtonElement>(null)
-  if (icon) return <MoveMenu task={task} moving={moving} open={open} setOpen={setOpen} />
   const names = movableColumns(task)
   const offered = COLUMNS.filter((c) => names.includes(c.name))
   return (
@@ -93,96 +77,37 @@ export function MoveButton({
   )
 }
 
-/**
- * **Move** in a Card's action bar: a menu of the Columns that lies over the Cards below rather than
- * pushing them down. It closes on a pick, on Escape, or on a press anywhere else.
- */
-function MoveMenu({
-  task,
-  moving,
-  open,
-  setOpen,
-}: {
-  task: Task
-  moving: Moving
-  open: boolean
-  setOpen: (open: boolean) => void
-}) {
-  const root = useRef<HTMLSpanElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onPress = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setOpen(false)
-      root.current?.querySelector<HTMLElement>('.icon-button')?.focus()
-    }
-    window.addEventListener('pointerdown', onPress)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', onPress)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open, setOpen])
-
-  // Under the button and ending at its right edge; moved right to stay in the window, and above
-  // the button where there is no room below it.
-  useLayoutEffect(() => {
-    const box = menu.current
-    if (!open || !box) return
-    box.style.right = '0px'
-    box.style.top = 'calc(100% + 4px)'
-    box.style.bottom = ''
-    const rect = box.getBoundingClientRect()
-    box.style.right = `${Math.min(0, rect.left - MENU_MARGIN)}px`
-    if (rect.bottom > window.innerHeight - BOTTOM_TABS) {
-      box.style.top = ''
-      box.style.bottom = 'calc(100% + 4px)'
-    }
-    box.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true })
-  }, [open])
-
+/** **Move** in a Card's action bar: a menu of the Columns, which closes on a pick. */
+export function MoveMenu({ task, moving }: { task: Task; moving: Moving }) {
   return (
-    <span ref={root} className="move-menu-anchor">
-      <IconButton
-        icon="move"
-        label="Move"
-        expanded={open}
-        disabled={moving.pending}
-        onClick={() => setOpen(!open)}
-      />
-      {open && (
-        <div
-          ref={menu}
-          role="group"
-          aria-label="Move to"
-          className="popover move-menu"
-          style={{ zIndex: LAYERS.cardMenu }}
-        >
-          {COLUMNS.map((column) => {
-            const here = column.name === task.column
-            return (
-              <button
-                key={column.name}
-                type="button"
-                aria-current={here || undefined}
-                disabled={moving.pending || here}
-                onClick={() => {
-                  setOpen(false)
-                  moving.onMove(task, column.name)
-                }}
-              >
-                <span>{column.label}</span>
-                {here && <Icon name="check" />}
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </span>
+    <CardMenu
+      icon="move"
+      label="Move"
+      name="Move to"
+      className="move-menu"
+      disabled={moving.pending}
+    >
+      {(close) =>
+        COLUMNS.map((column) => {
+          const here = column.name === task.column
+          return (
+            <button
+              key={column.name}
+              type="button"
+              className="card-menu-row"
+              aria-current={here || undefined}
+              disabled={moving.pending || here}
+              onClick={() => {
+                close()
+                moving.onMove(task, column.name)
+              }}
+            >
+              <span>{column.label}</span>
+              {here && <Icon name="check" />}
+            </button>
+          )
+        })
+      }
+    </CardMenu>
   )
 }

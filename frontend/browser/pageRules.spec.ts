@@ -27,8 +27,12 @@ for (const group of GROUPS) {
         if (!surface.pressesOnly) {
           const modal = surface.modal === 'phone' ? visit.phone : surface.modal
           const { scope, keepsTab } = surface
-          visit.faults.push(...(await tabWalk(page, scope, { keepsTab, modal })))
+          // Before the walk, which closes a menu that goes when the focus leaves it.
           if (visit.phone) visit.faults.push(...(await smallControls(page, surface.scope)))
+          const before = visit.faults
+          // Opening it again clears what its first opening found.
+          const reopen = () => surface.open(visit)
+          visit.faults = [...before, ...(await tabWalk(page, scope, { keepsTab, modal, reopen }))]
         }
         await surface.close?.(visit)
         found[surface.name] = visit.faults

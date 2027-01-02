@@ -30,7 +30,8 @@ type Common = {
   label: string
   /** More about it, such as why it can't be used: the tooltip's second line, and its description. */
   detail?: string | null
-  variant?: 'primary' | 'danger'
+  /** `outline` has the ground and edge of a default button. */
+  variant?: 'primary' | 'danger' | 'outline'
   /** Marked as in use, as a control whose choice isn't the default. */
   marked?: boolean
   children?: ReactNode
@@ -41,6 +42,8 @@ type ButtonProps = Common & {
   /** Can't be used. Still focusable and hovered, so that its tooltip can say why. */
   disabled?: boolean
   expanded?: boolean
+  /** For a chip: the state whose colour it wears (`data-tone`), which it keeps while disabled. */
+  tone?: string
   /** What it expands lies right under it, where its tooltip would: none is shown while open. */
   opensBelow?: boolean
   /** Holds the page that is open, as a menu's button does: `aria-current`, and lit. */
@@ -108,7 +111,7 @@ export function IconButton(props: ButtonProps | LinkProps) {
       </>
     )
   }
-  const { disabled, onClick, expanded, opensBelow, current, pressed } = props
+  const { disabled, onClick, expanded, opensBelow, current, pressed, tone } = props
   return (
     <>
       <button
@@ -118,6 +121,7 @@ export function IconButton(props: ButtonProps | LinkProps) {
         className={props.icon ? 'icon-button' : 'icon-button chip-button'}
         data-variant={props.variant}
         data-marked={props.marked || undefined}
+        data-tone={tone}
         aria-label={props.label}
         aria-describedby={describedBy}
         aria-disabled={disabled || undefined}

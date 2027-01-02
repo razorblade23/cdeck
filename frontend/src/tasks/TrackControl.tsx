@@ -3,7 +3,7 @@ import { IconButton } from '../IconButton'
 import { PartPicker } from '../projects/TracksEditor'
 import { useProjects } from '../projects/api'
 import { choicesWith } from '../projects/tracksEditor'
-import { useTrackPicks } from '../workflows/api'
+import { useRunSummaries, useTrackPicks } from '../workflows/api'
 import { trackRunButton } from '../workflows/trackRun'
 import { useClearAssessment, useSetAssessment, type Task } from './api'
 import {
@@ -15,6 +15,8 @@ import {
   toggleArea,
   trackLabel,
   trackSourceText,
+  trackState,
+  WAITS_FOR_DISPATCH,
   type AssessmentDraft,
 } from './track'
 
@@ -24,9 +26,17 @@ const EFFORTS = ['trivial', 'small', 'large']
  * A Card's Assessment (Kind · Effort · Areas) and the Track it leads to, with the control to set,
  * change or clear the Assessment, which is disabled, with the reason, while the Task has an
  * unfinished Run. The Track follows from the Project's rules and can't be set. A reason comes from
- * an Agent's output or your own words, and is shown as text only.
+ * an Agent's output or your own words, and is shown as text only. The chip's colour is the state of
+ * the Task's latest Run, as its Run line says it, or that the Assessment waits for your Dispatch.
  */
-export function TrackControl({ task }: { task: Task }) {
+export function TrackControl({
+  task,
+  offersRun,
+}: {
+  task: Task
+  /** Whether the Card has `▷ Run`, without which nothing waits for your Dispatch. */
+  offersRun: boolean
+}) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<AssessmentDraft>(() => assessmentDraft(task))
   const set = useSetAssessment(task.id)
@@ -36,7 +46,12 @@ export function TrackControl({ task }: { task: Task }) {
   const kindNames = (project?.kinds ?? []).map((kind) => kind.name)
   const areaNames = (project?.areas ?? []).map((area) => area.name)
   const refusal = overrideRefusal(task)
-  const source = trackSourceText(task)
+  const latest = useRunSummaries(task.project_id).data?.get(task.id)?.state
+  const state = trackState(task, latest, offersRun)
+  // Said once: the state comes first in the tooltip.
+  const source = trackSourceText(
+    state.words === WAITS_FOR_DISPATCH ? { ...task, track_awaits_dispatch: false } : task,
+  )
   const card = cardAssessment(task)
   const run = trackRunButton(
     task,
@@ -127,7 +142,7 @@ export function TrackControl({ task }: { task: Task }) {
   )
 
   const detail =
-    [assessmentText(task), card?.rule, source, refusal ?? 'Change the Assessment…']
+    [state.words, assessmentText(task), card?.rule, source, refusal ?? 'Change the Assessment…']
       .filter(Boolean)
       .join('. ') || null
   return (
@@ -136,12 +151,12 @@ export function TrackControl({ task }: { task: Task }) {
         label={`Track: ${trackLabel(task)}`}
         detail={detail}
         disabled={refusal !== null}
-        // An Assessment that waits for your Dispatch stands out, as its reason is only in the tooltip.
-        marked={task.track_awaits_dispatch}
+        tone={state.tone}
         expanded={refusal === null ? editing : undefined}
         onClick={open}
       >
-        {trackLabel(task)}
+        <span className="chip-name">{trackLabel(task)}</span>
+        {state.tone === 'running' && <span className="chip-light" aria-hidden="true" />}
       </IconButton>
       {(card || (run.offered && run.refusalReason)) && (
         <div className="card-expand card-assessment">

@@ -1822,7 +1822,7 @@ The `resolve`, `fix_checks` and `verify` blocks take no `fallback`.
 ## Screens
 
 - **Dispatch:** `▷ Run` on the Card begins the Workflow of the Task's Track, the first of the Project's Tracks that matches its Assessment (the Project's Triage pick while untriaged), through `POST /tasks/{id}/track-run`, and is refused with a reason, with no fallback, for a Workflow of `human` or an empty or unusable one.
-  **Run another Workflow…** lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason.
+  **Run another Workflow**, in the Card's **⋯** menu, lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason.
   Either opens a sheet of the Step outline and, the text you approve, Notes included, then **Dispatch**.
   `POST /tasks/{id}/runs` Dispatches any Workflow by hand, unchanged.
 - **Run page** (`/runs/<id>`): a page of its own, full screen on a phone.
