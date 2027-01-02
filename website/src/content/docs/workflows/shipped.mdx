@@ -10,7 +10,7 @@ cdeck comes with six Workflows, called **Starting points**, and three skills of 
 | Starting point | What it does | You pick it for |
 | --- | --- | --- |
 | `triage` | An Agent reads the Task and says what it is: its Kind, Effort and Areas. It changes no files. | **Triage** |
-| `triage-local` | The same job, done by a model on your own machine, with Claude following if that call fails. | **Triage** |
+| `triage-local` | The same job, done by a model on your own machine. If that call fails, Claude does it. | **Triage** |
 | `trivial` | An Agent builds the Task at once. The work is reviewed, fixed and tested. | A [Track](/cdeck/workflows/tracks/), such as Effort `trivial` |
 | `small` | An Agent writes a brief and you approve it at a [Gate](/cdeck/steps/gate/). Then the same as `trivial`. | A Track, such as Effort `small` |
 | `breakdown` | Asks you questions, writes a spec, splits it into Child Tasks, builds each and reviews the whole. | A Track, such as Effort `large` |
